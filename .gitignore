@@ -147,6 +147,7 @@ vite.config.ts.timestamp-*
 
 # Native C++ build outputs
 src/native/build/
+src/native/build-debug/
 
 # Astro generated types
 .astro/

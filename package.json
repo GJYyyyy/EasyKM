@@ -14,7 +14,8 @@
     "start": "electron-forge start",
     "package": "electron-forge package",
     "make": "electron-forge make",
-    "build:native": "powershell -NoProfile -ExecutionPolicy Bypass -File src/native/build.ps1"
+    "build:native": "powershell -NoProfile -ExecutionPolicy Bypass -File src/native/build.ps1",
+    "build:native:debug": "powershell -NoProfile -ExecutionPolicy Bypass -File src/native/build.ps1 -Debug"
   },
   "devDependencies": {
     "@electron-forge/cli": "^8.0.1",

@@ -1,5 +1,6 @@
 const { app, BrowserWindow, ipcMain, Menu } = require('electron/main')
 const path = require('node:path')
+const fs = require('node:fs')
 const { spawn } = require('node:child_process')
 
 // 判断是否是 Squirrel 安装器的启动事件，如果是，则退出应用程序
@@ -22,7 +23,13 @@ if (require('electron-squirrel-startup')) {
             // 打包后：forge.config.js 用 extraResource 放到 Resources/ 根目录
             return path.join(process.resourcesPath, exeName);
         }
-        // 开发模式：src/native/build/
+        // 开发模式：优先使用 Debug 构建（带 PDB 符号，可断点调试）
+        const debugExe = path.join(__dirname, 'native', 'build-debug', exeName);
+        if (fs.existsSync(debugExe)) {
+            console.log('[native] using DEBUG build (symbols available)');
+            return debugExe;
+        }
+        // 回退到 Release 构建
         return path.join(__dirname, 'native', 'build', exeName);
     }
 

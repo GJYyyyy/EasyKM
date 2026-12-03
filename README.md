@@ -141,10 +141,23 @@ const s = await window.easykm.status()
 
 ### C++ 调试（attach 方式）
 
-C++ exe 是 Electron 的子进程，**没有独立的 launch 配置**（避免两个 exe 同时控制设备冲突）。调试时需要「先启动、再附加」：
+C++ exe 是 Electron 的子进程，**没有独立的 launch 配置**（避免两个 exe 同时控制设备冲突）。调试时需要「先启动、再附加」。
 
-1. **确认前置条件**：已安装 VS Code 的 C/C++ 扩展（`ms-vscode.cpptools`），且已执行过 `npm run build:native` 生成 exe。
-2. **启动 Electron**：终端运行 `npm run start`，它会自动拉起 `easymkm-native.exe`。看到日志 `[native] ready, backend = ...` 说明 C++ 进程已就绪。
+**关键前提：必须用 Debug 构建**。Release 构建（默认 `npm run build:native`）不带调试符号（无 PDB），断点打在源码上永远不会命中——调试器无法把源码行号映射到 exe 的机器码。Debug 构建带 `/Zi` 符号并生成 PDB，才能断点调试。
+
+两种构建的区别：
+
+| 命令 | 构建类型 | 输出目录 | 调试符号 | 用途 |
+|---|---|---|---|---|
+| `npm run build:native` | Release | `src/native/build/` | 无 | 日常运行、打包 |
+| `npm run build:native:debug` | Debug | `src/native/build-debug/` | 有（PDB） | 断点调试 |
+
+主进程在开发模式下会**优先使用 Debug 构建**（若 `build-debug/` 存在），日志会打印 `[native] using DEBUG build (symbols available)`；否则回退到 Release。打包时始终使用 Release 产物，Debug 目录不会被打进包。
+
+调试步骤：
+
+1. **确认前置条件**：已安装 VS Code 的 C/C++ 扩展（`ms-vscode.cpptools`），且已执行过 **`npm run build:native:debug`** 生成带符号的 exe（这一步不能省，否则断点无效）。
+2. **启动 Electron**：终端运行 `npm run start`，它会自动拉起 Debug 版 `easymkm-native.exe`。看到日志 `[native] using DEBUG build` 和 `[native] ready, backend = ...` 说明带符号的 C++ 进程已就绪。
 3. **附加调试器**：在 VS Code 左侧「运行和调试」面板的配置下拉框中选择 **`Native (attach)`**，按 F5。
 4. **选择进程**：弹出的「附加到进程」窗口顶部有一个搜索框（提示"进程名或 PID"）。**必须先在这里输入 `easymkm`**，列表会过滤出 `easymkm-native.exe`，选中它回车。
    - 不要直接翻列表找——进程按首字母排序，`easymkm-native.exe` 排在很后面。
@@ -203,6 +216,9 @@ G:\JavaScript\EasyKM\src\native\build\easymkm-native.exe
 | 下拉框没有 `Native (attach)` | VS Code 未刷新 launch.json，或缺少 C/C++ 扩展 | `Ctrl+Shift+P` → `Developer: Reload Window`；确认已装 `ms-vscode.cpptools` |
 | 「无法选择进程」 | 进程选择器未选中任何进程就关闭 | 重新执行附加步骤，在搜索框输入 `easymkm` 后选中进程 |
 | `Could not connect to debug target at http://localhost:9222` | Forge 后台任务残留：Electron 已退出但 forge 进程还在，VS Code 误以为任务仍在运行，不再重新启动 | 按 `Shift+F5` 停止所有调试会话 → 终端面板终止 `forge:start:debug` 任务（垃圾桶图标）→ 重新 F5。关键是不能跳过终止任务这一步 |
+| 断点打在 `.cpp` 上但从不命中，程序正常运行 | exe 是 Release 构建，没有 PDB 调试符号，调试器无法把源码行号映射到机器码 | 改用 `npm run build:native:debug` 生成带符号的 Debug 构建，确认日志出现 `[native] using DEBUG build` 后再附加 |
+| 链接阶段报 `ld.exe: cannot find /nologo`、`cannot find kernel32.lib` | CMake 探测链接器时从系统 PATH 找到了 MinGW 的 `ld.exe`（本机 PATH 含 `D:\MinGW\...\mingw64\bin`），而不是 MSVC 的 `link.exe`；MinGW 链接器不认 MSVC 参数 | 两个 preset 已显式指定 `CMAKE_LINKER`/`CMAKE_AR`/`CMAKE_RC_COMPILER`/`CMAKE_MT` 为 MSVC 路径；`build.ps1` 的 configure 带 `--fresh` 强制刷新缓存，避免旧 cache 里残留 MinGW 路径。若换 MSVC 版本需同步更新这些路径 |
+| `CMake Error: No preset specified for --preset` | `build.ps1` 文件编码/换行符损坏（常见于用无 BOM 的 UTF-8 或混合 CRLF/LF 保存含中文的 ps1），Windows PowerShell 5.1 解析脚本出错 | 脚本已改为 UTF-8 with BOM + 纯英文注释 + LF 换行；若再次出现，检查文件编码是否被编辑器改成无 BOM |
 | `ninja: no work to do.` | 源文件无变化，增量构建无需重编译 | 正常成功；修改 `.cpp`/`.h` 后重建才会更新 exe 时间戳 |
 
 ## 已知限制
