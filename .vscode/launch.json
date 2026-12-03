@@ -1,0 +1,44 @@
+{
+    "version": "0.2.0",
+    "compounds": [
+        {
+            "name": "Main + Renderer",
+            "configurations": [
+                "Main",
+                "Renderer"
+            ],
+            "stopAll": true
+        }
+    ],
+    "configurations": [
+        {
+            "name": "Main",
+            "type": "node",
+            "request": "attach",
+            // Forge 的 --inspect-electron 让主进程监听 9229
+            "port": 9229,
+            "restart": true,
+            "sourceMaps": true,
+            "preLaunchTask": "forge:start:debug",
+            "skipFiles": [
+                "<node_internals>/**"
+            ],
+            "presentation": {
+                "group": "electron"
+            }
+        },
+        {
+            "name": "Renderer",
+            "type": "chrome",
+            "request": "attach",
+            // --remote-debugging-port=9222 暴露渲染进程；Vite dev server 默认 5173
+            "port": 9222,
+            "webRoot": "${workspaceFolder}/src/renderer",
+            "sourceMaps": true,
+            "preLaunchTask": "forge:start:debug",
+            "presentation": {
+                "group": "electron"
+            }
+        }
+    ]
+}

@@ -1,0 +1,38 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "forge:start:debug",
+            "type": "shell",
+            // 必须先经过 Forge：它会先让 Vite 构建主进程/preload 并启动渲染 dev server。
+            // --inspect-electron -> 主进程 9229
+            // -- --remote-debugging-port=9222 -> 渲染进程 DevTools 9222
+            // 注意 "--" 有两层：第一个把参数交给 forge start，第二个把参数交给 Electron。
+            "command": "npm run start -- --inspect-electron -- --remote-debugging-port=9222",
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "isBackground": true,
+            "presentation": {
+                "reveal": "always",
+                "panel": "dedicated",
+                "clear": true
+            },
+            "problemMatcher": {
+                "owner": "custom",
+                "fileLocation": [
+                    "relative",
+                    "${workspaceFolder}"
+                ],
+                "pattern": {
+                    "regexp": "^$"
+                },
+                "background": {
+                    "activeOnStart": true,
+                    "beginsPattern": "electron-forge start",
+                    "endsPattern": "DevTools listening on ws://127\\.0\\.0\\.1:9222/"
+                }
+            }
+        }
+    ]
+}
