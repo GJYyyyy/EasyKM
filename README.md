@@ -6,8 +6,11 @@
 
 ```
 src/
-├── main.js              Electron 主进程：启动/管理 C++ 子进程、IPC 桥接
+├── main.js              Electron 主进程：窗口、IPC 注册、模块装配
 ├── preload.js           向渲染进程暴露 window.easykm API
+├── main/
+│   ├── initEasyKM.js     C++ 子进程生命周期与 JSON-RPC 调用
+│   └── baseScript.js     基础脚本：连续点击 / 连续按键
 ├── renderer/            界面（演示代码）
 └── native/              C++ 子进程
     ├── CMakeLists.txt
@@ -77,6 +80,36 @@ const s = await window.easykm.status()
 ```
 
 当前 `src/renderer/` 的两个按钮仅为演示（alert），未接真实调用。
+
+### 基础脚本 API
+
+`window.easykm.spamMouseClick(mouseButton, intervalMs, delay, durationMs)` 和 `window.easykm.spamKeyPress(key, intervalMs, delay, durationMs)` 保留**同一函数做开关**语义：第一次调用启动循环，第二次调用同一函数停止。
+
+参数：
+
+- `mouseButton`：`1` 左键、`2` 右键、`3` 中键，默认 `1`；
+- `key`：字符串走 `pressandreleasekeybyname`，数字或纯数字字符串走 `pressandreleasekeybyvalue`，默认 `a`；
+- `intervalMs`：每次触发的间隔，默认 `500`；
+- `delay`：脚本启动前的延迟，默认 `3000`；
+- `durationMs`：运行时间，`0` 表示不限制；大于 `0` 时在 `delay` 结束后再运行 `durationMs` 自动停止，默认 `0`。
+
+主进程还维护一个“当前选中脚本”变量，默认是 `spamMouseClick`。渲染进程可通过：
+
+```js
+await window.easykm.setSelectedScript('spamKeyPress')
+await window.easykm.getSelectedScript()
+```
+
+修改和查询。调用 `spamMouseClick` / `spamKeyPress` 时也会把该脚本设为当前选中脚本，并保存本次参数供 F7 使用。
+
+全局快捷键由 Electron 主进程的 `globalShortcut` 注册，**不需要在 C++ 子进程里实现**：
+
+- `F7`：启动当前选中脚本；
+- `F8`：停止当前脚本。
+
+快捷键在 `app.whenReady()` 后注册，应用退出时自动注销。若 F7/F8 已被其它程序占用，`register()` 会返回 `false`，主进程控制台会打印失败日志。
+
+返回值形如 `{ ok: true, started: true, kind, ...config }`，停止时为 `{ ok: true, stopped: true, kind }`。启动新脚本会先停止当前正在运行的脚本；主进程退出时也会自动停止。当前脚本用 `setTimeout` 异步循环，不阻塞 Electron 主进程，因此不需要单独线程。
 
 ## 暴露的命令
 

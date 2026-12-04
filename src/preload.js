@@ -12,4 +12,8 @@ contextBridge.exposeInMainWorld('versions', {
 contextBridge.exposeInMainWorld('easykm', {
     invoke: (method, params) => ipcRenderer.invoke('native:invoke', method, params),
     status: () => ipcRenderer.invoke('native:status'),
+    spamMouseClick: (mouseButton, intervalMs, delay, durationMs) => ipcRenderer.invoke('spamMouseClick', mouseButton, intervalMs, delay, durationMs),
+    spamKeyPress: (key, intervalMs, delay, durationMs) => ipcRenderer.invoke('spamKeyPress', key, intervalMs, delay, durationMs),
+    setSelectedScript: (kind) => ipcRenderer.invoke('setSelectedScript', kind),
+    getSelectedScript: () => ipcRenderer.invoke('getSelectedScript'),
 })
