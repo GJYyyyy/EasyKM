@@ -48,7 +48,7 @@ public:
         sendKey(vk, false);
         sleepMs(keyDelay_);
         sendKey(vk, true);
-        return 1;
+        return 2;  // gbil convention
     }
 
     int pressandreleasekeybyvalue(int key) override {
@@ -56,7 +56,7 @@ public:
         sendKey(key, false);
         sleepMs(keyDelay_);
         sendKey(key, true);
-        return 1;
+        return 2;  // gbil convention
     }
 
     int iskeypressedbyname(const std::string& key) override {
@@ -78,11 +78,16 @@ public:
 
     int inputstring(const std::string& str) override {
         for (unsigned char ch : str) {
+            // gbil: cs=1 preserves case; cs=0 makes letters follow caps state (lowercase when off).
+            if (!caseSensitive_ && ch >= 'A' && ch <= 'Z') {
+                ch = static_cast<unsigned char>(ch - 'A' + 'a');
+            }
             sendUnicode(static_cast<WORD>(ch), false);
             sendUnicode(static_cast<WORD>(ch), true);
             if (stringInterval_ > 0) Sleep(stringInterval_);
         }
-        return 1;
+        // gbil returns twice the number of input operations for ASCII strings.
+        return static_cast<int>(str.size() * 2);
     }
 
     int getcapslock() override { return (GetKeyState(VK_CAPITAL) & 0x0001) ? 1 : 0; }
@@ -123,7 +128,7 @@ public:
         sendMouse(down, 0, 0, 0);
         sleepMs(mouseDelay_);
         sendMouse(up, 0, 0, 0);
-        return 1;
+        return 2;  // gbil convention
     }
 
     int ismousebuttonpressed(int mbtn) override {
@@ -141,17 +146,36 @@ public:
     }
 
     int movemouserelative(int x, int y) override {
+        // gbil 文档：相对移动是瞬间移动，速度等级只作用于绝对定位的轨迹。
         POINT p;
         if (!GetCursorPos(&p)) return 0;
-        const int dx = static_cast<int>(x * speedFactor_);
-        const int dy = static_cast<int>(y * speedFactor_);
         sleepMs(moveDelay_);
-        return SetCursorPos(p.x + dx, p.y + dy) ? 1 : 0;
+        return SetCursorPos(p.x + x, p.y + y) ? 1 : 0;
     }
 
     int movemouseto(int x, int y) override {
-        sleepMs(moveDelay_);
-        return SetCursorPos(x, y) ? 1 : 0;
+        POINT p;
+        if (!GetCursorPos(&p)) return 0;
+        // gbil 的返回值是轨迹中的相对移动次数，这里按距离和速度等级近似。
+        int dx = x - p.x;
+        int dy = y - p.y;
+        if (dx < 0) dx = -dx;
+        if (dy < 0) dy = -dy;
+        const int dist = (dx > dy) ? dx : dy;
+        int steps = 1;
+        if (dist > 0) {
+            int base = (dist + 15) / 16;
+            if (base < 6) base = 6;
+            steps = base * 7 / speedLevel_;
+            if (steps < 1) steps = 1;
+        }
+        for (int i = 1; i <= steps; ++i) {
+            sleepMs(moveDelay_);
+            const int cx = p.x + static_cast<int>((x - p.x) * i / steps);
+            const int cy = p.y + static_cast<int>((y - p.y) * i / steps);
+            if (!SetCursorPos(cx, cy)) return 0;
+        }
+        return steps;
     }
 
     int getmousex() override {
@@ -183,8 +207,9 @@ public:
         return 1;
     }
     int setmousemovementspeed(int speedvalue) override {
-        // 约定：100 表示常速，200 表示两倍速
-        speedFactor_ = (speedvalue > 0) ? (speedvalue / 100.0) : 1.0;
+        // gbil 文档：speedvalue 1-10，默认 7，其他值无效。
+        if (speedvalue < 1 || speedvalue > 10) return 0;
+        speedLevel_ = speedvalue;
         return 1;
     }
 
@@ -308,7 +333,7 @@ private:
     int stringInterval_ = 0;
     int mouseDelay_ = 0;
     int moveDelay_ = 0;
-    double speedFactor_ = 1.0;
+    int speedLevel_ = 7;
 };
 
 Backend* createWin32Backend() { return new Win32Backend(); }

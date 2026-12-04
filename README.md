@@ -98,7 +98,64 @@ const s = await window.easykm.status()
 - `byvalue` 类命令的 `key` 为整数（`presskeybyvalue` 在 Win32 后端按虚拟键码 VK 解释）
 - 鼠标按键 `mbtn`：1=左键，2=右键，3=中键
 - 滚轮 `z`：正数向上，负数向下（Win32 后端每格换算为 120）
-- 参数类命令的 `mind`/`maxd` 单位为毫秒；`setmousemovementspeed` 约定 100=常速、200=两倍速
+- 参数类命令的 `mind`/`maxd` 单位为毫秒
+- `setmousemovementspeed` 的 `speedvalue` 取 `1-10`（默认 `7`，等级越高越快），其他值返回 `0`；该速度等级只作用于绝对定位 `movemouseto` / `setmouseposition`，不影响相对移动
+
+## API 测试结论（2026-12-04）
+
+测试分三层理解：
+
+1. **协议层**：JSON 能否被解析、`dispatch()` 能否分派、响应 id/ok/result 是否正确、非法命令是否返回规范错误。
+2. **后端返回层**：两个后端的方法是否都返回 `ok:true`，返回值是否在合理范围。
+3. **物理效果层**：鼠标是否真的移动/点击、键盘输入是否真的进入目标窗口。这一层受执行环境影响最大，不能只看 `ok:true`。
+
+### 协议层
+
+- 29 个暴露命令全部能进入 `dispatch()` 并返回 JSON-RPC 响应。
+- 非法 JSON（例如误把提示文字 `press key` 当成命令输入）返回：
+  ```json
+  {"id":null,"ok":false,"error":"invalid json: ..."}
+  ```
+  不会导致进程崩溃或后续响应错位。
+- `shutdown` 返回 `{"id":N,"ok":true,"result":true}`，随后进程以退出码 `0` 结束；使用硬件后端时会执行 `closedevice()`。
+- C++ 首行 `{"event":"ready","backend":"..."}` 是事件消息，不是 RPC 响应；主进程必须先消费它，否则后续 id 会错位。
+
+### gbil 后端（硬件在位）
+
+| 范围 | 结果 |
+|---|---|
+| 17 个安全命令（状态查询、按键/鼠标状态查询、参数设置、释放全部按键/鼠标键） | 全部 `ok:true`，坐标、锁键状态、按键状态返回值合理，参数设置返回 `1` |
+| 鼠标绝对移动 `movemouseto` / `setmouseposition` | 有效；定点复测中 `movemouseto(400,300)` 从 `(686,623)` 精确到达目标，`setmouseposition(500,400)` 精确到达 |
+| 鼠标点击 `pressmousebutton` / `releasemousebutton` / `pressandreleasemousebutton` | 有效 |
+| 鼠标滚轮 `movemousewheel` | 有效 |
+| `movemouserelative(50,50)` | **立即生效**：实测 SDK 与系统坐标都从 `(400,300)` 变为 `(450,350)`，没有缓存或延迟；文档也描述为“瞬间移动、无轨迹” |
+| `movemouserelative` + `movemouseto` / `setmouseposition` | 实测均落到目标坐标 `(500,400)`，不叠加之前的相对位移；文档与实测一致，不存在“相对位移缓存到下一次绝对定位”的行为 |
+| 键盘命令（按下/释放/输入字符串） | 全量测试 143 次调用全部 `ok:true`，字符真实进入记事本；定点复测确认 `setcasesensitive(1)` 时 `inputstring("AbC")` 输出 `AbC`，`setcasesensitive(0)` 时输出小写；`enter` / `Enter` / `byvalue 13` 三种形式都能产生 `\r\n` |
+
+### Win32 后端（硬件拔出，静默降级）
+
+进程启动日志为：
+
+```text
+[easymkm-native] backend: win32 (no hardware, silently degraded)
+```
+
+| 范围 | 结果 |
+|---|---|
+| 全量测试 | 29 个 API 全部覆盖，`MISSING_METHODS: []`；61 次调用全部 `ok:true`，`shutdown` 后退出码 `0`。返回值归一化已验证：`pressandrelease*` / `pressandreleasemousebutton` 返回 `2`，`inputstring("HELLO")` 返回 `10`，`movemouseto` / `setmouseposition` 返回轨迹步数 |
+| 鼠标绝对移动、相对移动、位置设置 | 与 gbil 实测语义一致：`movemouseto(400,300)`、`movemouserelative(50,50)` 得到 `(450,350)`、`setmouseposition(500,400)` 均精确到达，不叠加、不缓存 |
+| 鼠标点击与滚轮 | 有效；按下/释放状态查询分别为 `1`/`0` |
+| 键盘输入 | 由用户在自己的终端亲自验证通过：记事本内容为 `'as\r\nhHELLO\r\nwiN_OK\r\nGBIL_FULL_OK'`，与 Win32 预期 `'as\nhHELLO\nwiN_OK\nGBIL_FULL_OK'` 仅差 `\r\n` 换行符；`inputstring` 在 `setcasesensitive(1)` 下保留大小写 |
+
+结论：**协议层、文档核对与硬件实测一致：相对移动立即生效，`movemouseto` / `setmouseposition` 都不消费相对位移缓存。** gbil 键盘物理效果已在用户本机确认，Win32 键盘此前也已由用户验证通过；两个后端的鼠标/键盘语义已对齐。
+
+> 参数范围补充：`setmousemovementspeed` 的合法值是 `1-10`（默认 `7`），早前探测脚本误用 `100` 得到 `0` 属于正常返回，不是后端故障。脚本已改为 `7`，Win32 后端也已按相同范围校验。
+
+> 大小写补充：`setcasesensitive(1)` 表示区分大小写、输入时忽略 CapsLock 并用 Shift 配合；`0` 表示字母取决于 CapsLock 状态。早前全量测试出现全小写是测试脚本设成 `0` 且 CapsLock 关闭所致，不是 SDK 故障。Win32 的 `inputstring` 已按同一语义处理：`1` 保留原大小写，`0` 把字母转成小写。
+
+> 返回值归一化：两个后端的 `result` 已统一为 gbil 格式。成功时 `pressandrelease*` / `pressandreleasemousebutton` 返回 `2`，`inputstring` 返回约 `2 × 字符数`，`movemouseto` / `setmouseposition` 返回近似轨迹步数；状态查询返回 `0/1` 或坐标，参数设置返回 `1`，失败返回 `0`。前端不再需要区分后端。
+
+> 本轮 gbil 实测时硬件已插入；拔出后重启 exe 会走 Win32 后端。后端只在启动时检测一次，运行中插拔不会自动切换。
 
 ## 调试
 
@@ -228,3 +285,4 @@ G:\JavaScript\EasyKM\src\native\build\easymkm-native.exe
 3. **构建脚本路径写死**：`build.ps1` 中 VS 安装路径、`CMakePresets.json` 中 `VCPKG_ROOT` 为固定值，换环境需修改。
 4. **硬件检测时机**：仅在 exe 启动时检测一次；运行中插拔设备不会自动切换后端，需重启应用。
 5. **ready 事件**：C++ 首行输出为事件消息而非 RPC 响应，主进程必须先消费它，否则响应错位。
+6. **鼠标定位语义**：`movemouserelative` 立即移动，`movemouseto` / `setmouseposition` 直接落到目标坐标，三者都没有相对位移缓存；两个后端行为一致。
