@@ -16,4 +16,9 @@ contextBridge.exposeInMainWorld('easykm', {
     spamKeyPress: (key, intervalMs, delay, durationMs) => ipcRenderer.invoke('spamKeyPress', key, intervalMs, delay, durationMs),
     setSelectedScript: (kind) => ipcRenderer.invoke('setSelectedScript', kind),
     getSelectedScript: () => ipcRenderer.invoke('getSelectedScript'),
+    configureScript: (kind, params) => ipcRenderer.invoke('configureScript', kind, params),
+    startSelected: () => ipcRenderer.invoke('startSelected'),
+    stopCurrent: () => ipcRenderer.invoke('stopCurrent'),
+    // 窗口尺寸自适应：渲染层测量内容后请求主进程调整窗口
+    resizeWindow: (width, height) => ipcRenderer.invoke('window:resize', width, height),
 })

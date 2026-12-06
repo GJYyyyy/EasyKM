@@ -4,11 +4,13 @@ const { FuseV1Options, FuseVersion } = require('@electron/fuses');
 module.exports = {
   packagerConfig: {
     asar: true,
+    icon: './assets/icon.ico',
     // 将 C++ 子进程与硬件 SDK 的 DLL 作为原生资源放入 Resources/，
     // 主进程在打包后通过 process.resourcesPath 找到它们。
     extraResource: [
       './src/native/build/easymkm-native.exe',
       './src/native/build/gbild64.dll',
+      './assets/icon.png', // 托盘图标：asar 里没有项目文件，必须走 extraResource
     ],
   },
   rebuildConfig: {},
