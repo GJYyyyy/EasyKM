@@ -72,16 +72,31 @@ if (require('electron-squirrel-startup')) {
         if (f7 && f8) console.log('[hotkey] F7 = start, F8 = stop');
     }
 
+    // 这两个全局变量由 @electron-forge/plugin-vite 在启动时注入：
+    //  - 开发模式：MAIN_WINDOW_VITE_DEV_SERVER_URL 指向 Vite dev server（如 http://localhost:5173）
+    //  - 打包模式：为空，改用 MAIN_WINDOW_VITE_NAME 定位打包后的静态 index.html
+    // 用 typeof 保护，避免未注入时直接引用导致 ReferenceError。
+    const devServerUrl = typeof MAIN_WINDOW_VITE_DEV_SERVER_URL !== 'undefined'
+        ? MAIN_WINDOW_VITE_DEV_SERVER_URL
+        : null;
+    const rendererName = typeof MAIN_WINDOW_VITE_NAME !== 'undefined'
+        ? MAIN_WINDOW_VITE_NAME
+        : 'main_window';
+
     const createWindow = () => {
         const win = new BrowserWindow({
-            width: 800,
-            height: 600,
+            width: 900,
+            height: 640,
             webPreferences: {
-                preload: path.join(__dirname, 'preload.js')
+                preload: path.join(__dirname, 'preload.cjs')
             }
         })
 
-        win.loadFile(path.join(__dirname, './renderer/index.html'))
+        if (devServerUrl) {
+            win.loadURL(devServerUrl)
+        } else {
+            win.loadFile(path.join(__dirname, `../renderer/${rendererName}/index.html`))
+        }
     }
 
     app.whenReady().then(() => {

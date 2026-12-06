@@ -31,9 +31,11 @@
             "name": "Renderer",
             "type": "chrome",
             "request": "attach",
-            // --remote-debugging-port=9222 暴露渲染进程；Vite dev server 默认 5173
+            // --remote-debugging-port=9222 暴露渲染进程。
+            // Vite 模式下 index.html 在项目根、入口在 src/renderer/main.js，
+            // 故 webRoot 指向项目根，源码映射才能定位到 src/renderer/*.vue。
             "port": 9222,
-            "webRoot": "${workspaceFolder}/src/renderer",
+            "webRoot": "${workspaceFolder}",
             "sourceMaps": true,
             "preLaunchTask": "forge:start:debug",
             "presentation": {

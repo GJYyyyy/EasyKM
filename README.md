@@ -5,13 +5,20 @@
 ## 项目结构
 
 ```
+index.html                Vite HTML 入口（渲染进程根，加载 /src/renderer/main.js）
+vite.main.config.mjs      主进程 Vite 构建配置（输出到 .vite/build/main.cjs）
+vite.preload.config.mjs   preload Vite 构建配置（输出到 .vite/build/preload.cjs）
+vite.renderer.config.mjs  渲染进程 Vite 配置（Vue3 + Ant Design Vue 按需引入）
+forge.config.js           Forge 配置：Vite 插件 + native 资源打包 + makers + fuses
 src/
 ├── main.js              Electron 主进程：窗口、IPC 注册、模块装配
 ├── preload.js           向渲染进程暴露 window.easykm API
 ├── main/
 │   ├── initEasyKM.js     C++ 子进程生命周期与 JSON-RPC 调用
 │   └── baseScript.js     基础脚本：连续点击 / 连续按键
-├── renderer/            界面（演示代码）
+├── renderer/             Vue3 界面
+│   ├── main.js           Vue createApp 入口
+│   └── App.vue           根组件（测试入口）
 └── native/              C++ 子进程
     ├── CMakeLists.txt
     ├── CMakePresets.json
@@ -21,6 +28,8 @@ src/
     ├── src/              backend 抽象 / gbil 后端 / Win32 后端 / JSON-RPC 主循环
     └── build/            编译产物（已 gitignore）
 ```
+
+> `.vite/` 是 Vite 构建产物目录（已 gitignore）。`package.json` 的 `main` 指向 `.vite/build/main.cjs`（Forge 的 Vite 插件把主进程与 preload 产物输出为 `.cjs`，渲染进程仍是 `.vite/renderer/main_window/index.html`），由 `@electron-forge/plugin-vite` 在 `npm run start` / `package` / `make` 时自动生成，**不要**手写或修改该目录。主进程里 preload 路径也相应是 `preload.cjs`。
 
 ## 构建
 
@@ -54,7 +63,24 @@ npm run package        # 打包（含 easymkm-native.exe 与 gbild64.dll）
 npm run make           # 生成安装包
 ```
 
-打包时 `forge.config.js` 的 `extraResource` 会把 `easymkm-native.exe`、`gbild64.dll`、`fmt.dll` 放到 `Resources/` 根目录，主进程通过 `process.resourcesPath` 定位。三个文件缺一不可（缺 `fmt.dll` 会导致 C++ 进程启动失败，exit code `0xC0000135`）。
+> ⚠️ **打包时 `node_modules` 不会被打进 asar**：Forge 的 Vite 插件假定所有主进程依赖都已被 Vite 打包进 `main.cjs`，产物 asar 里只有 `.vite/` 和 `package.json`。因此 `vite.main.config.mjs` 的 `external` **只能放 Electron 内置模块**（`electron`、`electron/main`）；像 `electron-squirrel-startup` 这类普通依赖一旦外置，打包后运行就会报 `A JavaScript error occurred in the main process / Cannot find module 'electron-squirrel-startup'`。现在它连同其 `debug` 依赖一起被打包进 bundle。同理，日后新增运行时依赖时不要随意加进 `external`。
+
+三个命令都会由 `@electron-forge/plugin-vite` 先编译主进程、preload 和渲染进程，再启动/打包，无需单独手动构建前端。渲染层用 Vue3 + Vite，`Ant Design Vue` 通过 `unplugin-vue-components` 按需自动引入（模板里用到 `<a-button>` 等才打包对应组件，无需手写 import）。
+
+**native exe 与前端构建是两套独立链路**：Vite 只负责 JS/Vue，C++ exe 仍需按上文单独执行 `npm run build:native`。
+
+native exe 的定位（见 `src/main/initEasyKM.js`）：
+
+- **开发模式**：不能用 `__dirname`——Vite 把主进程打包到 `.vite/build/`，`__dirname` 指向那里而不是 `src/main`。改用 `app.getAppPath()`（项目根目录）拼 `src/native/build-debug/`（优先，带 PDB）或 `src/native/build/`（Release）。
+- **打包模式**：`forge.config.js` 的 `extraResource` 把 `easymkm-native.exe`、`gbild64.dll`、`fmt.dll` 放到 `Resources/` 根目录，主进程通过 `process.resourcesPath` 定位。三个文件缺一不可（缺 `fmt.dll` 会导致 C++ 进程启动失败，exit code `0xC0000135`）。
+
+### 渲染层：Vue3 + Vite
+
+- 渲染进程入口是**项目根目录**的 `index.html`（这是 `@electron-forge/plugin-vite` 的约定，它把 Vite 的 `root` 设为项目根），加载 `/src/renderer/main.js`，再挂载 `App.vue`。
+- `main.js` 的 `webPreferences.preload` 在源码里指向 `preload.js`，但 Vite 打包后产物是 `.vite/build/preload.cjs`，所以源码中也写成 `preload.cjs` 才能对上。主进程产物 `main.cjs` 同理（`package.json` 的 `main` 字段指向它）。
+- Ant Design Vue 用 `unplugin-vue-components` 自动按需引入：模板里写 `<a-button>`、`<a-card>` 等即可，**无需手写 import**；`importStyle: false` 让组件样式由 4.x 的 CSS-in-JS 按需注入，不打包整包 CSS。`message` 这类函数式 API 不走自动引入，需用时再单独处理。
+- HMR：开发模式下主进程通过 `MAIN_WINDOW_VITE_DEV_SERVER_URL` 加载 dev server（由 Vite 插件注入）；打包模式通过该插件注入的 `MAIN_WINDOW_VITE_NAME` 加载 `.vite/renderer/main_window/index.html`。`index.html` 的 CSP 放开了 `ws:`/`localhost` 以允许 HMR，以及 `unsafe-inline` style 以允许 CSS-in-JS。
+- 调试映射：Vite 模式下渲染进程 `webRoot` 指向项目根（`.vscode/launch.json` 已调整），sourcemap 才能定位到 `src/renderer/*.vue`。
 
 ## 运行机制
 
@@ -79,7 +105,7 @@ const s = await window.easykm.status()
 // s = { running: true, ready: true }
 ```
 
-当前 `src/renderer/` 的两个按钮仅为演示（alert），未接真实调用。
+渲染层已迁移为 Vue3（`src/renderer/main.js` + `App.vue`），保留了「查询状态 / 鼠标移动到 100,100 / 鼠标连点 / 键盘连点」几个测试入口，均走真实的 `window.easykm` API；界面仍在研发中，后续在此扩展。
 
 ### 基础脚本 API
 

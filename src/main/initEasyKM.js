@@ -18,14 +18,18 @@ function createEasyKM() {
             // 打包后：forge.config.js 用 extraResource 放到 Resources/ 根目录
             return path.join(process.resourcesPath, exeName);
         }
-        // 开发模式：优先使用 Debug 构建（带 PDB 符号，可断点调试）
-        const debugExe = path.join(__dirname, '..', 'native', 'build-debug', exeName);
+        // 开发模式：Vite 会把 main.js 打包到 .vite/build/，
+        // 此时 __dirname 是 .vite/build 而不是 src/main，不能再用它定位 native exe。
+        // app.getAppPath() 在开发模式下始终指向项目根目录（package.json 所在处）。
+        const appRoot = app.getAppPath();
+        // 优先使用 Debug 构建（带 PDB 符号，可断点调试）
+        const debugExe = path.join(appRoot, 'src', 'native', 'build-debug', exeName);
         if (fs.existsSync(debugExe)) {
             console.log('[native] using DEBUG build (symbols available)');
             return debugExe;
         }
         // 回退到 Release 构建
-        return path.join(__dirname, '..', 'native', 'build', exeName);
+        return path.join(appRoot, 'src', 'native', 'build', exeName);
     }
 
     function handleNativeLine(line) {

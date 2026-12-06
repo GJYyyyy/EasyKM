@@ -32,6 +32,29 @@ module.exports = {
     },
   ],
   plugins: [
+    // Vite 插件：负责编译主进程、preload 和渲染进程（Vue3）。
+    // 入口与输出的对应关系见根目录三个 vite.*.config.mjs。
+    {
+      name: '@electron-forge/plugin-vite',
+      config: {
+        build: [
+          {
+            entry: 'src/main.js',
+            config: 'vite.main.config.mjs',
+          },
+          {
+            entry: 'src/preload.js',
+            config: 'vite.preload.config.mjs',
+          },
+        ],
+        renderer: [
+          {
+            name: 'main_window',
+            config: 'vite.renderer.config.mjs',
+          },
+        ],
+      },
+    },
     {
       name: '@electron-forge/plugin-auto-unpack-natives',
       config: {},
