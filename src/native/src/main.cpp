@@ -1,10 +1,19 @@
 // easymkm-native
 // 作为 Electron 主进程的子进程运行，通过 stdin/stdout 进行 JSON-RPC 通信。
-// 启动时自动检测专用硬件：有则走 gbil 后端，无则静默降级到 Win32 SendInput 后端。
-// 硬件相关命令（opendevice/isconnected/closedevice 等）在内部处理，不暴露给 Electron。
+//
+// 启动流程（静默降级的关键）：
+//   1. 主进程 spawn 自身 --probe（独立进程）去 LoadLibrary gbild64.dll
+//      —— DLL 的 DllMain 若在某些环境 fail-fast，只会杀死探针进程。
+//   2. 主进程读探针输出/退出码：
+//      - 探针成功 + 检测到硬件 → 主进程才 LoadLibrary 并用 gbil 后端
+//      - 探针失败/崩溃/超时/无硬件 → 静默降级 Win32 后端
+//   3. 输出 ready 事件，进入 stdin/stdout JSON-RPC 长驻循环。
+//
+// 硬件相关命令（opendevice/isconnected/closedevice 等）只在探针与主进程内部
+// 处理，不暴露给 Electron。
 
 #include "backend.h"
-#include "gbil.h"
+#include "gbil_api.h"
 
 #include <fmt/core.h>
 #include <nlohmann/json.hpp>
@@ -13,14 +22,17 @@
 #include <memory>
 #include <string>
 
+#define NOMINMAX
+#include <windows.h>
+
 using json = nlohmann::json;
 
 namespace {
 
 std::unique_ptr<Backend> g_backend;
+bool g_usingGbil = false;
 
-// 响应格式：{"id": <请求id>, "ok": true, "result": <值>}
-//            {"id": <请求id>, "ok": false, "error": "<说明>"}
+// ── JSON-RPC 工具 ────────────────────────────────────────────
 void respond(const json& id, bool ok, const json& payload) {
     json out;
     out["id"] = id;
@@ -38,7 +50,131 @@ std::string requireString(const json& p, const char* key) {
     return p.at(key).get<std::string>();
 }
 
-// 分派所有暴露的命令。返回 true 表示已处理。
+// ── 探针 ────────────────────────────────────────────────────
+// 探针只做一件事：尝试加载 gbil DLL 并检测硬件，把结果输出到 stdout。
+// 任何崩溃都只影响本探针进程，主进程通过退出码/输出判断。
+int runProbe() {
+    json out;
+    if (!loadGbilDll()) {
+        out["ok"] = false;
+        out["reason"] = "LoadLibrary failed or exports missing";
+        std::cout << out.dump() << std::endl;
+        return 0;
+    }
+
+    const int openRet = gbilApi().opendevice(0);
+    const bool hardware = (openRet == 1 && gbilApi().isconnected() != 0);
+    if (openRet == 1 && !hardware) {
+        gbilApi().closedevice();
+    }
+
+    out["ok"] = true;
+    out["hardware"] = hardware;
+    std::cout << out.dump() << std::endl;
+    unloadGbilDll();
+    return 0;
+}
+
+// 主进程调用：spawn 自身 --probe，读取输出。
+struct ProbeResult {
+    bool completed = false;   // 探针是否正常跑完（非崩溃）
+    bool dllOk = false;       // DLL 是否加载成功
+    bool hardware = false;    // 是否检测到硬件
+    std::string reason;
+};
+
+ProbeResult probeGbil(DWORD timeoutMs = 5000) {
+    ProbeResult r;
+
+    wchar_t exePath[MAX_PATH];
+    const DWORD len = ::GetModuleFileNameW(nullptr, exePath, MAX_PATH);
+    if (len == 0 || len == MAX_PATH) {
+        r.reason = "GetModuleFileNameW failed";
+        return r;
+    }
+
+    // 匿名管道：子进程 stdout → 父进程读取。
+    SECURITY_ATTRIBUTES sa{};
+    sa.nLength = sizeof(sa);
+    sa.bInheritHandle = TRUE;
+    HANDLE hRead = nullptr, hWrite = nullptr;
+    if (!::CreatePipe(&hRead, &hWrite, &sa, 0)) {
+        r.reason = "CreatePipe failed";
+        return r;
+    }
+    ::SetHandleInformation(hRead, HANDLE_FLAG_INHERIT, 0);
+
+    std::wstring cmd = std::wstring(exePath) + L" --probe";
+    STARTUPINFOW si{};
+    si.cb = sizeof(si);
+    si.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
+    si.hStdOutput = hWrite;
+    si.hStdError = hWrite;
+    si.hStdInput = nullptr;
+    si.wShowWindow = SW_HIDE;
+
+    PROCESS_INFORMATION pi{};
+    const BOOL created = ::CreateProcessW(
+        exePath,
+        cmd.data(),
+        nullptr, nullptr,
+        TRUE,                       // 继承句柄
+        CREATE_NO_WINDOW,
+        nullptr, nullptr,
+        &si, &pi);
+
+    ::CloseHandle(hWrite);
+    if (!created) {
+        r.reason = "CreateProcessW failed";
+        ::CloseHandle(hRead);
+        return r;
+    }
+
+    const DWORD waited = ::WaitForSingleObject(pi.hProcess, timeoutMs);
+    if (waited == WAIT_TIMEOUT) {
+        r.reason = "probe timeout";
+        ::TerminateProcess(pi.hProcess, 1);
+        ::CloseHandle(pi.hProcess);
+        ::CloseHandle(pi.hThread);
+        ::CloseHandle(hRead);
+        return r;
+    }
+
+    DWORD exitCode = 0;
+    ::GetExitCodeProcess(pi.hProcess, &exitCode);
+    ::CloseHandle(pi.hProcess);
+    ::CloseHandle(pi.hThread);
+
+    // 崩溃（退出码非 0）视为"DLL 不可用"，这是静默降级的触发条件之一。
+    if (exitCode != 0) {
+        r.reason = "probe crashed, exit code " + std::to_string(exitCode);
+        ::CloseHandle(hRead);
+        return r;
+    }
+
+    // 读取 stdout（最多 4KB，探针只输出一行 JSON）。
+    char buf[4096];
+    DWORD bytesRead = 0;
+    std::string output;
+    while (output.size() < sizeof(buf) - 1) {
+        if (!::ReadFile(hRead, buf, static_cast<DWORD>(sizeof(buf) - 1 - output.size()), &bytesRead, nullptr) || bytesRead == 0) break;
+        output.append(buf, bytesRead);
+    }
+    ::CloseHandle(hRead);
+
+    r.completed = true;
+    try {
+        json j = json::parse(output);
+        r.dllOk = j.value("ok", false);
+        r.hardware = j.value("hardware", false);
+        r.reason = j.value("reason", std::string());
+    } catch (const std::exception& e) {
+        r.reason = std::string("probe output parse failed: ") + e.what();
+    }
+    return r;
+}
+
+// ── 命令分派 ────────────────────────────────────────────────
 bool dispatch(const std::string& method, const json& params, json& result) {
     Backend& b = *g_backend;
 
@@ -84,21 +220,46 @@ bool dispatch(const std::string& method, const json& params, json& result) {
 
 } // namespace
 
-int main() {
-    // ── 硬件检测与后端选择 ────────────────────────────────
-    bool hasDevice = false;
-    const int openRet = ::opendevice(0);
-    if (openRet == 1 && ::isconnected() != 0) {
-        hasDevice = true;
+int main(int argc, char** argv) {
+    // ── 探针模式 ─────────────────────────────────────────
+    if (argc >= 2 && std::string(argv[1]) == "--probe") {
+        return runProbe();
     }
 
-    if (hasDevice) {
-        g_backend.reset(createGbilBackend());
-        fmt::print(stderr, "[easymkm-native] backend: gbil (hardware detected)\n");
+    // ── 后端选择：先问探针，失败则静默降级 Win32 ─────────
+    const ProbeResult probe = probeGbil();
+
+    if (probe.completed && probe.dllOk && probe.hardware) {
+        // 探针确认 DLL 可安全加载且有硬件，主进程才真正加载。
+        if (loadGbilDll()) {
+            // 关键：探针里的 opendevice(0) 是在探针进程里打开的，进程退出后即失效。
+            // 主进程必须在自己的地址空间里重新打开设备，否则所有 gbil 操作都无效。
+            const int openRet = gbilApi().opendevice(0);
+            if (openRet == 1 && gbilApi().isconnected() != 0) {
+                g_usingGbil = true;
+                g_backend.reset(createGbilBackend());
+                fmt::print(stderr, "[easymkm-native] backend: gbil (hardware detected)\n");
+            } else {
+                // 探针时还在、真正打开却失败（如硬件刚被拔/被占用），降级 Win32。
+                if (openRet == 1 && gbilApi().closedevice) gbilApi().closedevice();
+                g_usingGbil = false;
+                unloadGbilDll();
+                g_backend.reset(createWin32Backend());
+                fmt::print(stderr, "[easymkm-native] backend: win32 (main opendevice failed, openRet={}) - silently degraded\n", openRet);
+            }
+        } else {
+            g_usingGbil = false;
+            g_backend.reset(createWin32Backend());
+            fmt::print(stderr, "[easymkm-native] backend: win32 (probe ok but main load failed)\n");
+        }
     } else {
-        if (openRet == 1) ::closedevice();   // 打开了但没连上，确保释放
+        g_usingGbil = false;
         g_backend.reset(createWin32Backend());
-        fmt::print(stderr, "[easymkm-native] backend: win32 (no hardware, silently degraded)\n");
+        // 降级原因只在 stderr 记录，对 Electron/前端完全透明。
+        std::string why = probe.completed
+            ? (probe.dllOk ? std::string("no hardware detected") : std::string("gbil dll unavailable: ") + probe.reason)
+            : (std::string("probe failed: ") + probe.reason);
+        fmt::print(stderr, "[easymkm-native] backend: win32 (no hardware, silently degraded) - {}\n", why);
     }
 
     // 通知主进程后端已就绪
@@ -143,8 +304,9 @@ int main() {
     }
 
     // ── 退出清理 ──────────────────────────────────────────
-    if (hasDevice) {
-        ::closedevice();
+    if (g_usingGbil) {
+        if (gbilApi().closedevice) gbilApi().closedevice();
+        unloadGbilDll();
         fmt::print(stderr, "[easymkm-native] closedevice() called\n");
     }
 

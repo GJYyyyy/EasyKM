@@ -25,7 +25,9 @@ src/
     ├── build.ps1         环境注入 + 构建脚本
     ├── vcpkg.json        fmt + nlohmann-json
     ├── gbil/             第三方键鼠 SDK（gbil.h 为 UTF-8-BOM 编码）
-    ├── src/              backend 抽象 / gbil 后端 / Win32 后端 / JSON-RPC 主循环
+    ├── src/              backend 抽象 / gbil 动态加载层 / Win32 后端 / JSON-RPC 主循环 + 探针
+    │   ├── gbil_api.h/.cpp   gbild64.dll 运行时 LoadLibrary + 函数指针表
+    │   └── main.cpp          含 --probe 探针模式与后端选择逻辑
     └── build/            编译产物（已 gitignore）
 ```
 
@@ -48,6 +50,8 @@ npm run build:native
 ```
 
 该命令调用 `build.ps1`：先用 `Enter-VsDevShell -Arch amd64` 注入 MSVC 环境，再执行 `cmake --preset=msvc-ninja` 与 `cmake --build --preset msvc-ninja-build`。产物位于 `src/native/build/easymkm-native.exe`，`gbild64.dll` 会自动复制到同目录。
+
+**CRT 采用静态链接**（`CMakeLists.txt` 的 `CMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded$<$<CONFIG:Debug>:Debug>`，vcpkg triplet 为 `x64-windows-static`）。这样 exe 不依赖 `MSVCP140.dll` / `VCRUNTIME140.dll` / `VCRUNTIME140_1.dll` / `api-ms-win-crt-*.dll`，未安装 VC++ 2015-2022 Redistributable 的目标机也能直接运行；`fmt` 也静态链接进 exe，不再分发 `fmt.dll`。`dumpbin /DEPENDENTS easymkm-native.exe` 只剩 `KERNEL32.dll` 和 `USER32.dll`。代价是 Release exe 从 155 KiB 增至约 459 KiB，但整个安装包只增加约 185 KiB（约 0.05%）。**首次切换 static triplet 时 vcpkg 会重新编译 fmt，耗时属正常现象。**
 
 **无需**用特殊的 bat 启动 VS Code——环境注入在构建脚本内部完成。
 
@@ -72,7 +76,7 @@ npm run make           # 生成安装包
 native exe 的定位（见 `src/main/initEasyKM.js`）：
 
 - **开发模式**：不能用 `__dirname`——Vite 把主进程打包到 `.vite/build/`，`__dirname` 指向那里而不是 `src/main`。改用 `app.getAppPath()`（项目根目录）拼 `src/native/build-debug/`（优先，带 PDB）或 `src/native/build/`（Release）。
-- **打包模式**：`forge.config.js` 的 `extraResource` 把 `easymkm-native.exe`、`gbild64.dll`、`fmt.dll` 放到 `Resources/` 根目录，主进程通过 `process.resourcesPath` 定位。三个文件缺一不可（缺 `fmt.dll` 会导致 C++ 进程启动失败，exit code `0xC0000135`）。
+- **打包模式**：`forge.config.js` 的 `extraResource` 把 `easymkm-native.exe`、`gbild64.dll` 放到 `Resources/` 根目录，主进程通过 `process.resourcesPath` 定位。两个文件缺一不可：`gbild64.dll` 缺失不会导致启动失败（会静默降级 Win32），但插了硬件的机器就用不上 gbil 后端了。`fmt` 和 CRT 都已静态链接进 exe，不需要 `fmt.dll`，也不依赖目标机的 VC++ 运行库。
 
 ### 渲染层：Vue3 + Vite
 
@@ -87,14 +91,30 @@ native exe 的定位（见 `src/main/initEasyKM.js`）：
 ```
 Electron 主进程启动
   → spawn easymkm-native.exe（stdin/stdout 管道）
-  → C++ 启动时自动检测硬件：
-      opendevice(0)==1 且 isconnected()!=0 → gbil 后端
-      否则 → Win32 SendInput 后端（静默降级，stderr 打印日志）
+  → C++ 主进程 spawn 自身 --probe（独立探针进程）：
+      探针 LoadLibrary("gbild64.dll") + opendevice(0) + isconnected()
+      → 输出 {"ok":true,"hardware":true/false} 后退出
+  → 主进程据探针结果选择后端：
+      探针成功且有硬件 → 主进程才 LoadLibrary，走 gbil 后端
+      探针崩溃/失败/超时/无硬件 → 静默降级 Win32 后端（stderr 记原因）
   → C++ 输出首行 {"event":"ready","backend":"..."}，主进程消费后开始接受命令
   → JS 发 {"id":1,"method":"movemouseto","params":{"x":500,"y":500}}
   → C++ 回 {"id":1,"ok":true,"result":0}
   → Electron 退出时发 shutdown 命令，C++ 调 closedevice() 后退出
 ```
+
+### 为什么用动态加载 + 探针（静默降级的关键）
+
+早期版本用 `gbil.h` + 静态链接 `gbild64.lib`。这种方式下，DLL 由 Windows 加载器在**进程入口点之前**加载：只要目标机器上 `gbild64.dll` 的 `DllMain` 初始化失败（例如未签名 + UPX 加壳的 DLL 被 Defender/CFG 拦截，异常 `0xc0000409`），进程会在 `main()` 执行前崩溃，根本没机会降级 Win32。表现就是 CMD 直接闪退、Electron 收到 `ready=false`。
+
+现在的做法：
+
+1. **`gbil_api.h/.cpp`** 不再 include `gbil.h`、不链 `gbild64.lib`，改用 `LoadLibrary` + `GetProcAddress` 解析全部函数指针。exe 的静态依赖里**没有 `gbild64.dll`**（可用 `dumpbin /DEPENDENTS` 验证）。
+2. **`--probe` 探针**：主进程先 spawn 一个自身副本去执行危险的 `LoadLibrary`。探针崩溃只死探针，主进程通过退出码/输出判断；探针带 5 秒超时，避免卡死。
+3. 只有探针确认 DLL 可安全加载且有硬件，主进程才真正 `LoadLibrary` 并用 gbil 后端；否则一律 Win32。对 Electron/前端完全透明，仍是同一个 `ready` 事件和同一套 API。
+4. **主进程必须自己再调用一次 `opendevice(0)`**：探针里的 `opendevice(0)` 发生在探针进程的地址空间，探针退出即失效。主进程加载 DLL 后若只建后端而不打开设备，`ready` 仍是 `true`、后端显示 `gbil`，但所有键鼠操作都无效（设备未打开）。退出时在 gbil 分支调 `closedevice()`。
+
+> `gbild64.dll` 仍需随包分发（放 `Resources/`），供正常机器使用；只是不再作为 exe 的静态依赖。
 
 ### 渲染进程调用方式
 

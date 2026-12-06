@@ -5,6 +5,12 @@ project(easymkm-native LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# 静态链接 CRT：避免目标机缺少 VC++ 运行库时进程在入口点前崩溃
+# 对应 vcpkg triplet 必须为 x64-windows-static（见 CMakePresets.json）
+if(MSVC)
+  set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
+
 # vcpkg toolchain（由 CMakePresets.json 或环境变量提供）
 if(DEFINED ENV{VCPKG_ROOT})
   set(CMAKE_TOOLCHAIN_FILE "$ENV{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake"
@@ -14,14 +20,13 @@ endif()
 find_package(fmt CONFIG REQUIRED)
 find_package(nlohmann_json CONFIG REQUIRED)
 
-# ── 第三方键鼠 SDK ────────────────────────────────────────────
+# ── 第三方键鼠 SDK DLL ────────────────────────────────────────
+# 只保留 DLL 文件（运行时 LoadLibrary 用），不再使用 .lib 静态链接。
 set(GBIL_DIR ${CMAKE_SOURCE_DIR}/gbil)
 
 if(CMAKE_SIZEOF_VOID_P EQUAL 8)
-  set(GBIL_LIB ${GBIL_DIR}/gbild64.lib)
   set(GBIL_DLL ${GBIL_DIR}/gbild64.dll)
 else()
-  set(GBIL_LIB ${GBIL_DIR}/gbild32.lib)
   set(GBIL_DLL ${GBIL_DIR}/gbild32.dll)
 endif()
 
@@ -29,14 +34,17 @@ add_executable(easymkm-native
   src/main.cpp
   src/backend_gbil.cpp
   src/backend_win32.cpp
+  src/gbil_api.cpp
 )
 
-target_include_directories(easymkm-native PRIVATE ${GBIL_DIR})
-
+# 注意：gbild64.dll 不再静态链接（不链 gbild64.lib）。
+# 静态链接会让 DLL 在进程入口点之前被 Windows 加载器加载，DllMain 崩溃时
+# 主进程毫无降级机会（0xc0000409 闪退）。现在改为运行时 LoadLibrary，
+# 并先用 --probe 子进程隔离检测，失败则静默降级 Win32。
+# 因此这里不再 include ${GBIL_DIR} 的头文件，也不需要 ${GBIL_LIB}。
 target_link_libraries(easymkm-native
   PRIVATE fmt::fmt
   PRIVATE nlohmann_json::nlohmann_json
-  PRIVATE ${GBIL_LIB}
 )
 
 # 构建后复制 DLL 到输出目录

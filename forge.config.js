@@ -9,7 +9,6 @@ module.exports = {
     extraResource: [
       './src/native/build/easymkm-native.exe',
       './src/native/build/gbild64.dll',
-      './src/native/build/fmt.dll',
     ],
   },
   rebuildConfig: {},
