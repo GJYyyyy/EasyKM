@@ -118,44 +118,47 @@ Electron 主进程启动
 
 ### 渲染进程调用方式
 
-```js
-const r = await window.easykm.invoke('movemouseto', { x: 500, y: 500 })
-// r = { ok: true, result: 0 }
-const s = await window.easykm.status()
-// s = { running: true, ready: true }
-```
+渲染层已迁移为 Vue3 + vue-router，页面只通过下列 `window.easykm` API 与主进程交互：
 
-渲染层已迁移为 Vue3（`src/renderer/main.js` + `App.vue`），保留了「查询状态 / 鼠标移动到 100,100 / 鼠标连点 / 键盘连点」几个测试入口，均走真实的 `window.easykm` API；界面仍在研发中，后续在此扩展。
+- 参数保存：`configureScript(kind, params)`
+- 脚本选中：`setSelectedScript(kind)`，`kind` 为 `null` 表示清空
+- 启动／停止：`startSelected()` / `stopCurrent()`
+- 设置：`getSettings()` / `setHotkeys(startHotkey, stopHotkey)` / `setBackend(backend)`
+- 窗口：`resizeWindow(width, height)`
+- 主进程推送：`onNavigateSettings()` / `onScriptRunningChanged()` / `onStartRejected()`
 
 ### 基础脚本 API
 
-`window.easykm.spamMouseClick(mouseButton, intervalMs, delay, durationMs)` 和 `window.easykm.spamKeyPress(key, intervalMs, delay, durationMs)` 保留**同一函数做开关**语义：第一次调用启动循环，第二次调用同一函数停止。
+基础脚本由「配置参数 → 选中脚本 → 启动／停止」三步组成，旧版直接启停的 `spamMouseClick` / `spamKeyPress` 接口已移除：
+
+```js
+await window.easykm.configureScript('spamMouseClick', {
+  mouseButton: 1, intervalMs: 500, delayMs: 3000, durationMs: 5000,
+})
+await window.easykm.setSelectedScript('spamMouseClick')
+const r = await window.easykm.startSelected()
+```
 
 参数：
 
-- `mouseButton`：`1` 左键、`2` 右键、`3` 中键，默认 `1`；
-- `key`：字符串走 `pressandreleasekeybyname`，数字或纯数字字符串走 `pressandreleasekeybyvalue`，默认 `a`；
+- `mouseButton`：`1` 左键、`2` 右键、`3` 中键、`4` 滚轮上、`5` 滚轮下，默认 `1`；
+- `key`：字符串走 `pressandreleasekeybyname`，数字或纯数字字符串走 `pressandreleasekeybyvalue`，默认 `A`；
 - `intervalMs`：每次触发的间隔，默认 `500`；
-- `delay`：脚本启动前的延迟，默认 `3000`；
-- `durationMs`：运行时间，`0` 表示不限制；大于 `0` 时在 `delay` 结束后再运行 `durationMs` 自动停止，默认 `0`。
+- `delayMs`：脚本启动前的延迟，默认 `3000`；
+- `durationMs`：运行时间，`0` 表示不限制；大于 `0` 时在 `delayMs` 结束后再运行 `durationMs` 自动停止，默认 `5000`。
 
-主进程还维护一个“当前选中脚本”变量，默认是 `spamMouseClick`。渲染进程可通过：
-
-```js
-await window.easykm.setSelectedScript('spamKeyPress')
-await window.easykm.getSelectedScript()
-```
-
-修改和查询。调用 `spamMouseClick` / `spamKeyPress` 时也会把该脚本设为当前选中脚本，并保存本次参数供 F7 使用。
+主进程还维护一个“当前选中脚本”变量，应用启动时为 `null`（没有选中脚本），只有进入鼠标连点页或键盘连点页才会选中对应脚本；退出连点页会清空选中，但不会停止正在运行的脚本。
 
 全局快捷键由 Electron 主进程的 `globalShortcut` 注册，**不需要在 C++ 子进程里实现**：
 
-- `F7`：启动当前选中脚本；
-- `F8`：停止当前脚本。
+- 启动快捷键（默认 `F7`，可在设置页修改）：启动当前选中脚本；
+- 停止快捷键（默认 `F8`，可在设置页修改）：停止当前脚本。
 
-快捷键在 `app.whenReady()` 后注册，应用退出时自动注销。若 F7/F8 已被其它程序占用，`register()` 会返回 `false`，主进程控制台会打印失败日志。
+快捷键在 `app.whenReady()` 后注册，应用退出时自动注销。若自定义快捷键已被其它程序占用，`register()` 会返回 `false`，设置页会提示并回退到默认快捷键。
 
-返回值形如 `{ ok: true, started: true, kind, ...config }`，停止时为 `{ ok: true, stopped: true, kind }`。启动新脚本会先停止当前正在运行的脚本；主进程退出时也会自动停止。当前脚本用 `setTimeout` 异步循环，不阻塞 Electron 主进程，因此不需要单独线程。
+当前脚本为 `null`（如首页）时，启动快捷键不会运行任何脚本，界面会弹出提示要求先进入鼠标连点页或键盘连点页。停止快捷键不受选中状态影响。
+
+启动成功时返回 `{ ok: true, started: true, kind, ...config }`；无选中脚本时返回 `{ ok: true, started: false, reason: 'no script selected' }` 并弹出提示；停止时返回 `{ ok: true, stopped: true/false }`。启动新脚本会先停止当前正在运行的脚本；主进程退出时也会自动停止。当前脚本用 `setTimeout` 异步循环，不阻塞 Electron 主进程，因此不需要单独线程。
 
 ## 暴露的命令
 
@@ -299,7 +302,7 @@ C++ exe 是 Electron 的子进程，**没有独立的 launch 配置**（避免�
    - 不要直接翻列表找——进程按首字母排序，`easymkm-native.exe` 排在很后面。
    - 如果没选中任何进程就关闭窗口，会报「无法选择进程」错误，重新执行第 3、4 步即可。
    - 如果搜 `easymkm` 完全没有结果，说明 C++ 进程已退出，需要重新启动调试会话。
-5. **打断点并触发**：在 `main.cpp` 的 `dispatch()` 或 `backend_gbil.cpp` / `backend_win32.cpp` 的命令实现处打断点（行号左侧点击出现红点）。C++ 进程长驻在 `while (std::getline(std::cin, line))` 等待命令，此时在渲染进程控制台调用 `window.easykm.invoke('movemouseto', {x:500, y:500})`，命令经 IPC 传到 C++，命中断点后暂停。
+5. **打断点并触发**：在 `main.cpp` 的 `dispatch()` 或 `backend_gbil.cpp` / `backend_win32.cpp` 的命令实现处打断点（行号左侧点击出现红点）。C++ 进程长驻在 `while (std::getline(std::cin, line))` 等待命令；在应用里进入鼠标连点页并点击「启动」，脚本会持续调用 `pressandreleasemousebutton`，命令经 IPC 传到 C++，命中断点后暂停。
 
 > **如果下拉框里找不到 `Native (attach)`**：`.vscode/launch.json` 的改动有时不会被 VS Code 立即识别。按 `Ctrl+Shift+P` → 输入 `Developer: Reload Window` 回车，重新加载窗口后即可看到。这个配置依赖 C/C++ 扩展提供的 `cppvsdbg` 调试器类型，扩展未安装时配置不会显示。
 

@@ -1,5 +1,5 @@
 <script setup>
-import { onMounted } from 'vue'
+import { onMounted, onUnmounted } from 'vue'
 import {
   mouseConfig,
   selectScript,
@@ -7,6 +7,7 @@ import {
   stopScript,
   clearError,
   fitWindowToContent,
+  hotkeys,
 } from '../store'
 
 onMounted(() => {
@@ -15,6 +16,9 @@ onMounted(() => {
   selectScript('spamMouseClick')
   fitWindowToContent()
 })
+
+// 退出连点页时清空选中项（不停脚本），避免其它页面用启动快捷键启动脚本
+onUnmounted(() => selectScript(null))
 </script>
 
 <template>
@@ -49,8 +53,8 @@ onMounted(() => {
 
       <a-form-item>
         <a-space>
-          <a-button type="primary" @click="startScript">启动(F7)</a-button>
-          <a-button @click="stopScript">停止(F8)</a-button>
+          <a-button type="primary" @click="startScript">启动({{ hotkeys.start }})</a-button>
+          <a-button @click="stopScript">停止({{ hotkeys.stop }})</a-button>
         </a-space>
       </a-form-item>
     </a-form>

@@ -2,6 +2,7 @@ const { app, BrowserWindow, ipcMain, Menu, Tray, nativeImage, globalShortcut } =
 const path = require('node:path')
 const { createEasyKM } = require('./main/initEasyKM')
 const { createBaseScripts } = require('./main/baseScript')
+const { createSettings } = require('./main/settings')
 
 // 判断是否是 Squirrel 安装器的启动事件，如果是，则退出应用程序
 if (require('electron-squirrel-startup')) {
@@ -10,37 +11,26 @@ if (require('electron-squirrel-startup')) {
     Menu.setApplicationMenu(null); // 隐藏菜单栏
 
     const easykm = createEasyKM();
-    const scripts = createBaseScripts(easykm);
+    const settings = createSettings();
 
-    // IPC：渲染进程 → 主进程 → C++ 子进程
-    ipcMain.handle('native:invoke', async (_event, method, params) => {
-        try {
-            const result = await easykm.invokeNative(method, params || {});
-            return { ok: true, result };
-        } catch (err) {
-            return { ok: false, error: err.message };
+    // 主进程 → 渲染层的统一广播入口
+    function broadcast(channel, payload) {
+        for (const win of BrowserWindow.getAllWindows()) {
+            if (!win.isDestroyed()) win.webContents.send(channel, payload);
         }
+    }
+
+    // 脚本运行态变化要广播给渲染层：设置页在脚本运行时表单只读。
+    const scripts = createBaseScripts(easykm, (running) => {
+        broadcast('script-running-changed', running);
     });
 
-    ipcMain.handle('native:status', () => easykm.getStatus());
+    // 没有选中脚本时尝试启动：通知渲染层给出可见提示
+    function notifyStartRejected() {
+        broadcast('start-rejected', '没有脚本被选中！');
+    }
 
-    // 基础脚本 IPC：连续点击 / 连续按键（同一函数做开关）
-    ipcMain.handle('spamMouseClick', async (_event, mouseButton, intervalMs, delay, durationMs) => {
-        try {
-            return { ok: true, ...scripts.spamMouseClick(mouseButton, intervalMs, delay, durationMs) };
-        } catch (err) {
-            return { ok: false, error: err.message };
-        }
-    });
-
-    ipcMain.handle('spamKeyPress', async (_event, key, intervalMs, delay, durationMs) => {
-        try {
-            return { ok: true, ...scripts.spamKeyPress(key, intervalMs, delay, durationMs) };
-        } catch (err) {
-            return { ok: false, error: err.message };
-        }
-    });
-
+    // 基础脚本 IPC
     ipcMain.handle('setSelectedScript', async (_event, kind) => {
         try {
             return { ok: true, ...scripts.setSelectedScript(kind) };
@@ -49,12 +39,7 @@ if (require('electron-squirrel-startup')) {
         }
     });
 
-    ipcMain.handle('getSelectedScript', () => ({
-        ok: true,
-        selected: scripts.getSelectedScript(),
-    }));
-
-    // 只保存参数不启动：页面参数变化时调用，使按钮启动与 F7 使用同一份配置
+    // 只保存参数不启动：页面参数变化时调用，使按钮启动与快捷键启动使用同一份配置
     ipcMain.handle('configureScript', async (_event, kind, params) => {
         try {
             return { ok: true, ...scripts.configureScript(kind, params) };
@@ -63,12 +48,16 @@ if (require('electron-squirrel-startup')) {
         }
     });
 
-    // 页面按钮：与 F7/F8 走完全相同的后台逻辑
+    // 页面按钮：与启动/停止快捷键走完全相同的后台逻辑
     ipcMain.handle('startSelected', async () => {
         try {
             const ret = scripts.startSelected();
             // 启动成功后隐藏窗口到托盘（脚本继续在后台运行）
             if (ret && ret.started) hideMainWindow();
+            // 当前脚本为 null 时启动无效，必须给用户可见反馈
+            if (ret && ret.started === false && ret.reason === 'no script selected') {
+                notifyStartRejected();
+            }
             return { ok: true, ...ret };
         } catch (err) {
             return { ok: false, error: err.message };
@@ -96,25 +85,115 @@ if (require('electron-squirrel-startup')) {
         }
     });
 
-    function registerGlobalShortcuts() {
-        const f7 = globalShortcut.register('F7', () => {
-            try {
-                const ret = scripts.startSelected();
-                console.log('[hotkey] F7 start:', ret);
-                // 与页面「启动」按钮一致：启动成功后隐藏窗口到托盘
-                if (ret && ret.started) hideMainWindow();
-            } catch (err) {
-                console.error('[hotkey] F7 failed:', err);
+    // ── 全局快捷键 ──────────────────────────────────────
+    // 合法性/占用检测没有可用的查询 API，只能实际 register：返回 false 即
+    // 表示不合法或已被其他程序占用。注册失败时立刻恢复默认键。
+    let hotkeys = { start: 'F7', stop: 'F8' };
+
+    function startAction() {
+        try {
+            const ret = scripts.startSelected();
+            console.log(`[hotkey] ${hotkeys.start} start:`, ret);
+            // 与页面「启动」按钮一致：启动成功后隐藏窗口到托盘
+            if (ret && ret.started) hideMainWindow();
+            // 当前脚本为 null 时启动无效，必须给用户可见反馈
+            if (ret && ret.started === false && ret.reason === 'no script selected') {
+                notifyStartRejected();
             }
-        });
-        const f8 = globalShortcut.register('F8', () => {
-            const stopped = scripts.stopCurrent();
-            console.log('[hotkey] F8 stop:', stopped);
-        });
-        if (!f7) console.error('[hotkey] failed to register F7 (may be taken by another app)');
-        if (!f8) console.error('[hotkey] failed to register F8 (may be taken by another app)');
-        if (f7 && f8) console.log('[hotkey] F7 = start, F8 = stop');
+        } catch (err) {
+            console.error('[hotkey] start failed:', err);
+        }
     }
+
+    function stopAction() {
+        const stopped = scripts.stopCurrent();
+        console.log(`[hotkey] ${hotkeys.stop} stop:`, stopped);
+    }
+
+    function applyHotkeys(startKey, stopKey) {
+        globalShortcut.unregisterAll(); // 只 unregister 本应用注册的键
+        if (!settings.HOTKEY_OPTIONS.includes(startKey) ||
+            !settings.HOTKEY_OPTIONS.includes(stopKey)) {
+            return { ok: false, reason: '快捷键只能是 F1 到 F12 中的单个按键' };
+        }
+        if (startKey === stopKey) {
+            return { ok: false, reason: '启动键和停止键不能相同' };
+        }
+
+        const okStart = globalShortcut.register(startKey, startAction);
+        if (!okStart) {
+            return { ok: false, reason: `${startKey} 已被其他程序占用或不可用` };
+        }
+        const okStop = globalShortcut.register(stopKey, stopAction);
+        if (!okStop) {
+            globalShortcut.unregister(startKey);
+            return { ok: false, reason: `${stopKey} 已被其他程序占用或不可用` };
+        }
+
+        hotkeys = { start: startKey, stop: stopKey };
+        console.log(`[hotkey] ${hotkeys.start} = start, ${hotkeys.stop} = stop`);
+        return { ok: true, hotkeys: { ...hotkeys } };
+    }
+
+    function restoreDefaultHotkeys() {
+        const d = settings.DEFAULTS;
+        const ret = applyHotkeys(d.startHotkey, d.stopHotkey);
+        if (ret.ok) settings.save({ startHotkey: d.startHotkey, stopHotkey: d.stopHotkey });
+        return ret;
+    }
+
+    // ── 设置 IPC ────────────────────────────────────────
+    ipcMain.handle('settings:get', async () => {
+        try {
+            await easykm.waitForReady(3000);
+            return {
+                ok: true,
+                settings: settings.get(),
+                hotkeys: { ...hotkeys },
+                backend: easykm.getBackendInfo(),
+                scriptRunning: scripts.isRunning(),
+                hotkeyOptions: settings.HOTKEY_OPTIONS,
+            };
+        } catch (err) {
+            return { ok: false, error: err.message };
+        }
+    });
+
+    // 修改快捷键：verification 靠真实 register；失败则回退默认键。
+    ipcMain.handle('settings:setHotkeys', async (_event, startKey, stopKey) => {
+        if (scripts.isRunning()) {
+            return { ok: false, error: '脚本运行中不能修改设置', settings: settings.get() };
+        }
+        const ret = applyHotkeys(startKey, stopKey);
+        if (!ret.ok) {
+            const fallback = restoreDefaultHotkeys();
+            refreshTrayMenu();
+            return {
+                ok: false,
+                error: ret.reason,
+                hotkeys: fallback.ok ? { ...hotkeys } : null,
+                settings: settings.get(),
+            };
+        }
+        settings.save({ startHotkey: startKey, stopHotkey: stopKey });
+        refreshTrayMenu();
+        return { ok: true, hotkeys: { ...hotkeys }, settings: settings.get() };
+    });
+
+    ipcMain.handle('settings:setBackend', async (_event, backend) => {
+        if (scripts.isRunning()) {
+            return { ok: false, error: '脚本运行中不能修改设置' };
+        }
+        if (backend !== 'gbil' && backend !== 'win32') {
+            return { ok: false, error: 'unknown backend' };
+        }
+        const ret = await easykm.setBackend(backend);
+        if (!ret.ok && backend === 'gbil') {
+            return { ok: false, error: ret.reason || 'gbil 后端不可用', backend: ret.info };
+        }
+        settings.save({ backend: ret.backend });
+        return { ok: true, backend: ret.info };
+    });
 
     // 这两个全局变量由 @electron-forge/plugin-vite 在启动时注入：
     //  - 开发模式：MAIN_WINDOW_VITE_DEV_SERVER_URL 指向 Vite dev server（如 http://localhost:5173）
@@ -157,13 +236,18 @@ if (require('electron-squirrel-startup')) {
         mainWindow.hide();
     }
 
-    function createTray() {
-        const img = nativeImage.createFromPath(iconPath()).resize({ width: 16, height: 16 });
-        tray = new Tray(img);
-        tray.setToolTip('EasyKM');
-        const menu = Menu.buildFromTemplate([
+    // 托盘「设置」：恢复窗口并让渲染层切到 /settings 路由。
+    function openSettingsPage() {
+        showMainWindow();
+        if (!mainWindow || mainWindow.isDestroyed()) return;
+        mainWindow.webContents.send('navigate:settings');
+    }
+
+    function buildTrayMenu() {
+        return Menu.buildFromTemplate([
             { label: '打开窗口', click: showMainWindow },
-            { label: '停止脚本(F8)', click: () => scripts.stopCurrent() },
+            { label: '设置', click: openSettingsPage },
+            { label: `停止脚本(${hotkeys.stop})`, click: () => scripts.stopCurrent() },
             { type: 'separator' },
             {
                 label: '退出',
@@ -173,7 +257,17 @@ if (require('electron-squirrel-startup')) {
                 },
             },
         ]);
-        tray.setContextMenu(menu);
+    }
+
+    function refreshTrayMenu() {
+        if (tray && !tray.isDestroyed()) tray.setContextMenu(buildTrayMenu());
+    }
+
+    function createTray() {
+        const img = nativeImage.createFromPath(iconPath()).resize({ width: 16, height: 16 });
+        tray = new Tray(img);
+        tray.setToolTip('EasyKM');
+        tray.setContextMenu(buildTrayMenu());
         // 左键单击直接打开窗口（右键才是菜单）
         tray.on('click', showMainWindow);
     }
@@ -206,8 +300,10 @@ if (require('electron-squirrel-startup')) {
     }
 
     app.whenReady().then(() => {
-        easykm.startNative();
-        registerGlobalShortcuts();
+        const saved = settings.get();
+        easykm.startNative(saved.backend);
+        const hotkeyResult = applyHotkeys(saved.startHotkey, saved.stopHotkey);
+        if (!hotkeyResult.ok) restoreDefaultHotkeys();
         createWindow()
         createTray()
 

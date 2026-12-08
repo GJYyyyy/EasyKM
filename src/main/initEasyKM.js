@@ -11,6 +11,15 @@ function createEasyKM() {
     let nextId = 1;
     const pending = new Map();       // id -> { resolve, reject, timer }
     let stdoutBuffer = '';
+    let resolveReady = null;
+    const readyPromise = new Promise((resolve) => { resolveReady = resolve; });
+    let backendInfo = {
+        backend: null,
+        hardware: false,
+        dllAvailable: false,
+        available: [],
+        preference: 'gbil',
+    };
 
     function nativeExePath() {
         const exeName = 'easymkm-native.exe';
@@ -45,7 +54,15 @@ function createEasyKM() {
         // 首行是 ready 事件，不是 RPC 响应
         if (msg.event === 'ready') {
             nativeReady = true;
-            console.log(`[native] ready, backend = ${msg.backend}`);
+            backendInfo = {
+                backend: msg.backend || null,
+                hardware: !!msg.hardware,
+                dllAvailable: !!msg.dllAvailable,
+                available: msg.hardware ? ['win32', 'gbil'] : ['win32'],
+                preference: backendInfo.preference,
+            };
+            console.log(`[native] ready, backend = ${msg.backend}, hardware = ${backendInfo.hardware}`);
+            if (resolveReady) { resolveReady(); resolveReady = null; }
             return;
         }
 
@@ -60,11 +77,13 @@ function createEasyKM() {
         else entry.reject(new Error(msg.error || 'native error'));
     }
 
-    function startNative() {
+    function startNative(backendPreference) {
         if (nativeProc) return;
+        const pref = backendPreference === 'win32' ? 'win32' : 'gbil';
+        backendInfo.preference = pref;
         const exe = nativeExePath();
-        console.log('[native] spawning', exe);
-        nativeProc = spawn(exe, [], { stdio: ['pipe', 'pipe', 'pipe'] });
+        console.log('[native] spawning', exe, `--backend=${pref}`);
+        nativeProc = spawn(exe, [`--backend=${pref}`], { stdio: ['pipe', 'pipe', 'pipe'] });
 
         nativeProc.stdout.setEncoding('utf8');
         nativeProc.stdout.on('data', (chunk) => {
@@ -125,10 +144,39 @@ function createEasyKM() {
         proc.once('exit', () => clearTimeout(timer));
     }
 
-    function getStatus() {
+    async function waitForReady(timeoutMs = 3000) {
+        if (nativeReady) return true;
+        return await Promise.race([
+            readyPromise.then(() => true),
+            new Promise((resolve) => setTimeout(() => resolve(false), timeoutMs)),
+        ]);
+    }
+
+    function getBackendInfo() {
+        return { ...backendInfo, ready: nativeReady };
+    }
+
+    async function refreshBackendInfo() {
+        const info = await invokeNative('getbackendinfo');
+        backendInfo = {
+            backend: info.backend || null,
+            hardware: !!info.hardware,
+            dllAvailable: !!info.dllAvailable,
+            available: Array.isArray(info.available) ? info.available : [],
+            preference: info.preference || backendInfo.preference,
+        };
+        return getBackendInfo();
+    }
+
+    async function setBackend(backend) {
+        const ret = await invokeNative('setbackend', { backend });
+        // 无论切换成功还是静默降级，都以 native 返回的实缴后端为准。
+        await refreshBackendInfo();
         return {
-            running: !!nativeProc,
-            ready: nativeReady,
+            ok: !!ret.ok,
+            backend: ret.backend,
+            reason: ret.reason || '',
+            info: getBackendInfo(),
         };
     }
 
@@ -136,7 +184,10 @@ function createEasyKM() {
         startNative,
         invokeNative,
         shutdownNative,
-        getStatus,
+        waitForReady,
+        getBackendInfo,
+        refreshBackendInfo,
+        setBackend,
     };
 }
 

@@ -1,7 +1,7 @@
 <script setup>
 import { onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { selectScript, clearError, fitWindowToContent } from '../store'
+import { clearError, fitWindowToContent } from '../store'
 
 const router = useRouter()
 
@@ -16,9 +16,8 @@ function goKeyboard() {
 }
 
 onMounted(() => {
-  // 进入首页清空选中脚本，F7/F8 此时不生效
+  // 选中脚本的清空已由连点页 onUnmounted 处理，首页不再主动清空
   clearError()
-  selectScript(null)
   fitWindowToContent()
 })
 </script>

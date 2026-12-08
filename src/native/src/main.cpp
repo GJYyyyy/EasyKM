@@ -31,6 +31,8 @@ namespace {
 
 std::unique_ptr<Backend> g_backend;
 bool g_usingGbil = false;
+bool g_hardwareDetected = false;  // 探针确认硬件存在（与当前后端无关）
+std::string g_preference = "gbil"; // 当前请求的后端偏好（可被 setbackend 改写）
 
 // ── JSON-RPC 工具 ────────────────────────────────────────────
 void respond(const json& id, bool ok, const json& payload) {
@@ -82,6 +84,8 @@ struct ProbeResult {
     bool hardware = false;    // 是否检测到硬件
     std::string reason;
 };
+
+ProbeResult g_probe;
 
 ProbeResult probeGbil(DWORD timeoutMs = 5000) {
     ProbeResult r;
@@ -174,8 +178,87 @@ ProbeResult probeGbil(DWORD timeoutMs = 5000) {
     return r;
 }
 
+// ── 后端切换 ────────────────────────────────────────────────
+// 启动时和运行时都走同一条路径，保证「动态切换」与「启动选择」语义一致。
+// ok=false 表示请求的后端不可用，已经静默回退到 Win32。
+struct SwitchResult {
+    bool ok = false;
+    std::string active = "win32";
+    std::string reason;
+};
+
+bool gbilAvailable() {
+    return g_probe.completed && g_probe.dllOk && g_hardwareDetected;
+}
+
+SwitchResult switchBackend(const std::string& requested) {
+    SwitchResult r;
+
+    // 先释放当前后端。gbil 后端关闭设备后再卸载 DLL。
+    if (g_usingGbil) {
+        if (gbilApi().closedevice) gbilApi().closedevice();
+        unloadGbilDll();
+        g_usingGbil = false;
+    }
+    g_backend.reset();
+
+    if (requested == "gbil") {
+        if (!gbilAvailable()) {
+            r.reason = "gbil hardware or dll unavailable";
+        } else if (!loadGbilDll()) {
+            r.reason = "load gbild64.dll failed in main process";
+        } else {
+            // 关键：探针打开的设备在探针退出后失效，主进程必须自己重新打开。
+            const int openRet = gbilApi().opendevice(0);
+            if (openRet == 1 && gbilApi().isconnected() != 0) {
+                g_usingGbil = true;
+                g_backend.reset(createGbilBackend());
+                r.ok = true;
+                r.active = "gbil";
+                return r;
+            }
+            if (openRet == 1 && gbilApi().closedevice) gbilApi().closedevice();
+            unloadGbilDll();
+            r.reason = "opendevice failed, openRet=" + std::to_string(openRet);
+        }
+    } else if (requested != "win32") {
+        r.reason = "unknown backend: " + requested;
+    }
+
+    // 任何失败都静默降级 Win32。
+    g_backend.reset(createWin32Backend());
+    r.active = "win32";
+    r.ok = (requested == "win32");
+    return r;
+}
+
 // ── 命令分派 ────────────────────────────────────────────────
 bool dispatch(const std::string& method, const json& params, json& result) {
+    // 后端管理类方法会替换 g_backend，必须在取 Backend& 之前处理。
+    if (method == "getbackendinfo") {
+        json available = json::array();
+        available.push_back("win32");
+        if (gbilAvailable()) available.push_back("gbil");
+        result = {
+            {"backend", g_backend->name()},
+            {"hardware", g_hardwareDetected},
+            {"dllAvailable", g_probe.completed && g_probe.dllOk},
+            {"available", available},
+            {"preference", g_preference},
+        };
+        return true;
+    }
+    if (method == "setbackend") {
+        const SwitchResult r = switchBackend(requireString(params, "backend"));
+        if (r.ok) g_preference = r.active;
+        result = {
+            {"ok", r.ok},
+            {"backend", r.active},
+            {"reason", r.reason},
+        };
+        return true;
+    }
+
     Backend& b = *g_backend;
 
     // ── 键盘操作 ──────────────────────────────────────────
@@ -226,46 +309,40 @@ int main(int argc, char** argv) {
         return runProbe();
     }
 
-    // ── 后端选择：先问探针，失败则静默降级 Win32 ─────────
-    const ProbeResult probe = probeGbil();
-
-    if (probe.completed && probe.dllOk && probe.hardware) {
-        // 探针确认 DLL 可安全加载且有硬件，主进程才真正加载。
-        if (loadGbilDll()) {
-            // 关键：探针里的 opendevice(0) 是在探针进程里打开的，进程退出后即失效。
-            // 主进程必须在自己的地址空间里重新打开设备，否则所有 gbil 操作都无效。
-            const int openRet = gbilApi().opendevice(0);
-            if (openRet == 1 && gbilApi().isconnected() != 0) {
-                g_usingGbil = true;
-                g_backend.reset(createGbilBackend());
-                fmt::print(stderr, "[easymkm-native] backend: gbil (hardware detected)\n");
-            } else {
-                // 探针时还在、真正打开却失败（如硬件刚被拔/被占用），降级 Win32。
-                if (openRet == 1 && gbilApi().closedevice) gbilApi().closedevice();
-                g_usingGbil = false;
-                unloadGbilDll();
-                g_backend.reset(createWin32Backend());
-                fmt::print(stderr, "[easymkm-native] backend: win32 (main opendevice failed, openRet={}) - silently degraded\n", openRet);
-            }
-        } else {
-            g_usingGbil = false;
-            g_backend.reset(createWin32Backend());
-            fmt::print(stderr, "[easymkm-native] backend: win32 (probe ok but main load failed)\n");
+    // ── 命令行偏好：--backend=gbil|win32 ──────────────────
+    // 由 Electron 主进程根据持久化配置传入；不传时默认优先 gbil。
+    for (int i = 1; i < argc; ++i) {
+        const std::string arg = argv[i];
+        const std::string prefix = "--backend=";
+        if (arg.rfind(prefix, 0) == 0) {
+            g_preference = arg.substr(prefix.size());
         }
-    } else {
-        g_usingGbil = false;
-        g_backend.reset(createWin32Backend());
-        // 降级原因只在 stderr 记录，对 Electron/前端完全透明。
-        std::string why = probe.completed
-            ? (probe.dllOk ? std::string("no hardware detected") : std::string("gbil dll unavailable: ") + probe.reason)
-            : (std::string("probe failed: ") + probe.reason);
-        fmt::print(stderr, "[easymkm-native] backend: win32 (no hardware, silently degraded) - {}\n", why);
     }
 
-    // 通知主进程后端已就绪
+    // ── 后端探测：先问探针，失败则静默降级 Win32 ─────────
+    g_probe = probeGbil();
+    g_hardwareDetected = g_probe.hardware;
+
+    // 启动选择与运行时切换共用 switchBackend，语义一致。
+    const SwitchResult started = switchBackend(g_preference);
+    if (!started.ok) {
+        // 降级原因只在 stderr 记录，对 Electron/前端完全透明。
+        const std::string why = started.reason.empty()
+            ? (g_probe.completed
+                ? (g_probe.dllOk ? std::string("no hardware detected") : std::string("gbil dll unavailable: ") + g_probe.reason)
+                : (std::string("probe failed: ") + g_probe.reason))
+            : started.reason;
+        fmt::print(stderr, "[easymkm-native] backend: win32 (silently degraded) - {}\n", why);
+    } else {
+        fmt::print(stderr, "[easymkm-native] backend: {} (requested)\n", started.active);
+    }
+
+    // 通知主进程后端已就绪，并附带硬件状态供设置页决定是否显示后端选项
     json ready;
     ready["event"] = "ready";
     ready["backend"] = g_backend->name();
+    ready["hardware"] = g_hardwareDetected;
+    ready["dllAvailable"] = g_probe.completed && g_probe.dllOk;
     std::cout << ready.dump() << std::endl;
 
     // ── stdin/stdout JSON-RPC 长驻循环 ────────────────────

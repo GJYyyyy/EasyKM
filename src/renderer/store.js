@@ -45,6 +45,42 @@ export function vkDisplayName(key) {
 // 全局错误提示
 export const lastError = ref('')
 
+// 运行时设置：快捷键、后端、脚本运行态。由主进程 settings:get 初始化，
+// 并通过 script-running-changed 事件实时更新。
+export const hotkeys = reactive({ start: 'F7', stop: 'F8' })
+export const scriptRunning = ref(false)
+export const settingsInfo = reactive({
+  settings: { startHotkey: 'F7', stopHotkey: 'F8', backend: 'gbil' },
+  backend: {
+    backend: null,
+    hardware: false,
+    dllAvailable: false,
+    available: [],
+    preference: 'gbil',
+    ready: false,
+  },
+  hotkeyOptions: [],
+})
+
+export async function loadSettingsInfo() {
+  try {
+    const r = await window.easykm.getSettings()
+    if (!r || !r.ok) { showError(r); return r }
+    settingsInfo.settings = r.settings || settingsInfo.settings
+    settingsInfo.hotkeyOptions = r.hotkeyOptions || []
+    settingsInfo.backend = r.backend || settingsInfo.backend
+    if (r.hotkeys) {
+      hotkeys.start = r.hotkeys.start
+      hotkeys.stop = r.hotkeys.stop
+    }
+    scriptRunning.value = !!r.scriptRunning
+    return r
+  } catch (err) {
+    showError(err)
+    return null
+  }
+}
+
 // 参数默认值（与主进程 baseScript.js 的 DEFAULT_*_CONFIG 保持一致）
 export const MOUSE_DEFAULTS = { mouseButton: 1, intervalMs: 500, delayMs: 3000, durationMs: 5000 }
 export const KEY_DEFAULTS = { key: 'A', intervalMs: 500, delayMs: 3000, durationMs: 5000 }
@@ -94,7 +130,7 @@ export function clearError() {
     lastError.value = ''
 }
 
-// 参数变化自动同步到主进程，使「点击启动」和「按 F7」使用同一份配置。
+// 参数变化自动同步到主进程，使「点击启动」和「按启动快捷键」使用同一份配置。
 // 在模块顶层 watch，不随页面组件销毁，跨路由持续生效。
 // 非法值（负数/空/非数字）先自动恢复默认值再同步。
 watch(mouseConfig, () => {
@@ -122,7 +158,7 @@ export function initConfigs() {
     }).catch(showError)
 }
 
-// 页面按钮与 F7/F8 走完全相同的后台逻辑
+// 页面按钮与启动/停止快捷键走完全相同的后台逻辑
 export async function startScript() {
     clearError()
     try {
@@ -143,7 +179,7 @@ export async function stopScript() {
     }
 }
 
-// 选中脚本：kind 为 null 时清空（首页），F7/F8 不生效
+// 只切换选中项（kind 为 null 时清空），不停止正在运行的脚本
 export async function selectScript(kind) {
     try {
         const r = await window.easykm.setSelectedScript(kind)

@@ -1,0 +1,58 @@
+// 设置的持久化读写。只存用户明确改过的少量字段，文件放在 Electron userData。
+// IPC 注册仍由 main.js 负责；本模块不碰窗口、不碰快捷键、不碰 C++ 子进程。
+
+const path = require('node:path');
+const fs = require('node:fs');
+const { app } = require('electron/main');
+
+const DEFAULTS = {
+    startHotkey: 'F7',
+    stopHotkey: 'F8',
+    backend: 'gbil',
+};
+
+// 全局快捷键预设：只收 F1~F12 单键。
+// 字母/数字单键作为全局热键会拦截所有应用里的正常输入，不适合做启动/停止键；
+// 组合键按用户要求不提供。合法性由 globalShortcut.register() 实际注册结果决定。
+const HOTKEY_OPTIONS = Array.from({ length: 12 }, (_, i) => `F${i + 1}`);
+
+function createSettings() {
+    const file = path.join(app.getPath('userData'), 'settings.json');
+    let data = { ...DEFAULTS };
+
+    try {
+        if (fs.existsSync(file)) {
+            const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+            if (raw && typeof raw === 'object') {
+                data = {
+                    startHotkey: HOTKEY_OPTIONS.includes(raw.startHotkey) ? raw.startHotkey : DEFAULTS.startHotkey,
+                    stopHotkey: HOTKEY_OPTIONS.includes(raw.stopHotkey) ? raw.stopHotkey : DEFAULTS.stopHotkey,
+                    // backend 的合法性还要看运行时是否有硬件，这里只做字符串白名单。
+                    backend: ['gbil', 'win32'].includes(raw.backend) ? raw.backend : DEFAULTS.backend,
+                };
+            }
+        }
+    } catch (err) {
+        console.error('[settings] load failed, using defaults:', err);
+        data = { ...DEFAULTS };
+    }
+
+    function get() {
+        return { ...data };
+    }
+
+    function save(patch) {
+        data = { ...data, ...patch };
+        try {
+            fs.mkdirSync(path.dirname(file), { recursive: true });
+            fs.writeFileSync(file, JSON.stringify(data, null, 2), 'utf8');
+        } catch (err) {
+            console.error('[settings] save failed:', err);
+        }
+        return get();
+    }
+
+    return { get, save, DEFAULTS, HOTKEY_OPTIONS };
+}
+
+module.exports = { createSettings };

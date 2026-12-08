@@ -1,7 +1,7 @@
 // 基础脚本：基于 initEasyKM 暴露的 invokeNative 实现连续点击 / 连续按键。
-// - spamMouseClick / spamKeyPress 保留同一函数开关语义，并保存各自参数
-// - Electron 主进程维护当前选中脚本；F7 启动选中脚本，F8 停止
-// - 选中脚本为 null（首页）时 F7 不生效；configureScript 只保存参数不启动
+// - configureScript 保存参数；startSelected 启动当前选中脚本；stopCurrent 停止
+// - Electron 主进程维护当前选中脚本；启动快捷键启动选中脚本，停止快捷键停止
+// - 选中脚本为 null 时启动快捷键不生效；configureScript 只保存参数不启动
 // - durationMs 默认 5000；为 0 时不限时；大于 0 时，在 delay 结束后再运行 durationMs 自动停止
 
 const DEFAULT_MOUSE_CONFIG = {
@@ -20,9 +20,9 @@ const DEFAULT_KEY_CONFIG = {
 
 const VALID_SCRIPTS = new Set(['spamMouseClick', 'spamKeyPress']);
 
-function createBaseScripts(easykm) {
+function createBaseScripts(easykm, onRunningChanged = () => {}) {
     let current = null; // { kind, token, timer, durationTimer }
-    let selectedKind = 'spamMouseClick';
+    let selectedKind = null; // 启动时没有任何选中脚本，只有进入连点页才会选中
     const configs = {
         spamMouseClick: { ...DEFAULT_MOUSE_CONFIG },
         spamKeyPress: { ...DEFAULT_KEY_CONFIG },
@@ -42,27 +42,28 @@ function createBaseScripts(easykm) {
         if (current.timer) clearTimeout(current.timer);
         if (current.durationTimer) clearTimeout(current.durationTimer);
         current = null;
+        onRunningChanged(false);
         return true;
     }
 
-    // kind 为 null / undefined / '' 时清空选中（首页场景），此时 F7/F8 不生效
+    function isRunning() {
+        return !!current;
+    }
+
+    // kind 为 null / undefined / '' 时清空选中，此时启动快捷键不会启动脚本
     function setSelectedScript(kind) {
         const cleared = kind === null || kind === undefined || kind === '';
         if (!cleared && !VALID_SCRIPTS.has(kind)) {
             throw new Error(`unknown script: ${kind}`);
         }
-        // 切换选中脚本时停止当前正在运行的脚本，避免旧脚本继续跑
-        stopCurrent();
+        // 只改选中项，不停止正在运行的脚本：清空与停止是两件事。
+        // 停止仍由 stopCurrent() 负责（停止按钮 / 停止快捷键 / 定时结束）。
         selectedKind = cleared ? null : kind;
         return { selected: selectedKind };
     }
 
-    function getSelectedScript() {
-        return selectedKind;
-    }
-
     // 只保存参数、不启动脚本。渲染层参数变化时调用，
-    // 使「点击启动按钮」和「按 F7」使用同一份最新配置。
+    // 使「点击启动按钮」和「按启动快捷键」使用同一份最新配置。
     function configureScript(kind, params) {
         if (!VALID_SCRIPTS.has(kind)) {
             throw new Error(`unknown script: ${kind}`);
@@ -141,13 +142,9 @@ function createBaseScripts(easykm) {
         });
     }
 
-    function startLoop(kind, config, toggleIfSame) {
+    function startLoop(kind, config) {
         if (!VALID_SCRIPTS.has(kind)) {
             throw new Error(`unknown script: ${kind}`);
-        }
-        if (toggleIfSame && current && current.kind === kind) {
-            stopCurrent();
-            return { started: false, stopped: true, kind };
         }
 
         stopCurrent();
@@ -159,6 +156,7 @@ function createBaseScripts(easykm) {
             timer: null,
             durationTimer: null,
         };
+        onRunningChanged(true);
 
         const once = buildOnce(kind, config);
 
@@ -191,36 +189,20 @@ function createBaseScripts(easykm) {
         };
     }
 
-    function spamMouseClick(mouseButton, intervalMs, delay, durationMs) {
-        const config = normalizeMouseConfig(mouseButton, intervalMs, delay, durationMs);
-        configs.spamMouseClick = config;
-        selectedKind = 'spamMouseClick';
-        return startLoop('spamMouseClick', config, true);
-    }
-
-    function spamKeyPress(key, intervalMs, delay, durationMs) {
-        const config = normalizeKeyConfig(key, intervalMs, delay, durationMs);
-        configs.spamKeyPress = config;
-        selectedKind = 'spamKeyPress';
-        return startLoop('spamKeyPress', config, true);
-    }
-
     function startSelected() {
         if (!selectedKind) {
-            // 首页未选中脚本时，F7 不启动任何东西
+            // 未选中脚本时，启动快捷键不启动任何东西
             return { started: false, reason: 'no script selected' };
         }
-        return startLoop(selectedKind, configs[selectedKind], false);
+        return startLoop(selectedKind, configs[selectedKind]);
     }
 
     return {
-        spamMouseClick,
-        spamKeyPress,
         stopCurrent,
         setSelectedScript,
-        getSelectedScript,
         configureScript,
         startSelected,
+        isRunning,
     };
 }
 

@@ -8,6 +8,7 @@ import {
   stopScript,
   clearError,
   fitWindowToContent,
+  hotkeys,
 } from '../store'
 
 // ── 按键捕获 ──────────────────────────────────────────────
@@ -31,7 +32,7 @@ function onCaptureKey(e) {
 }
 
 function onCaptureBlur() {
-  // 窗口失焦（如按下 F7/F8 全局键）也结束捕获
+  // 窗口失焦（如按下全局快捷键）也结束捕获
   stopCapture()
 }
 
@@ -59,7 +60,11 @@ onMounted(() => {
   fitWindowToContent()
 })
 
-onUnmounted(stopCapture)
+onUnmounted(() => {
+  stopCapture()
+  // 退出连点页时清空选中项（不停脚本），避免其它页面用启动快捷键启动脚本
+  selectScript(null)
+})
 </script>
 
 <template>
@@ -95,8 +100,8 @@ onUnmounted(stopCapture)
 
       <a-form-item>
         <a-space>
-          <a-button type="primary" @click="startScript">启动(F7)</a-button>
-          <a-button @click="stopScript">停止(F8)</a-button>
+          <a-button type="primary" @click="startScript">启动({{ hotkeys.start }})</a-button>
+          <a-button @click="stopScript">停止({{ hotkeys.stop }})</a-button>
         </a-space>
       </a-form-item>
     </a-form>
