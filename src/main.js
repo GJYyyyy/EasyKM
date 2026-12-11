@@ -3,6 +3,7 @@ const path = require('node:path')
 const { createEasyKM } = require('./main/initEasyKM')
 const { createBaseScripts } = require('./main/baseScript')
 const { createSettings } = require('./main/settings')
+const { createCustomScripts } = require('./main/customScripts')
 
 // 判断是否是 Squirrel 安装器的启动事件，如果是，则退出应用程序
 if (require('electron-squirrel-startup')) {
@@ -12,6 +13,7 @@ if (require('electron-squirrel-startup')) {
 
     const easykm = createEasyKM();
     const settings = createSettings();
+    const customScripts = createCustomScripts();
 
     // 主进程 → 渲染层的统一广播入口
     function broadcast(channel, payload) {
@@ -23,7 +25,7 @@ if (require('electron-squirrel-startup')) {
     // 脚本运行态变化要广播给渲染层：设置页在脚本运行时表单只读。
     const scripts = createBaseScripts(easykm, (running) => {
         broadcast('script-running-changed', running);
-    });
+    }, customScripts);
 
     // 没有选中脚本时尝试启动：通知渲染层给出可见提示
     function notifyStartRejected() {
@@ -68,6 +70,39 @@ if (require('electron-squirrel-startup')) {
         ok: true,
         stopped: scripts.stopCurrent(),
     }));
+
+    // ── 自定义脚本 IPC ──────────────────────────────────
+    ipcMain.handle('customScripts:list', () => ({
+        ok: true,
+        scripts: customScripts.list(),
+    }));
+
+    ipcMain.handle('customScripts:create', async (_event, name) => {
+        if (scripts.isRunning()) return { ok: false, error: '脚本运行中不能新增脚本' };
+        try {
+            return { ok: true, script: customScripts.create(name) };
+        } catch (err) {
+            return { ok: false, error: err.message };
+        }
+    });
+
+    ipcMain.handle('customScripts:update', async (_event, source, id, patch) => {
+        if (scripts.isRunning()) return { ok: false, error: '脚本运行中不能修改脚本' };
+        try {
+            return { ok: true, script: customScripts.update(source, id, patch || {}) };
+        } catch (err) {
+            return { ok: false, error: err.message };
+        }
+    });
+
+    ipcMain.handle('customScripts:remove', async (_event, source, id) => {
+        if (scripts.isRunning()) return { ok: false, error: '脚本运行中不能删除脚本' };
+        try {
+            return { ok: true, ...customScripts.remove(source, id) };
+        } catch (err) {
+            return { ok: false, error: err.message };
+        }
+    });
 
     // 窗口尺寸自适应：渲染层报告内容尺寸，主进程据此调整窗口内容区域
     ipcMain.handle('window:resize', async (_event, width, height) => {

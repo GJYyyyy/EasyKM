@@ -184,8 +184,10 @@ export async function selectScript(kind) {
     try {
         const r = await window.easykm.setSelectedScript(kind)
         if (!r || !r.ok) showError(r)
+        return r || { ok: false, error: '选择脚本失败' }
     } catch (err) {
         showError(err)
+        return { ok: false, error: err.message || String(err) }
     }
 }
 

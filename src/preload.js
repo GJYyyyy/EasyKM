@@ -7,6 +7,13 @@ contextBridge.exposeInMainWorld('easykm', {
     configureScript: (kind, params) => ipcRenderer.invoke('configureScript', kind, params),
     startSelected: () => ipcRenderer.invoke('startSelected'),
     stopCurrent: () => ipcRenderer.invoke('stopCurrent'),
+
+    // 自定义脚本
+    listCustomScripts: () => ipcRenderer.invoke('customScripts:list'),
+    createCustomScript: (name) => ipcRenderer.invoke('customScripts:create', name),
+    updateCustomScript: (source, id, patch) => ipcRenderer.invoke('customScripts:update', source, id, patch),
+    removeCustomScript: (source, id) => ipcRenderer.invoke('customScripts:remove', source, id),
+
     // 窗口尺寸自适应：渲染层测量内容后请求主进程调整窗口
     resizeWindow: (width, height) => ipcRenderer.invoke('window:resize', width, height),
 

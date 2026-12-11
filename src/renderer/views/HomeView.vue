@@ -15,6 +15,11 @@ function goKeyboard() {
   router.push('/keyboard')
 }
 
+function goCustom() {
+  clearError()
+  router.push('/custom')
+}
+
 onMounted(() => {
   // 选中脚本的清空已由连点页 onUnmounted 处理，首页不再主动清空
   clearError()
@@ -31,5 +36,6 @@ onMounted(() => {
       <a-button @click="goMouse">鼠标连点</a-button>
       <a-button @click="goKeyboard">键盘连点</a-button>
     </a-space>
+    <a-button @click="goCustom" type="primary" block>自定义脚本</a-button>
   </a-space>
 </template>

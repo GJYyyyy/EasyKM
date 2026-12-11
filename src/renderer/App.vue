@@ -29,7 +29,7 @@ onMounted(() => {
   })
   // 首页（或任意无选中脚本页面）按启动快捷键时给出可见提示
   unsubRejected = window.easykm.onStartRejected((text) => {
-    message.warning(text || '请先进入鼠标连点或键盘连点页面，再启动脚本')
+    message.warning(text || '请先选择或进入一个脚本页面，再启动脚本')
   })
 })
 

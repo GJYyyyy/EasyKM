@@ -15,10 +15,15 @@ src/
 ├── preload.js           向渲染进程暴露 window.easykm API
 ├── main/
 │   ├── initEasyKM.js     C++ 子进程生命周期与 JSON-RPC 调用
-│   └── baseScript.js     基础脚本：连续点击 / 连续按键
+│   ├── baseScript.js     基础连点与自定义 AST 脚本的统一执行器
+│   └── customScripts.js  自定义脚本文件存储、校验与 CRUD
 ├── renderer/             Vue3 界面
 │   ├── main.js           Vue createApp 入口
-│   └── App.vue           根组件（测试入口）
+│   ├── router.js         Hash 路由
+│   ├── commandCatalog.js 友好命令目录、参数字段与摘要
+│   ├── components/       新增脚本、命令参数、脚本设置 Modal
+│   ├── views/            首页、连点、设置与自定义脚本页面
+│   └── App.vue           根组件
 └── native/              C++ 子进程
     ├── CMakeLists.txt
     ├── CMakePresets.json
@@ -85,6 +90,19 @@ native exe 的定位（见 `src/main/initEasyKM.js`）：
 - Ant Design Vue 用 `unplugin-vue-components` 自动按需引入：模板里写 `<a-button>`、`<a-card>` 等即可，**无需手写 import**；`importStyle: false` 让组件样式由 4.x 的 CSS-in-JS 按需注入，不打包整包 CSS。`message` 这类函数式 API 不走自动引入，需用时再单独处理。
 - HMR：开发模式下主进程通过 `MAIN_WINDOW_VITE_DEV_SERVER_URL` 加载 dev server（由 Vite 插件注入）；打包模式通过该插件注入的 `MAIN_WINDOW_VITE_NAME` 加载 `.vite/renderer/main_window/index.html`。`index.html` 的 CSP 放开了 `ws:`/`localhost` 以允许 HMR，以及 `unsafe-inline` style 以允许 CSS-in-JS。
 - 调试映射：Vite 模式下渲染进程 `webRoot` 指向项目根（`.vscode/launch.json` 已调整），sourcemap 才能定位到 `src/renderer/*.vue`。
+
+## 自定义脚本
+
+首页的「自定义脚本」进入管理页。每个脚本保存为一个 JSON 文件，内部采用可扩展的命令 AST；当前支持键盘、鼠标、等待以及键鼠参数设置命令。
+
+- **存储位置**：安装版使用 `%LOCALAPPDATA%\EasyKM\scripts\`，覆盖升级不会丢失；免安装版使用 exe 同级 `scripts\`，同时扫描安装版稳定目录；开发模式使用 Electron `userData\scripts\`。
+- **来源标识**：主进程以「来源 + 脚本 ID」唯一标识脚本。免安装版与安装版存在重名脚本时，列表会同时显示，并在名称前增加「安装版 / 免安装版」标签。
+- **编辑方式**：点击命令行之间的虚线定位插入位置；命令可插入、再次编辑、删除和拖拽排序。所有修改自动保存，不提供手动保存按钮。
+- **脚本设置**：循环次数为 `0` 表示无限循环；启动延迟默认 `3000ms`，循环间隔默认 `3000ms`。循环间隔只在两轮之间生效，循环一次时无效。
+- **运行约束**：空脚本不能启动；脚本运行期间禁止新增、删除、编辑、拖拽和修改设置。
+- **选中生命周期**：页面按钮与设置页动态快捷键共用后台选中项。离开自定义脚本页只清空选中，不停止正在运行的脚本。
+
+命令参数弹窗中的按键通过真实按键捕获获得 Windows 虚拟键码，避免手工输入键名产生歧义。
 
 ## 安装与自动更新
 
