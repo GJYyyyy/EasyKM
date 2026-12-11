@@ -86,6 +86,68 @@ native exe 的定位（见 `src/main/initEasyKM.js`）：
 - HMR：开发模式下主进程通过 `MAIN_WINDOW_VITE_DEV_SERVER_URL` 加载 dev server（由 Vite 插件注入）；打包模式通过该插件注入的 `MAIN_WINDOW_VITE_NAME` 加载 `.vite/renderer/main_window/index.html`。`index.html` 的 CSP 放开了 `ws:`/`localhost` 以允许 HMR，以及 `unsafe-inline` style 以允许 CSS-in-JS。
 - 调试映射：Vite 模式下渲染进程 `webRoot` 指向项目根（`.vscode/launch.json` 已调整），sourcemap 才能定位到 `src/renderer/*.vue`。
 
+## 安装与自动更新
+
+Windows 安装包由 `@electron-forge/maker-squirrel` 生成，底层是 Squirrel.Windows，天然支持覆盖安装升级。
+
+### 用新安装包覆盖旧版本（已验证）
+
+已实测：把 `package.json` 的 `version` 改为 `1.1.0`，退出正在运行的 v1.0.0（托盘菜单「退出」），再运行 v1.1.0 的 `Setup.exe`，即可完成升级，**不需要先卸载旧版本**。
+
+Squirrel 的处理过程大致是：
+
+1. `Setup.exe` 把内置的 `Update.exe` 和 v1.1.0 full 包解压到 `%LOCALAPPDATA%\SquirrelTemp`；
+2. 调用 `Update.exe --install .`；
+3. 创建 `%LOCALAPPDATA%\EasyKM\app-1.1.0`，与原来的 `app-1.0.0` 并存；
+4. 更新 `RELEASES`、桌面/开始菜单快捷方式、卸载注册表项，并启动新版本；旧版本目录稍后由 Squirrel 清理。
+
+前提与注意点：
+
+- 只改 `package.json` 的 `version`；`name` / `productName` 必须保持不变（默认 `EasyKM`），否则会被当成另一个应用，装成两套。
+- 安装前先从托盘彻底退出应用，避免旧版本文件被占用。
+- 用户设置存放在 `%APPDATA%\EasyKM\settings.json`，不在安装目录里，升级不会丢。
+- `extraResource` 里的 `easymkm-native.exe`、`gbild64.dll`、`icon.png` 都在版本化目录中，会随升级一起替换。
+- 发给用户的是 `Setup.exe`；`maker-zip` 生成的 zip 是免安装版，不会替换已安装的 Squirrel 应用。
+- 安装包未签名时仍会触发 SmartScreen「发布者未知」，这与更新机制无关。
+
+### 应用内后台自动更新
+
+如果希望用户不用手动下载安装包，需要额外配置更新源：
+
+1. `npm run make` 后，从 `out/make/squirrel.windows/x64/` 取出 `RELEASES`、`*.nupkg`、`*-delta.nupkg`、`Setup.exe`，放到一个固定 URL，例如 `https://example.com/updates/win32/x64/`。旧版本的 nupkg 不要删，增量包依赖它们；`RELEASES` 不要被 CDN 缓存。
+2. 在 `forge.config.js` 的 maker-squirrel 配置里加上 `remoteReleases`，让 maker 下载上一次的 `RELEASES` 以生成增量包：
+
+```js
+{
+  name: '@electron-forge/maker-squirrel',
+  config: {
+    remoteReleases: 'https://example.com/updates/win32/x64/',
+  },
+}
+```
+
+3. 安装 `update-electron-app`，并只在打包环境下启用：
+
+```bash
+npm install update-electron-app
+```
+
+```js
+if (app.isPackaged) {
+  const { updateElectronApp, UpdateSourceType } = require('update-electron-app')
+  updateElectronApp({
+    updateSource: {
+      type: UpdateSourceType.StaticStorage,
+      baseUrl: 'https://example.com/updates/win32/x64',
+    },
+  })
+}
+```
+
+它会启动时检查更新、后台下载，下载完成后弹出原生对话框让用户重启。项目里已有 `electron-squirrel-startup`，Squirrel 的安装/更新/卸载事件不需要额外处理。首次运行时 Squirrel 会短暂锁文件，前几秒不要检查更新；必要时延迟 10 秒再调用。
+
+如果项目有公开 GitHub 仓库，也可以把上述文件作为 Release 资产上传，然后改用 `require('update-electron-app')({ repo: 'owner/repo' })`。
+
 ## 运行机制
 
 ```
