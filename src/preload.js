@@ -8,6 +8,11 @@ contextBridge.exposeInMainWorld('easykm', {
     startSelected: () => ipcRenderer.invoke('startSelected'),
     stopCurrent: () => ipcRenderer.invoke('stopCurrent'),
 
+    // 录制
+    setRecordingModalActive: (active) => ipcRenderer.invoke('recording:setModalActive', active),
+    startRecording: (name) => ipcRenderer.invoke('recording:start', name),
+    stopRecording: () => ipcRenderer.invoke('recording:stop'),
+
     // 自定义脚本
     listCustomScripts: () => ipcRenderer.invoke('customScripts:list'),
     createCustomScript: (name) => ipcRenderer.invoke('customScripts:create', name),
@@ -19,7 +24,8 @@ contextBridge.exposeInMainWorld('easykm', {
 
     // 设置页
     getSettings: () => ipcRenderer.invoke('settings:get'),
-    setHotkeys: (startHotkey, stopHotkey) => ipcRenderer.invoke('settings:setHotkeys', startHotkey, stopHotkey),
+    setHotkeys: (recordStartHotkey, recordStopHotkey, startHotkey, stopHotkey) =>
+        ipcRenderer.invoke('settings:setHotkeys', recordStartHotkey, recordStopHotkey, startHotkey, stopHotkey),
     setBackend: (backend) => ipcRenderer.invoke('settings:setBackend', backend),
     // 主进程主动推送：托盘「设置」跳转、脚本运行态变化
     onNavigateSettings: (callback) => {
@@ -31,6 +37,21 @@ contextBridge.exposeInMainWorld('easykm', {
         const listener = (_event, running) => callback(running);
         ipcRenderer.on('script-running-changed', listener);
         return () => ipcRenderer.removeListener('script-running-changed', listener);
+    },
+    onRecordingStartHotkey: (callback) => {
+        const listener = () => callback();
+        ipcRenderer.on('recording:start-hotkey', listener);
+        return () => ipcRenderer.removeListener('recording:start-hotkey', listener);
+    },
+    onRecordingStarted: (callback) => {
+        const listener = (_event, payload) => callback(payload);
+        ipcRenderer.on('recording:started', listener);
+        return () => ipcRenderer.removeListener('recording:started', listener);
+    },
+    onRecordingFinished: (callback) => {
+        const listener = (_event, payload) => callback(payload);
+        ipcRenderer.on('recording:finished', listener);
+        return () => ipcRenderer.removeListener('recording:finished', listener);
     },
     // 未选中脚本却尝试启动时，主进程推送的提示
     onStartRejected: (callback) => {

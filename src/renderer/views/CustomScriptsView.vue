@@ -5,6 +5,7 @@ import draggable from 'vuedraggable'
 import CreateScriptModal from '../components/CreateScriptModal.vue'
 import CommandParamsModal from '../components/CommandParamsModal.vue'
 import ScriptSettingsModal from '../components/ScriptSettingsModal.vue'
+import RecordScriptModal from '../components/RecordScriptModal.vue'
 import { COMMAND_GROUPS, commandSummary, defaultParams } from '../commandCatalog'
 import {
   clearError,
@@ -23,6 +24,10 @@ const pendingCommandPath = ref([])
 const createOpen = ref(false)
 const commandOpen = ref(false)
 const settingsOpen = ref(false)
+const recordOpen = ref(false)
+const recordModalRef = ref(null)
+let unsubRecordingHotkey = null
+let unsubRecordingFinished = null
 const editingCommand = ref(null)
 const editingExisting = ref(false)
 const saveStatus = ref('')
@@ -193,6 +198,34 @@ async function createScript(name) {
   }
 }
 
+async function handleRecordStart(name) {
+  try {
+    const result = await window.easykm.startRecording(name)
+    if (!result || result.ok === false) throw new Error(result?.error || '开始录制失败')
+    recordOpen.value = false
+  } catch (err) {
+    message.error(err.message || String(err))
+  }
+}
+
+async function handleRecordingFinished(payload) {
+  recordOpen.value = false
+  if (!payload) return
+  if (payload.created && payload.script) {
+    await loadRecords()
+    selectedKey.value = recordKey(payload.script)
+    cursorIndex.value = 0
+    saveStatus.value = '已自动保存'
+    message.success('录制完成，脚本已生成')
+    return
+  }
+  if (payload.reason === 'empty') {
+    message.warning('未录制到操作，未生成脚本')
+    return
+  }
+  if (payload.error) message.error(payload.error)
+}
+
 async function removeSelected() {
   const record = selected.value
   if (!record || editingDisabled.value) return
@@ -358,6 +391,14 @@ watch([running, () => selected.value?.commands.length, () => !!selected.value], 
   updateCommandScrollMaxHeight()
 })
 
+watch(recordOpen, async (open) => {
+  try {
+    await window.easykm.setRecordingModalActive(open)
+  } catch (err) {
+    message.error(err.message || String(err))
+  }
+})
+
 onMounted(async () => {
   clearError()
   await loadRecords()
@@ -368,11 +409,18 @@ onMounted(async () => {
   } catch (err) {
     message.error(err.message || String(err))
   }
+  unsubRecordingHotkey = window.easykm.onRecordingStartHotkey(() => {
+    if (recordOpen.value) recordModalRef.value?.beginCountdown()
+  })
+  unsubRecordingFinished = window.easykm.onRecordingFinished(handleRecordingFinished)
   window.addEventListener('resize', updateCommandScrollMaxHeight)
   await updateCommandScrollMaxHeight()
 })
 
 onUnmounted(() => {
+  if (unsubRecordingHotkey) unsubRecordingHotkey()
+  if (unsubRecordingFinished) unsubRecordingFinished()
+  window.easykm.setRecordingModalActive(false).catch(() => {})
   window.removeEventListener('resize', updateCommandScrollMaxHeight)
   // 与连点页一致：离开时只清空选中，不停止后台脚本。
   selectScript(null)
@@ -404,7 +452,10 @@ onUnmounted(() => {
       <aside class="script-sidebar">
         <div class="sidebar-heading">
           <span>脚本列表</span>
-          <a-button type="primary" size="small" :disabled="running" @click="createOpen = true">新增</a-button>
+          <a-button-group>
+            <a-button type="primary" size="small" :disabled="running" @click="createOpen = true">新增</a-button>
+            <a-button size="small" :disabled="running" @click="recordOpen = true">录制</a-button>
+          </a-button-group>
         </div>
         <div class="script-scroll">
           <a-spin :spinning="loading">
@@ -527,6 +578,15 @@ onUnmounted(() => {
     </div>
 
     <CreateScriptModal :open="createOpen" @close="createOpen = false" @created="createScript" />
+    <RecordScriptModal
+      ref="recordModalRef"
+      :open="recordOpen"
+      :start-hotkey="hotkeys.recordStart"
+      :stop-hotkey="hotkeys.recordStop"
+      :existing-names="records.map((item) => item.name)"
+      @close="recordOpen = false"
+      @start="handleRecordStart"
+    />
     <CommandParamsModal
       :open="commandOpen"
       :command="editingCommand"

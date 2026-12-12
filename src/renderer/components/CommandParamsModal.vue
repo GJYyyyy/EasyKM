@@ -55,7 +55,6 @@ function onCaptureKey(event) {
   event.stopPropagation()
   stopCapture()
   if (event.key === 'Escape') return
-  if ([16, 17, 18, 91, 92].includes(event.keyCode)) return
   params.value.key = event.keyCode
 }
 

@@ -26,8 +26,6 @@ function onCaptureKey(e) {
   e.stopPropagation()
   stopCapture()
   if (e.key === 'Escape') return
-  // 纯修饰键单独按没有意义，忽略等待下一个键
-  if ([16, 17, 18, 91, 92].includes(e.keyCode)) return
   keyConfig.key = e.keyCode
 }
 

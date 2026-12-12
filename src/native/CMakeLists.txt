@@ -35,6 +35,7 @@ add_executable(easymkm-native
   src/backend_gbil.cpp
   src/backend_win32.cpp
   src/gbil_api.cpp
+  src/recorder.cpp
 )
 
 # 注意：gbild64.dll 不再静态链接（不链 gbild64.lib）。

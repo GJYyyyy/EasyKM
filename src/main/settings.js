@@ -6,6 +6,8 @@ const fs = require('node:fs');
 const { app } = require('electron/main');
 
 const DEFAULTS = {
+    recordStartHotkey: 'F5',
+    recordStopHotkey: 'F6',
     startHotkey: 'F7',
     stopHotkey: 'F8',
     backend: 'gbil',
@@ -25,6 +27,8 @@ function createSettings() {
             const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
             if (raw && typeof raw === 'object') {
                 data = {
+                    recordStartHotkey: HOTKEY_OPTIONS.includes(raw.recordStartHotkey) ? raw.recordStartHotkey : DEFAULTS.recordStartHotkey,
+                    recordStopHotkey: HOTKEY_OPTIONS.includes(raw.recordStopHotkey) ? raw.recordStopHotkey : DEFAULTS.recordStopHotkey,
                     startHotkey: HOTKEY_OPTIONS.includes(raw.startHotkey) ? raw.startHotkey : DEFAULTS.startHotkey,
                     stopHotkey: HOTKEY_OPTIONS.includes(raw.stopHotkey) ? raw.stopHotkey : DEFAULTS.stopHotkey,
                     // backend 的合法性还要看运行时是否有硬件，这里只做字符串白名单。

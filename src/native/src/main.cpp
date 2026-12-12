@@ -14,13 +14,16 @@
 
 #include "backend.h"
 #include "gbil_api.h"
+#include "recorder.h"
 
 #include <fmt/core.h>
 #include <nlohmann/json.hpp>
 
 #include <iostream>
 #include <memory>
+#include <mutex>
 #include <string>
+#include <vector>
 
 #define NOMINMAX
 #include <windows.h>
@@ -33,6 +36,12 @@ std::unique_ptr<Backend> g_backend;
 bool g_usingGbil = false;
 bool g_hardwareDetected = false;  // 探针确认硬件存在（与当前后端无关）
 std::string g_preference = "gbil"; // 当前请求的后端偏好（可被 setbackend 改写）
+std::mutex g_outputMutex;          // RPC 响应与录制事件共用 stdout，必须串行输出
+
+void writeLine(const std::string& line) {
+    std::lock_guard<std::mutex> lock(g_outputMutex);
+    std::cout << line << std::endl;
+}
 
 // ── JSON-RPC 工具 ────────────────────────────────────────────
 void respond(const json& id, bool ok, const json& payload) {
@@ -41,7 +50,7 @@ void respond(const json& id, bool ok, const json& payload) {
     out["ok"] = ok;
     if (ok) out["result"] = payload;
     else out["error"] = payload;
-    std::cout << out.dump() << std::endl;
+    writeLine(out.dump());
 }
 
 int requireInt(const json& p, const char* key) {
@@ -259,6 +268,24 @@ bool dispatch(const std::string& method, const json& params, json& result) {
         return true;
     }
 
+    // ── 录制控制（与当前后端无关） ─────────────────────────
+    if (method == "startRecording") {
+        std::vector<int> excludedVks;
+        if (params.contains("excludedVks") && params["excludedVks"].is_array()) {
+            for (const auto& item : params["excludedVks"]) excludedVks.push_back(item.get<int>());
+        }
+        std::string error;
+        const bool ok = recorder::start(excludedVks, error);
+        result = ok ? json{{"ok", true}} : json{{"ok", false}, {"error", error}};
+        return true;
+    }
+    if (method == "stopRecording") {
+        std::string error;
+        const bool ok = recorder::stop(error);
+        result = ok ? json{{"ok", true}} : json{{"ok", false}, {"error", error}};
+        return true;
+    }
+
     Backend& b = *g_backend;
 
     // ── 键盘操作 ──────────────────────────────────────────
@@ -343,7 +370,9 @@ int main(int argc, char** argv) {
     ready["backend"] = g_backend->name();
     ready["hardware"] = g_hardwareDetected;
     ready["dllAvailable"] = g_probe.completed && g_probe.dllOk;
-    std::cout << ready.dump() << std::endl;
+    writeLine(ready.dump());
+
+    recorder::setEmitCallback(writeLine);
 
     // ── stdin/stdout JSON-RPC 长驻循环 ────────────────────
     std::string line;
@@ -368,6 +397,8 @@ int main(int argc, char** argv) {
         const json params = req.value("params", json::object());
 
         if (method == "shutdown") {
+            std::string recorderError;
+            recorder::stop(recorderError);
             respond(id, true, true);
             break;
         }
@@ -381,6 +412,10 @@ int main(int argc, char** argv) {
     }
 
     // ── 退出清理 ──────────────────────────────────────────
+    {
+        std::string recorderError;
+        recorder::stop(recorderError);
+    }
     if (g_usingGbil) {
         if (gbilApi().closedevice) gbilApi().closedevice();
         unloadGbilDll();

@@ -4,6 +4,7 @@ const { createEasyKM } = require('./main/initEasyKM')
 const { createBaseScripts } = require('./main/baseScript')
 const { createSettings } = require('./main/settings')
 const { createCustomScripts } = require('./main/customScripts')
+const { createRecorder } = require('./main/recorder')
 
 // 判断是否是 Squirrel 安装器的启动事件，如果是，则退出应用程序
 if (require('electron-squirrel-startup')) {
@@ -14,6 +15,10 @@ if (require('electron-squirrel-startup')) {
     const easykm = createEasyKM();
     const settings = createSettings();
     const customScripts = createCustomScripts();
+    const recorder = createRecorder();
+    let recordingActive = false;
+    let recordingModalActive = false;
+    easykm.onNativeEvent('record', (event) => recorder.push(event));
 
     // 主进程 → 渲染层的统一广播入口
     function broadcast(channel, payload) {
@@ -104,6 +109,90 @@ if (require('electron-squirrel-startup')) {
         }
     });
 
+    // ── 录制流程 ──────────────────────────────────────────
+    function hotkeyToVk(key) {
+        const match = /^F(\d{1,2})$/.exec(String(key || ''));
+        return match ? 111 + Number(match[1]) : null;
+    }
+
+    async function startRecordingFlow(name) {
+        if (scripts.isRunning()) throw new Error('脚本运行中不能开始录制');
+        if (recorder.isActive()) throw new Error('正在录制中');
+        const safeName = customScripts.validateNewName(name);
+        const settingsNow = settings.get();
+        const excludedVks = [
+            hotkeyToVk(settingsNow.recordStartHotkey),
+            hotkeyToVk(settingsNow.recordStopHotkey),
+        ].filter((vk) => vk !== null);
+
+        const ret = await easykm.invokeNative('startRecording', { excludedVks });
+        if (!ret || ret.ok === false) throw new Error(ret?.error || '启动录制失败');
+
+        recorder.begin(safeName);
+        recordingActive = true;
+        recordingModalActive = false;
+        registerHotkeys();
+        hideMainWindow();
+        broadcast('recording:started', { name: safeName });
+        return { ok: true, started: true, name: safeName };
+    }
+
+    async function stopRecordingFlow() {
+        if (!recorder.isActive()) return { ok: true, stopped: false };
+        let ret;
+        try {
+            ret = await easykm.invokeNative('stopRecording');
+        } catch (err) {
+            return { ok: false, error: err.message };
+        }
+        if (!ret || ret.ok === false) {
+            const error = ret?.error || '停止录制失败';
+            broadcast('recording:finished', { created: false, error });
+            return { ok: false, error };
+        }
+
+        recordingActive = false;
+        registerHotkeys();
+        showMainWindow();
+
+        const result = recorder.finish();
+        if (!result.commands.length) {
+            broadcast('recording:finished', { created: false, reason: 'empty' });
+            return { ok: true, stopped: true, created: false };
+        }
+
+        try {
+            const created = customScripts.create(result.name);
+            const script = customScripts.update(created.source, created.id, {
+                name: created.name,
+                settings: created.settings,
+                commands: result.commands,
+            });
+            scripts.setSelectedScript({ type: 'custom', source: script.source, id: script.id });
+            broadcast('recording:finished', { created: true, script });
+            return { ok: true, stopped: true, created: true, script };
+        } catch (err) {
+            broadcast('recording:finished', { created: false, error: err.message });
+            return { ok: false, error: err.message };
+        }
+    }
+
+    ipcMain.handle('recording:setModalActive', async (_event, active) => {
+        recordingModalActive = !!active;
+        registerHotkeys();
+        return { ok: true, active: recordingModalActive };
+    });
+
+    ipcMain.handle('recording:start', async (_event, name) => {
+        try {
+            return await startRecordingFlow(name);
+        } catch (err) {
+            return { ok: false, error: err.message };
+        }
+    });
+
+    ipcMain.handle('recording:stop', async () => stopRecordingFlow());
+
     // 窗口尺寸自适应：渲染层报告内容尺寸，主进程据此调整窗口内容区域
     ipcMain.handle('window:resize', async (_event, width, height) => {
         try {
@@ -123,7 +212,27 @@ if (require('electron-squirrel-startup')) {
     // ── 全局快捷键 ──────────────────────────────────────
     // 合法性/占用检测没有可用的查询 API，只能实际 register：返回 false 即
     // 表示不合法或已被其他程序占用。注册失败时立刻恢复默认键。
-    let hotkeys = { start: 'F7', stop: 'F8' };
+    const initialSettings = settings.get();
+    let hotkeys = {
+        recordStart: initialSettings.recordStartHotkey,
+        recordStop: initialSettings.recordStopHotkey,
+        start: initialSettings.startHotkey,
+        stop: initialSettings.stopHotkey,
+    };
+
+    function recordingStartAction() {
+        if (!recordingModalActive || recordingActive) return;
+        broadcast('recording:start-hotkey');
+    }
+
+    async function recordingStopAction() {
+        if (!recordingActive) return;
+        try {
+            await stopRecordingFlow();
+        } catch (err) {
+            console.error('[hotkey] stop recording failed:', err);
+        }
+    }
 
     function startAction() {
         try {
@@ -145,35 +254,70 @@ if (require('electron-squirrel-startup')) {
         console.log(`[hotkey] ${hotkeys.stop} stop:`, stopped);
     }
 
-    function applyHotkeys(startKey, stopKey) {
-        globalShortcut.unregisterAll(); // 只 unregister 本应用注册的键
-        if (!settings.HOTKEY_OPTIONS.includes(startKey) ||
-            !settings.HOTKEY_OPTIONS.includes(stopKey)) {
+    // 录制启动键只在录制弹窗打开时注册，录制停止键只在录制过程中注册，
+    // 避免平时无意义地拦截 F5/F6。
+    function registerHotkeys() {
+        globalShortcut.unregisterAll();
+        globalShortcut.register(hotkeys.start, startAction);
+        globalShortcut.register(hotkeys.stop, stopAction);
+        if (recordingModalActive && !recordingActive) {
+            globalShortcut.register(hotkeys.recordStart, recordingStartAction);
+        }
+        if (recordingActive) {
+            globalShortcut.register(hotkeys.recordStop, recordingStopAction);
+        }
+    }
+
+    function validateHotkeys(recordStartKey, recordStopKey, startKey, stopKey) {
+        const keys = [
+            ['录制启动', recordStartKey],
+            ['录制停止', recordStopKey],
+            ['脚本启动', startKey],
+            ['脚本停止', stopKey],
+        ];
+        if (keys.some(([, key]) => !settings.HOTKEY_OPTIONS.includes(key))) {
             return { ok: false, reason: '快捷键只能是 F1 到 F12 中的单个按键' };
         }
-        if (startKey === stopKey) {
-            return { ok: false, reason: '启动键和停止键不能相同' };
+        if (new Set(keys.map(([, key]) => key)).size !== keys.length) {
+            return { ok: false, reason: '四个快捷键不能重复' };
         }
 
-        const okStart = globalShortcut.register(startKey, startAction);
-        if (!okStart) {
-            return { ok: false, reason: `${startKey} 已被其他程序占用或不可用` };
+        for (const [label, key] of keys) {
+            const probe = () => {};
+            if (!globalShortcut.register(key, probe)) {
+                for (const [, registered] of keys) globalShortcut.unregister(registered);
+                return { ok: false, reason: `${label}键 ${key} 已被其他程序占用或不可用` };
+            }
         }
-        const okStop = globalShortcut.register(stopKey, stopAction);
-        if (!okStop) {
-            globalShortcut.unregister(startKey);
-            return { ok: false, reason: `${stopKey} 已被其他程序占用或不可用` };
-        }
+        globalShortcut.unregisterAll();
+        return { ok: true };
+    }
 
-        hotkeys = { start: startKey, stop: stopKey };
-        console.log(`[hotkey] ${hotkeys.start} = start, ${hotkeys.stop} = stop`);
+    function applyHotkeys(recordStartKey, recordStopKey, startKey, stopKey) {
+        const validation = validateHotkeys(recordStartKey, recordStopKey, startKey, stopKey);
+        if (!validation.ok) return validation;
+        hotkeys = {
+            recordStart: recordStartKey,
+            recordStop: recordStopKey,
+            start: startKey,
+            stop: stopKey,
+        };
+        registerHotkeys();
+        console.log(`[hotkey] ${hotkeys.recordStart}=录制启动, ${hotkeys.recordStop}=录制停止, ${hotkeys.start}=脚本启动, ${hotkeys.stop}=脚本停止`);
         return { ok: true, hotkeys: { ...hotkeys } };
     }
 
     function restoreDefaultHotkeys() {
         const d = settings.DEFAULTS;
-        const ret = applyHotkeys(d.startHotkey, d.stopHotkey);
-        if (ret.ok) settings.save({ startHotkey: d.startHotkey, stopHotkey: d.stopHotkey });
+        const ret = applyHotkeys(d.recordStartHotkey, d.recordStopHotkey, d.startHotkey, d.stopHotkey);
+        if (ret.ok) {
+            settings.save({
+                recordStartHotkey: d.recordStartHotkey,
+                recordStopHotkey: d.recordStopHotkey,
+                startHotkey: d.startHotkey,
+                stopHotkey: d.stopHotkey,
+            });
+        }
         return ret;
     }
 
@@ -195,11 +339,14 @@ if (require('electron-squirrel-startup')) {
     });
 
     // 修改快捷键：verification 靠真实 register；失败则回退默认键。
-    ipcMain.handle('settings:setHotkeys', async (_event, startKey, stopKey) => {
+    ipcMain.handle('settings:setHotkeys', async (_event, recordStartKey, recordStopKey, startKey, stopKey) => {
         if (scripts.isRunning()) {
             return { ok: false, error: '脚本运行中不能修改设置', settings: settings.get() };
         }
-        const ret = applyHotkeys(startKey, stopKey);
+        if (recordingActive) {
+            return { ok: false, error: '录制中不能修改设置', settings: settings.get() };
+        }
+        const ret = applyHotkeys(recordStartKey, recordStopKey, startKey, stopKey);
         if (!ret.ok) {
             const fallback = restoreDefaultHotkeys();
             refreshTrayMenu();
@@ -210,7 +357,12 @@ if (require('electron-squirrel-startup')) {
                 settings: settings.get(),
             };
         }
-        settings.save({ startHotkey: startKey, stopHotkey: stopKey });
+        settings.save({
+            recordStartHotkey: recordStartKey,
+            recordStopHotkey: recordStopKey,
+            startHotkey: startKey,
+            stopHotkey: stopKey,
+        });
         refreshTrayMenu();
         return { ok: true, hotkeys: { ...hotkeys }, settings: settings.get() };
     });
@@ -337,7 +489,12 @@ if (require('electron-squirrel-startup')) {
     app.whenReady().then(() => {
         const saved = settings.get();
         easykm.startNative(saved.backend);
-        const hotkeyResult = applyHotkeys(saved.startHotkey, saved.stopHotkey);
+        const hotkeyResult = applyHotkeys(
+            saved.recordStartHotkey,
+            saved.recordStopHotkey,
+            saved.startHotkey,
+            saved.stopHotkey
+        );
         if (!hotkeyResult.ok) restoreDefaultHotkeys();
         createWindow()
         createTray()
@@ -359,6 +516,10 @@ if (require('electron-squirrel-startup')) {
     app.on('before-quit', () => {
         isQuitting = true; // 让 close 事件放行，窗口正常销毁
         scripts.stopCurrent();
+        if (recordingActive) {
+            recorder.cancel();
+            easykm.invokeNative('stopRecording').catch(() => {});
+        }
         easykm.shutdownNative();
     })
 

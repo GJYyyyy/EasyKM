@@ -17,6 +17,8 @@ const options = computed(() =>
 )
 
 const form = reactive({
+  recordStartHotkey: 'F5',
+  recordStopHotkey: 'F6',
   startHotkey: 'F7',
   stopHotkey: 'F8',
   backend: 'gbil',
@@ -30,6 +32,8 @@ async function load() {
   clearError()
   const r = await loadSettingsInfo()
   if (r && r.ok) {
+    form.recordStartHotkey = r.settings.recordStartHotkey
+    form.recordStopHotkey = r.settings.recordStopHotkey
     form.startHotkey = r.settings.startHotkey
     form.stopHotkey = r.settings.stopHotkey
     form.backend = r.backend.backend || r.settings.backend
@@ -40,14 +44,24 @@ async function load() {
 async function saveHotkeys() {
   if (disabled.value) return
   try {
-    const r = await window.easykm.setHotkeys(form.startHotkey, form.stopHotkey)
+    const r = await window.easykm.setHotkeys(
+      form.recordStartHotkey,
+      form.recordStopHotkey,
+      form.startHotkey,
+      form.stopHotkey
+    )
     if (!r || !r.ok) {
       message.error((r && r.error) || '快捷键设置失败')
       // 主进程已回退到默认键并持久化，这里按默认值刷新表单
+      form.recordStartHotkey = 'F5'
+      form.recordStopHotkey = 'F6'
       form.startHotkey = 'F7'
       form.stopHotkey = 'F8'
     } else {
-      message.success(`快捷键已生效：${r.hotkeys.start} 启动 / ${r.hotkeys.stop} 停止`)
+      message.success(
+        `快捷键已生效：${r.hotkeys.recordStart} 录制 / ${r.hotkeys.recordStop} 停止录制 / ` +
+        `${r.hotkeys.start} 启动 / ${r.hotkeys.stop} 停止`
+      )
     }
     await loadSettingsInfo()
   } catch (err) {
@@ -91,6 +105,16 @@ onMounted(load)
     />
 
     <a-form :model="form" layout="vertical" :disabled="disabled">
+      <a-form-item label="录制启动快捷键">
+        <a-select v-model:value="form.recordStartHotkey" :disabled="disabled">
+          <a-select-option v-for="key in options" :key="key" :value="key">{{ key }}</a-select-option>
+        </a-select>
+      </a-form-item>
+      <a-form-item label="录制停止快捷键">
+        <a-select v-model:value="form.recordStopHotkey" :disabled="disabled">
+          <a-select-option v-for="key in options" :key="key" :value="key">{{ key }}</a-select-option>
+        </a-select>
+      </a-form-item>
       <a-form-item label="启动快捷键">
         <a-select v-model:value="form.startHotkey" :disabled="disabled">
           <a-select-option v-for="key in options" :key="key" :value="key">{{ key }}</a-select-option>

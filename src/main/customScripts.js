@@ -186,6 +186,10 @@ function createCustomScripts() {
         }
     }
 
+    function validateNewName(name) {
+        return validateName(name, sources()[0].source);
+    }
+
     function create(name) {
         const sourceEntry = sources()[0];
         const safeName = validateName(name, sourceEntry.source);
@@ -234,6 +238,7 @@ function createCustomScripts() {
     return {
         list,
         get,
+        validateNewName,
         create,
         update,
         remove,

@@ -11,6 +11,7 @@ function createEasyKM() {
     let nextId = 1;
     const pending = new Map();       // id -> { resolve, reject, timer }
     let stdoutBuffer = '';
+    const eventHandlers = new Map();
     let resolveReady = null;
     const readyPromise = new Promise((resolve) => { resolveReady = resolve; });
     let backendInfo = {
@@ -48,6 +49,14 @@ function createEasyKM() {
             msg = JSON.parse(line);
         } catch (e) {
             console.error('[native] invalid JSON:', line);
+            return;
+        }
+
+        // native 主动事件（ready / 录制事件）不是 RPC 响应
+        if (msg.event && msg.event !== 'ready') {
+            for (const handler of eventHandlers.get(msg.event) || []) {
+                try { handler(msg); } catch (err) { console.error('[native] event handler failed:', err); }
+            }
             return;
         }
 
@@ -152,6 +161,12 @@ function createEasyKM() {
         ]);
     }
 
+    function onNativeEvent(event, handler) {
+        if (!eventHandlers.has(event)) eventHandlers.set(event, new Set());
+        eventHandlers.get(event).add(handler);
+        return () => eventHandlers.get(event)?.delete(handler);
+    }
+
     function getBackendInfo() {
         return { ...backendInfo, ready: nativeReady };
     }
@@ -185,6 +200,7 @@ function createEasyKM() {
         invokeNative,
         shutdownNative,
         waitForReady,
+        onNativeEvent,
         getBackendInfo,
         refreshBackendInfo,
         setBackend,

@@ -20,7 +20,9 @@ export const keyConfig = reactive({
 // Windows 虚拟键码（VK code）→ 显示名，用于按键捕获后的展示
 // 捕获得到的 keyCode 就是 VK code，直接传给 pressandreleasekeybyvalue
 export const VK_NAMES = {
-    8: 'Backspace', 9: 'Tab', 13: 'Enter', 16: 'Shift', 17: 'Ctrl', 18: 'Alt',
+    8: 'Backspace', 9: 'Tab', 13: 'Enter',
+    16: 'Shift', 17: 'Ctrl', 18: 'Alt',
+    160: '左Shift', 161: '右Shift', 162: '左Ctrl', 163: '右Ctrl', 164: '左Alt', 165: '右Alt',
     19: 'Pause', 20: 'CapsLock', 27: 'Esc', 32: 'Space',
     33: 'PgUp', 34: 'PgDn', 35: 'End', 36: 'Home',
     37: '←', 38: '↑', 39: '→', 40: '↓',
@@ -47,10 +49,16 @@ export const lastError = ref('')
 
 // 运行时设置：快捷键、后端、脚本运行态。由主进程 settings:get 初始化，
 // 并通过 script-running-changed 事件实时更新。
-export const hotkeys = reactive({ start: 'F7', stop: 'F8' })
+export const hotkeys = reactive({ recordStart: 'F5', recordStop: 'F6', start: 'F7', stop: 'F8' })
 export const scriptRunning = ref(false)
 export const settingsInfo = reactive({
-  settings: { startHotkey: 'F7', stopHotkey: 'F8', backend: 'gbil' },
+  settings: {
+    recordStartHotkey: 'F5',
+    recordStopHotkey: 'F6',
+    startHotkey: 'F7',
+    stopHotkey: 'F8',
+    backend: 'gbil',
+  },
   backend: {
     backend: null,
     hardware: false,
@@ -70,6 +78,8 @@ export async function loadSettingsInfo() {
     settingsInfo.hotkeyOptions = r.hotkeyOptions || []
     settingsInfo.backend = r.backend || settingsInfo.backend
     if (r.hotkeys) {
+      hotkeys.recordStart = r.hotkeys.recordStart
+      hotkeys.recordStop = r.hotkeys.recordStop
       hotkeys.start = r.hotkeys.start
       hotkeys.stop = r.hotkeys.stop
     }

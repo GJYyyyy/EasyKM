@@ -205,8 +205,13 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
         return n;
     }
 
+    // 兼容旧脚本里由低级钩子写入的左右修饰键专用 VK。
+    function normalizeVk(vk) {
+        return ({ 160: 16, 161: 16, 162: 17, 163: 17, 164: 18, 165: 18 })[vk] || vk;
+    }
+
     function keyParams(params) {
-        if (typeof params.key === 'number') return { key: Math.trunc(params.key), byValue: true };
+        if (typeof params.key === 'number') return { key: normalizeVk(Math.trunc(params.key)), byValue: true };
         if (typeof params.key === 'string' && params.key.trim()) {
             return { key: params.key.trim(), byValue: false };
         }
