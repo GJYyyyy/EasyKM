@@ -22,13 +22,14 @@ const DEFAULT_SETTINGS = {
 };
 
 const VALID_COMMAND_TYPES = new Set([
-    // 键盘
-    'keyPress', 'keyDown', 'keyUp', 'isKeyPressed', 'inputString', 'releaseAllKeys',
-    // 鼠标
-    'mouseClick', 'mouseDown', 'mouseUp', 'isMouseButtonPressed', 'releaseAllMouseButtons',
-    'moveMouseTo', 'moveMouseRelative', 'setMousePosition', 'getMouseX', 'getMouseY', 'mouseWheel',
-    // 其它 / 脚本级
-    'wait', 'getCapsLock', 'getNumLock', 'setCaseSensitive', 'setKeyDelay',
+    // 键盘：主动按键输入
+    'keyPress', 'keyDown', 'keyUp', 'releaseAllKeys', 'inputString',
+    // 鼠标：主动操作鼠标
+    'mouseClick', 'mouseDown', 'mouseUp', 'releaseAllMouseButtons',
+    'moveMouseTo', 'moveMouseRelative', 'setMousePosition', 'mouseWheel',
+    // 其它 / 脚本级：查询、配置与流程控制
+    'wait', 'isKeyPressed', 'isMouseButtonPressed', 'getMouseX', 'getMouseY',
+    'getCapsLock', 'getNumLock', 'setCaseSensitive', 'setKeyDelay',
     'setInputStringInterval', 'setMouseButtonDelay', 'setMouseMovementDelay', 'setMouseMovementSpeed',
 ]);
 

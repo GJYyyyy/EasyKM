@@ -1,7 +1,11 @@
 <script setup>
 import { computed, ref, watch, nextTick, onBeforeUnmount } from 'vue'
 import { message } from 'ant-design-vue'
-import { getCommandDefinition } from '../commandCatalog'
+import {
+  getCommandDefinition,
+  MOUSE_MOVE_TYPES,
+  MOUSE_MOVE_MODE_OPTIONS,
+} from '../commandCatalog'
 import { vkDisplayName } from '../store'
 
 const props = defineProps({
@@ -13,7 +17,21 @@ const emit = defineEmits(['close', 'save'])
 
 const params = ref({})
 const capturing = ref(false)
+const moveMode = ref('moveMouseTo')
 const definition = computed(() => getCommandDefinition(props.command?.type))
+const moveModeOption = computed(() => {
+  if (!definition.value?.modeSelector) return null
+  return MOUSE_MOVE_MODE_OPTIONS.find((option) => option.value === moveMode.value) || null
+})
+const modalTitle = computed(() => {
+  const label = moveModeOption.value?.label || definition.value?.label || ''
+  return `${props.editing ? '编辑' : '插入'}命令：${label}`
+})
+const alertMessage = computed(() => {
+  if (moveModeOption.value) return moveModeOption.value.hint
+  if (!definition.value?.fields.length) return '该命令没有参数，点击确定即可。'
+  return ''
+})
 
 function cloneCommand(command) {
   return {
@@ -26,6 +44,9 @@ watch(() => props.open, async (open) => {
   stopCapture()
   if (!open) return
   params.value = props.command ? cloneCommand(props.command).params : {}
+  moveMode.value = definition.value?.modeSelector && MOUSE_MOVE_TYPES.has(props.command?.type)
+    ? props.command.type
+    : 'moveMouseTo'
   await nextTick()
 })
 
@@ -87,6 +108,7 @@ function submit() {
       throw new Error('最小延迟不能大于最大延迟')
     }
     const result = cloneCommand(props.command)
+    if (definition.value?.modeSelector) result.type = moveMode.value
     result.params = { ...params.value }
     emit('save', result)
   } catch (err) {
@@ -100,13 +122,25 @@ onBeforeUnmount(stopCapture)
 <template>
   <a-modal
     :open="open"
-    :title="`${editing ? '编辑' : '插入'}命令：${definition?.label || ''}`"
+    :title="modalTitle"
     ok-text="确定"
     cancel-text="取消"
     @ok="submit"
     @cancel="emit('close')"
   >
     <a-form layout="vertical">
+      <a-form-item v-if="definition?.modeSelector" label="移动方式" required>
+        <a-select v-model:value="moveMode" style="width: 100%">
+          <a-select-option
+            v-for="option in MOUSE_MOVE_MODE_OPTIONS"
+            :key="option.value"
+            :value="option.value"
+          >
+            {{ option.label }}
+          </a-select-option>
+        </a-select>
+      </a-form-item>
+      <a-alert v-if="alertMessage" type="info" :message="alertMessage" show-icon />
       <a-form-item
         v-for="field in definition?.fields || []"
         :key="field.key"
@@ -145,7 +179,6 @@ onBeforeUnmount(stopCapture)
           placeholder="请输入字符串内容"
         />
       </a-form-item>
-      <a-alert v-if="!definition?.fields.length" type="info" message="该命令没有参数，点击确定即可。" show-icon />
     </a-form>
   </a-modal>
 </template>

@@ -216,11 +216,10 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
     async function executeCommand(command, signal) {
         const p = command.params || {};
         switch (command.type) {
-            // 键盘
+            // 键盘：主动产生按键输入
             case 'keyPress':
             case 'keyDown':
-            case 'keyUp':
-            case 'isKeyPressed': {
+            case 'keyUp': {
                 const key = keyParams(p);
                 if (command.type === 'keyPress') {
                     return key.byValue
@@ -232,14 +231,9 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
                         ? easykm.invokeNative('presskeybyvalue', { key: key.key })
                         : easykm.invokeNative('presskeybyname', { key: key.key });
                 }
-                if (command.type === 'keyUp') {
-                    return key.byValue
-                        ? easykm.invokeNative('releasekeybyvalue', { key: key.key })
-                        : easykm.invokeNative('releasekeybyname', { key: key.key });
-                }
                 return key.byValue
-                    ? easykm.invokeNative('iskeypressedbyvalue', { key: key.key })
-                    : easykm.invokeNative('iskeypressedbyname', { key: key.key });
+                    ? easykm.invokeNative('releasekeybyvalue', { key: key.key })
+                    : easykm.invokeNative('releasekeybyname', { key: key.key });
             }
             case 'inputString':
                 if (typeof p.str !== 'string') throw new Error('invalid str');
@@ -247,15 +241,13 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
             case 'releaseAllKeys':
                 return easykm.invokeNative('releaseallkey');
 
-            // 鼠标
+            // 鼠标：主动操作鼠标
             case 'mouseClick':
                 return easykm.invokeNative('pressandreleasemousebutton', { mbtn: requireNumber(p.mbtn, 'mbtn') });
             case 'mouseDown':
                 return easykm.invokeNative('pressmousebutton', { mbtn: requireNumber(p.mbtn, 'mbtn') });
             case 'mouseUp':
                 return easykm.invokeNative('releasemousebutton', { mbtn: requireNumber(p.mbtn, 'mbtn') });
-            case 'isMouseButtonPressed':
-                return easykm.invokeNative('ismousebuttonpressed', { mbtn: requireNumber(p.mbtn, 'mbtn') });
             case 'releaseAllMouseButtons':
                 return easykm.invokeNative('releaseallmousebutton');
             case 'moveMouseTo':
@@ -270,17 +262,25 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
                 return easykm.invokeNative('setmouseposition', {
                     x: requireNumber(p.x, 'x'), y: requireNumber(p.y, 'y'),
                 });
+            case 'mouseWheel':
+                return easykm.invokeNative('movemousewheel', { z: requireNumber(p.z, 'z') });
+
+            // 其它 / 脚本级：查询、配置与流程控制
+            case 'wait':
+                await waitMs(Math.max(0, requireNumber(p.durationMs, 'durationMs')), signal);
+                return null;
+            case 'isKeyPressed': {
+                const key = keyParams(p);
+                return key.byValue
+                    ? easykm.invokeNative('iskeypressedbyvalue', { key: key.key })
+                    : easykm.invokeNative('iskeypressedbyname', { key: key.key });
+            }
+            case 'isMouseButtonPressed':
+                return easykm.invokeNative('ismousebuttonpressed', { mbtn: requireNumber(p.mbtn, 'mbtn') });
             case 'getMouseX':
                 return easykm.invokeNative('getmousex');
             case 'getMouseY':
                 return easykm.invokeNative('getmousey');
-            case 'mouseWheel':
-                return easykm.invokeNative('movemousewheel', { z: requireNumber(p.z, 'z') });
-
-            // 其它 / 脚本级
-            case 'wait':
-                await waitMs(Math.max(0, requireNumber(p.durationMs, 'durationMs')), signal);
-                return null;
             case 'getCapsLock':
                 return easykm.invokeNative('getcapslock');
             case 'getNumLock':
