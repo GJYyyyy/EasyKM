@@ -1,6 +1,6 @@
 # EasyKM
 
-基于 Electron 的键鼠自动化工具。C++ 层封装硬件 SDK 与 Win32 备用实现，Electron 负责界面与进程管理。
+基于 Electron 的键鼠自动化工具。C++ 层封装硬件 SDK、全局键鼠录制钩子与 Win32 备用实现，Electron 负责界面、脚本执行与进程管理。当前版本为 `2.1.0`，新增自定义脚本录制功能。
 
 ## 项目结构
 
@@ -14,14 +14,15 @@ src/
 ├── main.js              Electron 主进程：窗口、IPC 注册、模块装配
 ├── preload.js           向渲染进程暴露 window.easykm API
 ├── main/
-│   ├── initEasyKM.js     C++ 子进程生命周期与 JSON-RPC 调用
+│   ├── initEasyKM.js     C++ 子进程生命周期、JSON-RPC 与 native 事件订阅
 │   ├── baseScript.js     基础连点与自定义 AST 脚本的统一执行器
-│   └── customScripts.js  自定义脚本文件存储、校验与 CRUD
+│   ├── customScripts.js  自定义脚本文件存储、校验与 CRUD
+│   └── recorder.js       录制事件转 AST（按下/释放、滚轮、定位、等待）
 ├── renderer/             Vue3 界面
 │   ├── main.js           Vue createApp 入口
 │   ├── router.js         Hash 路由
 │   ├── commandCatalog.js 友好命令目录、参数字段与摘要
-│   ├── components/       新增脚本、命令参数、脚本设置 Modal
+│   ├── components/       新增脚本、录制脚本、命令参数、脚本设置 Modal
 │   ├── views/            首页、连点、设置与自定义脚本页面
 │   └── App.vue           根组件
 └── native/              C++ 子进程
@@ -30,8 +31,9 @@ src/
     ├── build.ps1         环境注入 + 构建脚本
     ├── vcpkg.json        fmt + nlohmann-json
     ├── gbil/             第三方键鼠 SDK（gbil.h 为 UTF-8-BOM 编码）
-    ├── src/              backend 抽象 / gbil 动态加载层 / Win32 后端 / JSON-RPC 主循环 + 探针
+    ├── src/              backend 抽象 / gbil 动态加载层 / Win32 后端 / 录制钩子 / JSON-RPC 主循环 + 探针
     │   ├── gbil_api.h/.cpp   gbild64.dll 运行时 LoadLibrary + 函数指针表
+    │   ├── recorder.h/.cpp   WH_KEYBOARD_LL / WH_MOUSE_LL 全局键鼠录制
     │   └── main.cpp          含 --probe 探针模式与后端选择逻辑
     └── build/            编译产物（已 gitignore）
 ```
@@ -93,16 +95,28 @@ native exe 的定位（见 `src/main/initEasyKM.js`）：
 
 ## 自定义脚本
 
-首页的「自定义脚本」进入管理页。每个脚本保存为一个 JSON 文件，内部采用可扩展的命令 AST；当前支持键盘、鼠标、等待以及键鼠参数设置命令。
+首页的「自定义脚本」进入管理页。每个脚本保存为一个 JSON 文件，内部采用可扩展的命令 AST；当前支持键盘、鼠标、等待、状态查询和键鼠参数设置命令。
 
 - **存储位置**：安装版使用 `%LOCALAPPDATA%\EasyKM\scripts\`，覆盖升级不会丢失；免安装版使用 exe 同级 `scripts\`，同时扫描安装版稳定目录；开发模式使用 Electron `userData\scripts\`。
 - **来源标识**：主进程以「来源 + 脚本 ID」唯一标识脚本。免安装版与安装版存在重名脚本时，列表会同时显示，并在名称前增加「安装版 / 免安装版」标签。
-- **编辑方式**：点击命令行之间的虚线定位插入位置；命令可插入、再次编辑、删除和拖拽排序。所有修改自动保存，不提供手动保存按钮。
-- **脚本设置**：循环次数为 `0` 表示无限循环；启动延迟默认 `3000ms`，循环间隔默认 `3000ms`。循环间隔只在两轮之间生效，循环一次时无效。
-- **运行约束**：空脚本不能启动；脚本运行期间禁止新增、删除、编辑、拖拽和修改设置。
+- **编辑方式**：点击命令行之间的虚线定位插入位置；命令可插入、再次编辑、删除和拖拽排序。所有修改自动保存，不提供手动保存按钮。命令区高度随窗口最大化动态扩展，超出后在命令区内部滚动。
+- **命令分类**：主动按键、释放、移动鼠标等操作归入「键盘命令 / 鼠标命令」；状态查询、等待和参数配置归入「其它命令」。命令选择使用 Cascader，一级分类、二级具体命令，支持悬停展开。
+- **鼠标移动命令**：界面上统一为「移动鼠标到」入口，参数弹窗内可选择「移动鼠标到」「设置鼠标位置」「相对移动鼠标」。保存时仍写入各自对应的 AST 类型，旧脚本可直接编辑。
+- **脚本设置**：可修改脚本名，校验规则与新增脚本一致；循环次数为 `0` 表示无限循环；启动延迟默认 `3000ms`，循环间隔默认 `3000ms`。循环间隔只在两轮之间生效，循环一次时无效。
+- **运行约束**：空脚本不能启动；脚本运行期间禁止新增、删除、编辑、拖拽、录制和修改设置。
 - **选中生命周期**：页面按钮与设置页动态快捷键共用后台选中项。离开自定义脚本页只清空选中，不停止正在运行的脚本。
 
-命令参数弹窗中的按键通过真实按键捕获获得 Windows 虚拟键码，避免手工输入键名产生歧义。
+命令参数弹窗中的按键通过真实按键捕获获得 Windows 虚拟键码，支持 Ctrl / Alt / Shift / Win 等修饰键。录制产生的左右修饰键会统一为通用 VK：Shift=`16`、Ctrl=`17`、Alt=`18`；执行器也兼容旧脚本中的左右专用 VK `160–165`。
+
+### 录制脚本
+
+- 自定义脚本页的「新增 / 录制」按钮组可打开录制弹窗，脚本名校验规则与新增脚本一致。
+- 点击「开始录制」或按 `F5` 后进入 3 秒倒计时，随后窗口隐藏并开始录制；录制过程中按 `F6` 停止。
+- 录制结束、窗口恢复后自动生成脚本并选中，生成命令与普通脚本一致，可继续编辑、拖拽和删除。
+- 未录制到有效操作时不生成脚本；录制与脚本运行互斥。
+- 录制器使用 C++ 层的 `WH_KEYBOARD_LL` / `WH_MOUSE_LL` 全局钩子，过滤注入事件、按键自动重复和录制热键；鼠标移动按绝对位置约每 `120ms` 采样。
+- 录制脚本只生成 `keyDown` / `keyUp`、`mouseDown` / `mouseUp`、`mouseWheel`、`setMousePosition` 和 `wait`，不会生成无法从真实事件中判断意图的“点击”命令。
+- 按键与鼠标事件之间的时间差会如实转换为 `wait`，因此能够保留操作节奏。
 
 ## 安装与自动更新
 
@@ -203,9 +217,10 @@ Electron 主进程启动
 - 参数保存：`configureScript(kind, params)`
 - 脚本选中：`setSelectedScript(kind)`，`kind` 为 `null` 表示清空
 - 启动／停止：`startSelected()` / `stopCurrent()`
-- 设置：`getSettings()` / `setHotkeys(startHotkey, stopHotkey)` / `setBackend(backend)`
+- 设置：`getSettings()` / `setHotkeys(recordStartHotkey, recordStopHotkey, startHotkey, stopHotkey)` / `setBackend(backend)`
+- 录制：`setRecordingModalActive(active)` / `startRecording(name)` / `stopRecording()`
 - 窗口：`resizeWindow(width, height)`
-- 主进程推送：`onNavigateSettings()` / `onScriptRunningChanged()` / `onStartRejected()`
+- 主进程推送：`onNavigateSettings()` / `onScriptRunningChanged()` / `onStartRejected()` / `onRecordingStartHotkey()` / `onRecordingStarted()` / `onRecordingFinished()`
 
 ### 基础脚本 API
 
@@ -231,12 +246,14 @@ const r = await window.easykm.startSelected()
 
 全局快捷键由 Electron 主进程的 `globalShortcut` 注册，**不需要在 C++ 子进程里实现**：
 
-- 启动快捷键（默认 `F7`，可在设置页修改）：启动当前选中脚本；
-- 停止快捷键（默认 `F8`，可在设置页修改）：停止当前脚本。
+- 录制启动快捷键（默认 `F5`，可在设置页修改）：仅在录制弹窗打开时生效，触发 3 秒倒计时；
+- 录制停止快捷键（默认 `F6`，可在设置页修改）：仅在录制过程中生效；
+- 脚本启动快捷键（默认 `F7`，可在设置页修改）：启动当前选中脚本；
+- 脚本停止快捷键（默认 `F8`，可在设置页修改）：停止当前脚本。
 
-快捷键在 `app.whenReady()` 后注册，应用退出时自动注销。若自定义快捷键已被其它程序占用，`register()` 会返回 `false`，设置页会提示并回退到默认快捷键。
+快捷键在 `app.whenReady()` 后注册，应用退出时自动注销。四个快捷键必须互不重复；若自定义快捷键已被其它程序占用，`register()` 会返回 `false`，设置页会提示并回退到默认快捷键。录制启动/停止键按状态动态注册，避免平时无意义拦截 F5/F6。
 
-当前脚本为 `null`（如首页）时，启动快捷键不会运行任何脚本，界面会弹出提示要求先进入鼠标连点页或键盘连点页。停止快捷键不受选中状态影响。
+当前脚本为 `null`（如首页）时，启动快捷键不会运行任何脚本，界面会弹出提示要求先进入鼠标连点页、键盘连点页或选择自定义脚本。停止快捷键不受选中状态影响。
 
 启动成功时返回 `{ ok: true, started: true, kind, ...config }`；无选中脚本时返回 `{ ok: true, started: false, reason: 'no script selected' }` 并弹出提示；停止时返回 `{ ok: true, stopped: true/false }`。启动新脚本会先停止当前正在运行的脚本；主进程退出时也会自动停止。当前脚本用 `setTimeout` 异步循环，不阻塞 Electron 主进程，因此不需要单独线程。
 
@@ -254,6 +271,9 @@ const r = await window.easykm.startSelected()
 | 鼠标移动 | `movemouseto`, `movemouserelative`, `getmousex`, `getmousey`, `setmouseposition`, `movemousewheel` |
 | 键盘参数 | `setcasesensitive`, `setpresskeydelay`, `setinputstringintervaltime` |
 | 鼠标参数 | `setpressmousebuttondelay`, `setmousemovementdelay`, `setmousemovementspeed` |
+| 录制控制 | `startRecording`, `stopRecording` |
+
+`startRecording` 可接收 `excludedVks`，用于排除录制热键；录制开始后 C++ 会持续输出 `{"event":"record", ...}` 主动事件，主进程转换为脚本 AST。录制控制与键鼠后端无关，硬件在位或 Win32 降级时均可使用。
 
 参数说明：
 - `byname` 类命令的 `key` 为字符串，如 `"a"`, `"enter"`, `"ctrl"`, `"f1"`（Win32 后端支持常见键名映射）
@@ -448,3 +468,4 @@ G:\JavaScript\EasyKM\src\native\build\easymkm-native.exe
 4. **硬件检测时机**：仅在 exe 启动时检测一次；运行中插拔设备不会自动切换后端，需重启应用。
 5. **ready 事件**：C++ 首行输出为事件消息而非 RPC 响应，主进程必须先消费它，否则响应错位。
 6. **鼠标定位语义**：`movemouserelative` 立即移动，`movemouseto` / `setmouseposition` 直接落到目标坐标，三者都没有相对位移缓存；两个后端行为一致。
+7. **录制粒度**：录制只保留物理键鼠事件和绝对坐标采样，不保留鼠标中间轨迹；左右修饰键统一为 Shift/Ctrl/Alt 通用 VK，无法区分左右键。注入事件和录制热键不会进入脚本。
