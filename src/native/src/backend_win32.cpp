@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <string>
 
 // Win32(SendInput) 后端：在没有专用硬件时提供等价的键鼠控制。
@@ -18,13 +19,11 @@ public:
     int presskeybyname(const std::string& key) override {
         const int vk = nameToVk(key);
         if (vk < 0) return 0;
-        sleepMs(keyDelay_);
         sendKey(vk, false);
         return 1;
     }
 
     int presskeybyvalue(int key) override {
-        sleepMs(keyDelay_);
         sendKey(key, false);
         return 1;
     }
@@ -44,7 +43,6 @@ public:
     int pressandreleasekeybyname(const std::string& key) override {
         const int vk = nameToVk(key);
         if (vk < 0) return 0;
-        sleepMs(keyDelay_);
         sendKey(vk, false);
         sleepMs(keyDelay_);
         sendKey(vk, true);
@@ -52,7 +50,6 @@ public:
     }
 
     int pressandreleasekeybyvalue(int key) override {
-        sleepMs(keyDelay_);
         sendKey(key, false);
         sleepMs(keyDelay_);
         sendKey(key, true);
@@ -83,8 +80,9 @@ public:
                 ch = static_cast<unsigned char>(ch - 'A' + 'a');
             }
             sendUnicode(static_cast<WORD>(ch), false);
+            sleepMs(keyDelay_);
             sendUnicode(static_cast<WORD>(ch), true);
-            if (stringInterval_ > 0) Sleep(stringInterval_);
+            sleepMs(stringInterval_);
         }
         // gbil returns twice the number of input operations for ASCII strings.
         return static_cast<int>(str.size() * 2);
@@ -108,7 +106,6 @@ public:
     int pressmousebutton(int mbtn) override {
         const DWORD flag = buttonDownFlag(mbtn);
         if (flag == 0) return 0;
-        sleepMs(mouseDelay_);
         sendMouse(flag, 0, 0, 0);
         return 1;
     }
@@ -124,7 +121,6 @@ public:
         const DWORD down = buttonDownFlag(mbtn);
         const DWORD up = buttonUpFlag(mbtn);
         if (down == 0 || up == 0) return 0;
-        sleepMs(mouseDelay_);
         sendMouse(down, 0, 0, 0);
         sleepMs(mouseDelay_);
         sendMouse(up, 0, 0, 0);
@@ -149,30 +145,32 @@ public:
         // gbil 文档：相对移动是瞬间移动，速度等级只作用于绝对定位的轨迹。
         POINT p;
         if (!GetCursorPos(&p)) return 0;
-        sleepMs(moveDelay_);
+        // 与 gbil 一致：相对移动立即生效，不使用绝对轨迹的移动延迟。
         return SetCursorPos(p.x + x, p.y + y) ? 1 : 0;
     }
 
     int movemouseto(int x, int y) override {
         POINT p;
         if (!GetCursorPos(&p)) return 0;
-        // gbil 的返回值是轨迹中的相对移动次数，这里按距离和速度等级近似。
-        int dx = x - p.x;
-        int dy = y - p.y;
-        if (dx < 0) dx = -dx;
-        if (dy < 0) dy = -dy;
-        const int dist = (dx > dy) ? dx : dy;
-        int steps = 1;
-        if (dist > 0) {
-            int base = (dist + 15) / 16;
-            if (base < 6) base = 6;
-            steps = base * 7 / speedLevel_;
-            if (steps < 1) steps = 1;
-        }
+
+        // gbil 的轨迹步数随路径长度增加、随速度等级减少。实测约每 3px
+        // 一个基准步，再除以速度等级；例如约 632px 的路径在速度 7 时约 30 步。
+        const double dx = static_cast<double>(x) - p.x;
+        const double dy = static_cast<double>(y) - p.y;
+        const double distance = std::hypot(dx, dy);
+        const int baseSteps = distance > 0.0
+            ? std::max(1, static_cast<int>(std::lround(distance / 3.0)))
+            : 1;
+        const int steps = std::max(1, static_cast<int>(std::lround(baseSteps / speedLevel_)));
+
+        // gbil 即使移动延迟为 0，也有约 3ms/步的轨迹耗时。Windows 的 Sleep
+        // 存在计时器取整，交替使用 2ms/3ms 后实际平均约 2.85ms/步；设置延迟后，
+        // 每步再叠加配置值。这样速度等级才会形成可见、可感知的移动轨迹。
         for (int i = 1; i <= steps; ++i) {
-            sleepMs(moveDelay_);
-            const int cx = p.x + static_cast<int>((x - p.x) * i / steps);
-            const int cy = p.y + static_cast<int>((y - p.y) * i / steps);
+            const int stepDelay = moveDelay_ > 0 ? moveDelay_ + 1 : (i % 2 == 0 ? 3 : 2);
+            sleepMs(stepDelay);
+            const int cx = p.x + static_cast<int>(std::lround(dx * i / steps));
+            const int cy = p.y + static_cast<int>(std::lround(dy * i / steps));
             if (!SetCursorPos(cx, cy)) return 0;
         }
         return steps;

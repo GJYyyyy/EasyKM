@@ -1,6 +1,6 @@
 # EasyKM
 
-基于 Electron 的键鼠自动化工具。C++ 层封装硬件 SDK、全局键鼠录制钩子与 Win32 备用实现，Electron 负责界面、脚本执行与进程管理。当前版本为 `2.1.0`，新增自定义脚本录制功能。
+基于 Electron 的键鼠自动化工具。C++ 层封装硬件 SDK、全局键鼠录制钩子与 Win32 备用实现，Electron 负责界面、脚本执行与进程管理。当前版本为 `2.1.1`，对齐 Win32 与 gbil 后端的鼠键参数和移动轨迹行为。
 
 ## 项目结构
 
@@ -329,7 +329,7 @@ const r = await window.easykm.startSelected()
 | 鼠标点击与滚轮 | 有效；按下/释放状态查询分别为 `1`/`0` |
 | 键盘输入 | 由用户在自己的终端亲自验证通过：记事本内容为 `'as\r\nhHELLO\r\nwiN_OK\r\nGBIL_FULL_OK'`，与 Win32 预期 `'as\nhHELLO\nwiN_OK\nGBIL_FULL_OK'` 仅差 `\r\n` 换行符；`inputstring` 在 `setcasesensitive(1)` 下保留大小写 |
 
-结论：**协议层、文档核对与硬件实测一致：相对移动立即生效，`movemouseto` / `setmouseposition` 都不消费相对位移缓存。** gbil 键盘物理效果已在用户本机确认，Win32 键盘此前也已由用户验证通过；两个后端的鼠标/键盘语义已对齐。
+结论：**协议层、文档核对与硬件实测一致：相对移动立即生效，`movemouseto` / `setmouseposition` 都不消费相对位移缓存。** gbil 键盘物理效果已在用户本机确认，Win32 键盘此前也已由用户验证通过。两个后端的基本鼠键语义一致；参数耗时与轨迹行为的差异及 `2.1.1` 的对齐方式见下节。
 
 > 参数范围补充：`setmousemovementspeed` 的合法值是 `1-10`（默认 `7`），早前探测脚本误用 `100` 得到 `0` 属于正常返回，不是后端故障。脚本已改为 `7`，Win32 后端也已按相同范围校验。
 
@@ -338,6 +338,18 @@ const r = await window.easykm.startSelected()
 > 返回值归一化：两个后端的 `result` 已统一为 gbil 格式。成功时 `pressandrelease*` / `pressandreleasemousebutton` 返回 `2`，`inputstring` 返回约 `2 × 字符数`，`movemouseto` / `setmouseposition` 返回近似轨迹步数；状态查询返回 `0/1` 或坐标，参数设置返回 `1`，失败返回 `0`。前端不再需要区分后端。
 
 > 本轮 gbil 实测时硬件已插入；拔出后重启 exe 会走 Win32 后端。后端只在启动时检测一次，运行中插拔不会自动切换。
+
+### 2.1.1 后端行为对齐
+
+`2.1.1` 修复了 Win32 备用后端与 gbil 在参数语义和轨迹耗时上的差异：
+
+- **相对移动**：`movemouserelative` 立即生效，不再应用 `setmousemovementdelay`；速度等级仍只作用于绝对移动。
+- **按键延迟**：单独按下/释放不等待；`pressandreleasekey*` 只在按下与释放之间应用一次 `setpresskeydelay`。
+- **鼠标按键延迟**：单独按下/释放不等待；`pressandreleasemousebutton` 只在按下与释放之间应用一次 `setpressmousebuttondelay`。
+- **输入字符串**：`inputstring` 逐字符应用按键延迟和字符串间隔，与 gbil 的叠加方式一致。
+- **绝对移动轨迹**：Win32 根据路径长度和速度等级计算轨迹步数，并加入每步基础耗时；移动延迟为 `0` 时仍保留可感知的轨迹，不再因循环过快而视觉上接近瞬移。该模型是按实测标定的近似模拟，不保证与硬件逐帧完全一致。
+
+画圆脚本自身的 `wait` 合计约 `3238ms`。对齐前 gbil 总耗时约 `3795ms`、Win32 约 `3252ms`；差异主要来自 gbil 的绝对移动轨迹耗时。`2.1.1` 最终回归中 gbil 总耗时约 `3800ms`、Win32 约 `3856ms`，差距约 `56ms`（约 1.5%）；Win32 在保留可感知轨迹的同时继续使用 `SendInput`/`SetCursorPos` 实现。
 
 ## 调试
 
