@@ -9,6 +9,17 @@ const delayRangeFields = [
   { key: 'maxd', label: '最大延迟（毫秒）', type: 'number', min: 0, required: true },
 ]
 
+const variableSourceOptions = [
+  { value: 'lastResult', label: '上一条命令结果' },
+  { value: 'literal', label: '固定值' },
+  { value: 'variable', label: '其它变量' },
+]
+const variableNamePattern = '^[A-Za-z_][A-Za-z0-9_]*$'
+const variableNameMessage = '变量名只能包含字母、数字和下划线，且不能以数字开头'
+
+// 三个输出弹窗统一使用模板插值：${lastResult} 与 ${变量名}。
+// 参数弹窗只提供可点击插入的变量按钮，不再保存额外的“来源”字段。
+
 // 三个移动命令共用一个插入入口和参数弹窗，但保存时仍使用各自的 AST 类型。
 export const MOUSE_MOVE_TYPES = new Set(['moveMouseTo', 'setMousePosition', 'moveMouseRelative'])
 
@@ -73,6 +84,71 @@ export const COMMAND_GROUPS = [
       { type: 'setMouseMovementSpeed', label: '设置鼠标移动速度', fields: [{ key: 'speedvalue', label: '速度等级（1-10）', type: 'number', min: 1, max: 10, required: true }] },
     ],
   },
+  {
+    key: 'program',
+    label: '编程命令',
+    commands: [
+      {
+        type: 'setVariable',
+        label: '设置变量',
+        fields: [
+          { key: 'source', label: '来源', type: 'select', options: variableSourceOptions, required: true },
+          {
+            key: 'name',
+            label: '变量名',
+            type: 'text',
+            placeholder: '例如 xPos',
+            pattern: variableNamePattern,
+            patternMessage: variableNameMessage,
+            required: true,
+          },
+          {
+            key: 'literal',
+            label: '固定值',
+            type: 'text',
+            placeholder: '支持 123、true、false 或普通文本',
+            visibleWhen: { key: 'source', value: 'literal' },
+            required: true,
+          },
+          {
+            key: 'variable',
+            label: '来源变量名',
+            type: 'text',
+            placeholder: '例如 lastX',
+            pattern: variableNamePattern,
+            patternMessage: variableNameMessage,
+            visibleWhen: { key: 'source', value: 'variable' },
+            required: true,
+          },
+        ],
+      },
+      {
+        type: 'showInfo',
+        label: '信息框',
+        templateHint: true,
+        fields: [
+          { key: 'message', label: '信息内容', type: 'textarea', templateField: true, required: true, placeholder: '可直接输入文字，也可插入 ${lastResult} 或 ${变量名}' },
+        ],
+      },
+      {
+        type: 'showConfirm',
+        label: '确认框',
+        templateHint: true,
+        fields: [
+          { key: 'message', label: '确认信息', type: 'textarea', templateField: true, required: true, placeholder: '可直接输入文字，也可插入 ${lastResult} 或 ${变量名}' },
+        ],
+      },
+      {
+        type: 'showInput',
+        label: '输入框',
+        templateHint: true,
+        fields: [
+          { key: 'message', label: '提示信息', type: 'textarea', templateField: true, required: true, placeholder: '可直接输入文字，也可插入 ${lastResult} 或 ${变量名}' },
+          { key: 'defaultValue', label: '默认值', type: 'text', templateField: true, placeholder: '可留空，也支持变量插值' },
+        ],
+      },
+    ],
+  },
 ]
 
 const commandMap = new Map()
@@ -93,7 +169,8 @@ export function defaultParams(type) {
     if (field.type === 'key') params[field.key] = 65 // A
     else if (field.type === 'mouseButton') params[field.key] = 1
     else if (field.type === 'caseSensitive') params[field.key] = 1
-    else if (field.type === 'textarea') params[field.key] = ''
+    else if (field.type === 'select') params[field.key] = field.options?.[0]?.value ?? ''
+    else if (field.type === 'textarea' || field.type === 'text') params[field.key] = ''
     else params[field.key] = field.min !== undefined ? field.min : 0
   }
   return params
@@ -101,6 +178,19 @@ export function defaultParams(type) {
 
 function mouseButtonName(value) {
   return ({ 1: '左键', 2: '右键', 3: '中键' })[Number(value)] || `按键${value}`
+}
+
+function shortText(value, max = 24) {
+  const text = String(value ?? '')
+  return text.length > max ? `${text.slice(0, max)}…` : text
+}
+
+function variableSourceLabel(source) {
+  return ({
+    lastResult: '上一条命令结果',
+    literal: '固定值',
+    variable: '其它变量',
+  })[source] || source || '未知来源'
 }
 
 export function commandSummary(command) {
@@ -132,6 +222,14 @@ export function commandSummary(command) {
     case 'setMouseButtonDelay': return `设置鼠标按键延迟 ${p.mind}~${p.maxd} 毫秒`
     case 'setMouseMovementDelay': return `设置鼠标移动延迟 ${p.mind}~${p.maxd} 毫秒`
     case 'setMouseMovementSpeed': return `设置鼠标移动速度 ${p.speedvalue}`
+    case 'setVariable': {
+      if (p.source === 'literal') return `设置变量 ${p.name} = ${shortText(p.literal)}`
+      if (p.source === 'variable') return `设置变量 ${p.name} = 变量 ${p.variable}`
+      return `设置变量 ${p.name} = 上一条命令结果`
+    }
+    case 'showInfo': return `信息框：${shortText(p.message)}`
+    case 'showConfirm': return `确认框：${shortText(p.message)}`
+    case 'showInput': return `输入框：${shortText(p.message)}`
     default: return command.type
   }
 }

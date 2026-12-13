@@ -58,6 +58,7 @@ export const settingsInfo = reactive({
     startHotkey: 'F7',
     stopHotkey: 'F8',
     backend: 'gbil',
+    hideWindowOnRun: false,
   },
   backend: {
     backend: null,
@@ -70,20 +71,29 @@ export const settingsInfo = reactive({
   hotkeyOptions: [],
 })
 
+function applySettingsPayload(payload) {
+  if (!payload) return
+  settingsInfo.settings = payload.settings || settingsInfo.settings
+  settingsInfo.hotkeyOptions = payload.hotkeyOptions || settingsInfo.hotkeyOptions
+  settingsInfo.backend = payload.backend || settingsInfo.backend
+  if (payload.hotkeys) {
+    hotkeys.recordStart = payload.hotkeys.recordStart
+    hotkeys.recordStop = payload.hotkeys.recordStop
+    hotkeys.start = payload.hotkeys.start
+    hotkeys.stop = payload.hotkeys.stop
+  }
+  scriptRunning.value = !!payload.scriptRunning
+}
+
+export function applySettingsChanged(payload) {
+  applySettingsPayload(payload)
+}
+
 export async function loadSettingsInfo() {
   try {
     const r = await window.easykm.getSettings()
     if (!r || !r.ok) { showError(r); return r }
-    settingsInfo.settings = r.settings || settingsInfo.settings
-    settingsInfo.hotkeyOptions = r.hotkeyOptions || []
-    settingsInfo.backend = r.backend || settingsInfo.backend
-    if (r.hotkeys) {
-      hotkeys.recordStart = r.hotkeys.recordStart
-      hotkeys.recordStop = r.hotkeys.recordStop
-      hotkeys.start = r.hotkeys.start
-      hotkeys.stop = r.hotkeys.stop
-    }
-    scriptRunning.value = !!r.scriptRunning
+    applySettingsPayload(r)
     return r
   } catch (err) {
     showError(err)

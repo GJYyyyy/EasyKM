@@ -19,6 +19,19 @@ contextBridge.exposeInMainWorld('easykm', {
     updateCustomScript: (source, id, patch) => ipcRenderer.invoke('customScripts:update', source, id, patch),
     removeCustomScript: (source, id) => ipcRenderer.invoke('customScripts:remove', source, id),
 
+    // 脚本弹窗命令：渲染层显示 Modal 后把用户选择回传主进程
+    respondCommandDialog: (id, payload) => ipcRenderer.invoke('command-dialog:respond', id, payload),
+    onCommandDialogShow: (callback) => {
+        const listener = (_event, payload) => callback(payload);
+        ipcRenderer.on('command-dialog:show', listener);
+        return () => ipcRenderer.removeListener('command-dialog:show', listener);
+    },
+    onCommandDialogCancel: (callback) => {
+        const listener = (_event, payload) => callback(payload);
+        ipcRenderer.on('command-dialog:cancel', listener);
+        return () => ipcRenderer.removeListener('command-dialog:cancel', listener);
+    },
+
     // 窗口尺寸自适应：渲染层测量内容后请求主进程调整窗口
     resizeWindow: (width, height) => ipcRenderer.invoke('window:resize', width, height),
 
@@ -27,6 +40,17 @@ contextBridge.exposeInMainWorld('easykm', {
     setHotkeys: (recordStartHotkey, recordStopHotkey, startHotkey, stopHotkey) =>
         ipcRenderer.invoke('settings:setHotkeys', recordStartHotkey, recordStopHotkey, startHotkey, stopHotkey),
     setBackend: (backend) => ipcRenderer.invoke('settings:setBackend', backend),
+    setHideWindowOnRun: (value) => ipcRenderer.invoke('settings:setHideWindowOnRun', !!value),
+    onSettingsChanged: (callback) => {
+        const listener = (_event, payload) => callback(payload);
+        ipcRenderer.on('settings:changed', listener);
+        return () => ipcRenderer.removeListener('settings:changed', listener);
+    },
+    onScriptFinished: (callback) => {
+        const listener = (_event, payload) => callback(payload);
+        ipcRenderer.on('script:finished', listener);
+        return () => ipcRenderer.removeListener('script:finished', listener);
+    },
     // 主进程主动推送：托盘「设置」跳转、脚本运行态变化
     onNavigateSettings: (callback) => {
         const listener = () => callback();

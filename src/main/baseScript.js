@@ -20,7 +20,10 @@ const DEFAULT_KEY_CONFIG = {
 
 const VALID_SCRIPTS = new Set(['spamMouseClick', 'spamKeyPress']);
 
-function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = null) {
+function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = null, options = {}) {
+    const requestDialog = options.requestDialog || null;
+    const cancelDialog = options.cancelDialog || (() => 0);
+    const onFinished = options.onFinished || (() => {});
     let current = null; // { kind, token, timer, durationTimer, abortController }
     let selectedKind = null; // string | { type:'custom', source, id } | null
     const configs = {
@@ -37,13 +40,21 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
         return n;
     }
 
-    function stopCurrent() {
+    // finishStatus: 'stopped' 手动停止（默认）、'success' 正常结束、'error' 失败、'silent' 不提示。
+    function stopCurrent(finishStatus = 'stopped', error = '') {
         if (!current) return false;
         if (current.timer) clearTimeout(current.timer);
         if (current.durationTimer) clearTimeout(current.durationTimer);
-        if (current.abortController) current.abortController.abort();
+        const controller = current.abortController;
         current = null;
         onRunningChanged(false);
+        if (controller) controller.abort();
+        // 脚本停止时，正在等待的弹窗必须立刻返回，否则 Promise 永远挂起。
+        try { cancelDialog(); } catch (err) { console.error('[script] cancel dialog failed:', err); }
+        if (finishStatus !== 'silent') {
+            try { onFinished(finishStatus, String(error || '')); }
+            catch (err) { console.error('[script] finish callback failed:', err); }
+        }
         return true;
     }
 
@@ -147,7 +158,7 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
 
     function startLoop(kind, config) {
         if (!VALID_SCRIPTS.has(kind)) throw new Error(`unknown script: ${kind}`);
-        stopCurrent();
+        stopCurrent('silent');
 
         const token = {};
         current = {
@@ -166,7 +177,9 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
                 await once();
             } catch (err) {
                 console.error(`[${kind}] script stopped by error:`, err);
-                if (current && current.token === token) stopCurrent();
+                if (current && current.token === token) {
+                    stopCurrent('error', err?.message || String(err));
+                }
                 return;
             }
             if (!current || current.token !== token) return;
@@ -176,7 +189,7 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
         current.timer = setTimeout(tick, config.delayMs);
         if (config.durationMs > 0) {
             current.durationTimer = setTimeout(() => {
-                if (current && current.token === token) stopCurrent();
+                if (current && current.token === token) stopCurrent('success');
             }, config.delayMs + config.durationMs);
         }
 
@@ -218,117 +231,249 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
         throw new Error('invalid key');
     }
 
-    async function executeCommand(command, signal) {
+    // 所有命令统一返回 { ok, value }。
+    // - ok 表示命令是否正常执行完成；用户取消确认框属于正常结果（ok:true, value:false）。
+    // - value 是供变量与后续判断使用的实际值；lastResult 只保存 value，不保存整个对象。
+    function ok(value) {
+        return { ok: true, value };
+    }
+
+    function fail(error, value = null) {
+        return { ok: false, value, error: String(error) };
+    }
+
+    async function callNative(method, params = {}) {
+        try {
+            const result = await easykm.invokeNative(method, params);
+            if (result && typeof result === 'object' && Object.prototype.hasOwnProperty.call(result, 'ok')) {
+                if (result.ok === false) {
+                    return fail(result.error || `${method} failed`, result.value ?? null);
+                }
+                if (Object.prototype.hasOwnProperty.call(result, 'value')) return ok(result.value);
+                if (Object.prototype.hasOwnProperty.call(result, 'result')) return ok(result.result);
+                return ok(result);
+            }
+            return ok(result);
+        } catch (err) {
+            return fail(err?.message || err);
+        }
+    }
+
+    async function requestCommandDialog(kind, payload = {}) {
+        if (!requestDialog) return fail('弹窗命令不可用');
+        try {
+            const result = await requestDialog(kind, payload);
+            if (!result || result.ok === false) {
+                return fail(result?.error || '弹窗请求失败', null);
+            }
+            return ok(result);
+        } catch (err) {
+            return fail(err?.message || err);
+        }
+    }
+
+    function isValidVariableName(name) {
+        return typeof name === 'string' && /^[A-Za-z_][A-Za-z0-9_]*$/.test(name.trim());
+    }
+
+    // 固定值支持 JSON 字面量：123、true、false、"文本"；无法解析时按原样字符串处理。
+    function parseLiteral(raw) {
+        if (typeof raw !== 'string') return raw;
+        const text = raw.trim();
+        if (!text) return '';
+        try { return JSON.parse(text); } catch (_) { return raw; }
+    }
+
+    function formatTemplateValue(value) {
+        if (value === undefined) return '<未定义>';
+        if (value === null) return 'null';
+        if (typeof value === 'object') {
+            try { return JSON.stringify(value); } catch (_) { return String(value); }
+        }
+        return String(value);
+    }
+
+    // 弹窗消息模板：${lastResult} 取上一条命令结果，${name} 取变量值。
+    function resolveTemplate(template, context) {
+        return String(template ?? '').replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_match, name) => {
+            if (name === 'lastResult') return formatTemplateValue(context.lastResult);
+            if (Object.prototype.hasOwnProperty.call(context.variables, name)) {
+                return formatTemplateValue(context.variables[name]);
+            }
+            return '<未定义>';
+        });
+    }
+
+    async function executeCommand(command, signal, context) {
         const p = command.params || {};
-        switch (command.type) {
-            // 键盘：主动产生按键输入
-            case 'keyPress':
-            case 'keyDown':
-            case 'keyUp': {
-                const key = keyParams(p);
-                if (command.type === 'keyPress') {
-                    return key.byValue
-                        ? easykm.invokeNative('pressandreleasekeybyvalue', { key: key.key })
-                        : easykm.invokeNative('pressandreleasekeybyname', { key: key.key });
+        try {
+            switch (command.type) {
+                // 键盘：主动产生按键输入
+                case 'keyPress':
+                case 'keyDown':
+                case 'keyUp': {
+                    const key = keyParams(p);
+                    if (command.type === 'keyPress') {
+                        return await callNative(key.byValue ? 'pressandreleasekeybyvalue' : 'pressandreleasekeybyname', { key: key.key });
+                    }
+                    if (command.type === 'keyDown') {
+                        return await callNative(key.byValue ? 'presskeybyvalue' : 'presskeybyname', { key: key.key });
+                    }
+                    return await callNative(key.byValue ? 'releasekeybyvalue' : 'releasekeybyname', { key: key.key });
                 }
-                if (command.type === 'keyDown') {
-                    return key.byValue
-                        ? easykm.invokeNative('presskeybyvalue', { key: key.key })
-                        : easykm.invokeNative('presskeybyname', { key: key.key });
+                case 'inputString':
+                    if (typeof p.str !== 'string') throw new Error('invalid str');
+                    return await callNative('inputstring', { str: p.str });
+                case 'releaseAllKeys':
+                    return await callNative('releaseallkey');
+
+                // 鼠标：主动操作鼠标
+                case 'mouseClick':
+                    return await callNative('pressandreleasemousebutton', { mbtn: requireNumber(p.mbtn, 'mbtn') });
+                case 'mouseDown':
+                    return await callNative('pressmousebutton', { mbtn: requireNumber(p.mbtn, 'mbtn') });
+                case 'mouseUp':
+                    return await callNative('releasemousebutton', { mbtn: requireNumber(p.mbtn, 'mbtn') });
+                case 'releaseAllMouseButtons':
+                    return await callNative('releaseallmousebutton');
+                case 'moveMouseTo':
+                    return await callNative('movemouseto', {
+                        x: requireNumber(p.x, 'x'), y: requireNumber(p.y, 'y'),
+                    });
+                case 'moveMouseRelative':
+                    return await callNative('movemouserelative', {
+                        x: requireNumber(p.x, 'x'), y: requireNumber(p.y, 'y'),
+                    });
+                case 'setMousePosition':
+                    return await callNative('setmouseposition', {
+                        x: requireNumber(p.x, 'x'), y: requireNumber(p.y, 'y'),
+                    });
+                case 'mouseWheel':
+                    return await callNative('movemousewheel', { z: requireNumber(p.z, 'z') });
+
+                // 其它 / 脚本级：查询、配置与流程控制
+                case 'wait':
+                    await waitMs(Math.max(0, requireNumber(p.durationMs, 'durationMs')), signal);
+                    return ok(null);
+                case 'isKeyPressed': {
+                    const key = keyParams(p);
+                    return await callNative(key.byValue ? 'iskeypressedbyvalue' : 'iskeypressedbyname', { key: key.key });
                 }
-                return key.byValue
-                    ? easykm.invokeNative('releasekeybyvalue', { key: key.key })
-                    : easykm.invokeNative('releasekeybyname', { key: key.key });
-            }
-            case 'inputString':
-                if (typeof p.str !== 'string') throw new Error('invalid str');
-                return easykm.invokeNative('inputstring', { str: p.str });
-            case 'releaseAllKeys':
-                return easykm.invokeNative('releaseallkey');
+                case 'isMouseButtonPressed':
+                    return await callNative('ismousebuttonpressed', { mbtn: requireNumber(p.mbtn, 'mbtn') });
+                case 'getMouseX':
+                    return await callNative('getmousex');
+                case 'getMouseY':
+                    return await callNative('getmousey');
+                case 'getCapsLock':
+                    return await callNative('getcapslock');
+                case 'getNumLock':
+                    return await callNative('getnumlock');
+                case 'setCaseSensitive':
+                    return await callNative('setcasesensitive', { cs: requireNumber(p.cs, 'cs') });
+                case 'setKeyDelay':
+                    return await callNative('setpresskeydelay', {
+                        mind: requireNumber(p.mind, 'mind'), maxd: requireNumber(p.maxd, 'maxd'),
+                    });
+                case 'setInputStringInterval':
+                    return await callNative('setinputstringintervaltime', {
+                        mind: requireNumber(p.mind, 'mind'), maxd: requireNumber(p.maxd, 'maxd'),
+                    });
+                case 'setMouseButtonDelay':
+                    return await callNative('setpressmousebuttondelay', {
+                        mind: requireNumber(p.mind, 'mind'), maxd: requireNumber(p.maxd, 'maxd'),
+                    });
+                case 'setMouseMovementDelay':
+                    return await callNative('setmousemovementdelay', {
+                        mind: requireNumber(p.mind, 'mind'), maxd: requireNumber(p.maxd, 'maxd'),
+                    });
+                case 'setMouseMovementSpeed':
+                    return await callNative('setmousemovementspeed', { speedvalue: requireNumber(p.speedvalue, 'speedvalue') });
 
-            // 鼠标：主动操作鼠标
-            case 'mouseClick':
-                return easykm.invokeNative('pressandreleasemousebutton', { mbtn: requireNumber(p.mbtn, 'mbtn') });
-            case 'mouseDown':
-                return easykm.invokeNative('pressmousebutton', { mbtn: requireNumber(p.mbtn, 'mbtn') });
-            case 'mouseUp':
-                return easykm.invokeNative('releasemousebutton', { mbtn: requireNumber(p.mbtn, 'mbtn') });
-            case 'releaseAllMouseButtons':
-                return easykm.invokeNative('releaseallmousebutton');
-            case 'moveMouseTo':
-                return easykm.invokeNative('movemouseto', {
-                    x: requireNumber(p.x, 'x'), y: requireNumber(p.y, 'y'),
-                });
-            case 'moveMouseRelative':
-                return easykm.invokeNative('movemouserelative', {
-                    x: requireNumber(p.x, 'x'), y: requireNumber(p.y, 'y'),
-                });
-            case 'setMousePosition':
-                return easykm.invokeNative('setmouseposition', {
-                    x: requireNumber(p.x, 'x'), y: requireNumber(p.y, 'y'),
-                });
-            case 'mouseWheel':
-                return easykm.invokeNative('movemousewheel', { z: requireNumber(p.z, 'z') });
-
-            // 其它 / 脚本级：查询、配置与流程控制
-            case 'wait':
-                await waitMs(Math.max(0, requireNumber(p.durationMs, 'durationMs')), signal);
-                return null;
-            case 'isKeyPressed': {
-                const key = keyParams(p);
-                return key.byValue
-                    ? easykm.invokeNative('iskeypressedbyvalue', { key: key.key })
-                    : easykm.invokeNative('iskeypressedbyname', { key: key.key });
+                // 编程命令：变量与输出弹窗
+                case 'setVariable': {
+                    const name = String(p.name ?? '').trim();
+                    if (!isValidVariableName(name)) {
+                        return fail('变量名只能包含字母、数字和下划线，且不能以数字开头');
+                    }
+                    if (name === 'lastResult') {
+                        return fail('lastResult 是内置名称，不能作为变量名');
+                    }
+                    let value;
+                    if (p.source === 'lastResult') {
+                        value = context.lastResult;
+                    } else if (p.source === 'literal') {
+                        value = parseLiteral(p.literal);
+                    } else if (p.source === 'variable') {
+                        const sourceName = String(p.variable ?? '').trim();
+                        if (!isValidVariableName(sourceName)) return fail('来源变量名不合法');
+                        if (!Object.prototype.hasOwnProperty.call(context.variables, sourceName)) {
+                            return fail(`变量 ${sourceName} 未定义`);
+                        }
+                        value = context.variables[sourceName];
+                    } else {
+                        return fail(`未知变量来源: ${p.source}`);
+                    }
+                    context.variables[name] = value;
+                    return ok(value);
+                }
+                case 'showInfo': {
+                    const message = resolveTemplate(p.message, context);
+                    const ret = await requestCommandDialog('info', { message });
+                    if (!ret.ok) return ret;
+                    if (ret.value.reason === 'stopped') return fail('脚本已停止');
+                    return ok(message);
+                }
+                case 'showConfirm': {
+                    const message = resolveTemplate(p.message, context);
+                    const ret = await requestCommandDialog('confirm', { message });
+                    if (!ret.ok) return ret;
+                    if (ret.value.reason === 'stopped') return fail('脚本已停止');
+                    return ok(ret.value.accepted === true);
+                }
+                case 'showInput': {
+                    const message = resolveTemplate(p.message, context);
+                    const defaultValue = resolveTemplate(p.defaultValue, context);
+                    const ret = await requestCommandDialog('input', { message, defaultValue });
+                    if (!ret.ok) return ret;
+                    if (ret.value.reason === 'stopped') return fail('脚本已停止');
+                    return ok(ret.value.cancelled ? null : ret.value.value);
+                }
+                default:
+                    return fail(`unknown command type: ${command.type}`);
             }
-            case 'isMouseButtonPressed':
-                return easykm.invokeNative('ismousebuttonpressed', { mbtn: requireNumber(p.mbtn, 'mbtn') });
-            case 'getMouseX':
-                return easykm.invokeNative('getmousex');
-            case 'getMouseY':
-                return easykm.invokeNative('getmousey');
-            case 'getCapsLock':
-                return easykm.invokeNative('getcapslock');
-            case 'getNumLock':
-                return easykm.invokeNative('getnumlock');
-            case 'setCaseSensitive':
-                return easykm.invokeNative('setcasesensitive', { cs: requireNumber(p.cs, 'cs') });
-            case 'setKeyDelay':
-                return easykm.invokeNative('setpresskeydelay', {
-                    mind: requireNumber(p.mind, 'mind'), maxd: requireNumber(p.maxd, 'maxd'),
-                });
-            case 'setInputStringInterval':
-                return easykm.invokeNative('setinputstringintervaltime', {
-                    mind: requireNumber(p.mind, 'mind'), maxd: requireNumber(p.maxd, 'maxd'),
-                });
-            case 'setMouseButtonDelay':
-                return easykm.invokeNative('setpressmousebuttondelay', {
-                    mind: requireNumber(p.mind, 'mind'), maxd: requireNumber(p.maxd, 'maxd'),
-                });
-            case 'setMouseMovementDelay':
-                return easykm.invokeNative('setmousemovementdelay', {
-                    mind: requireNumber(p.mind, 'mind'), maxd: requireNumber(p.maxd, 'maxd'),
-                });
-            case 'setMouseMovementSpeed':
-                return easykm.invokeNative('setmousemovementspeed', { speedvalue: requireNumber(p.speedvalue, 'speedvalue') });
-            default:
-                throw new Error(`unknown command type: ${command.type}`);
+        } catch (err) {
+            return fail(err?.message || err);
         }
     }
 
     async function runCustomScript(record, signal, token) {
         const settings = customScripts.normalizeSettings(record.settings);
         await waitMs(settings.delayMs, signal);
+        if (signal.aborted) return { status: 'cancelled' };
+        // 变量表与 lastResult 每次运行重置一次；脚本级循环内共享同一份。
+        const context = {
+            lastResult: null,
+            variables: Object.create(null),
+        };
         let loop = 0;
         while (!signal.aborted && (settings.loopCount === 0 || loop < settings.loopCount)) {
             for (const command of record.commands) {
-                if (signal.aborted) return;
-                await executeCommand(command, signal);
+                if (signal.aborted) return { status: 'cancelled' };
+                const result = await executeCommand(command, signal, context);
+                context.lastResult = result.value ?? null;
+                if (!result.ok) {
+                    if (signal.aborted) return { status: 'cancelled' };
+                    console.error(`[script] command ${command.type} failed:`, result.error);
+                    return { status: 'error', error: result.error };
+                }
             }
             loop++;
-            if (signal.aborted) return;
+            if (signal.aborted) return { status: 'cancelled' };
             if (settings.loopCount !== 0 && loop >= settings.loopCount) break;
             if (settings.intervalMs > 0) await waitMs(settings.intervalMs, signal);
         }
+        return signal.aborted ? { status: 'cancelled' } : { status: 'success' };
     }
 
     function startCustom(selection) {
@@ -337,7 +482,7 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
         if (!record) throw new Error('custom script not found');
         if (!record.commands.length) throw new Error('空脚本不能启动');
 
-        stopCurrent();
+        stopCurrent('silent');
         const token = {};
         const abortController = new AbortController();
         const kind = `custom:${record.source}:${record.id}`;
@@ -345,9 +490,18 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
         onRunningChanged(true);
 
         runCustomScript(record, abortController.signal, token)
+            .then((outcome) => {
+                if (!outcome || (outcome.status !== 'success' && outcome.status !== 'error')) return;
+                if (!current || current.token !== token) return;
+                try { onFinished(outcome.status, outcome.error || ''); }
+                catch (err) { console.error('[script] finish callback failed:', err); }
+            })
             .catch((err) => {
-                if (!abortController.signal.aborted) {
-                    console.error(`[${kind}] script stopped by error:`, err);
+                if (abortController.signal.aborted) return;
+                console.error(`[${kind}] script stopped by error:`, err);
+                if (current && current.token === token) {
+                    try { onFinished('error', err?.message || String(err)); }
+                    catch (callbackErr) { console.error('[script] finish callback failed:', callbackErr); }
                 }
             })
             .finally(() => {

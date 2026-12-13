@@ -13,12 +13,14 @@ const props = defineProps({
   open: { type: Boolean, default: false },
   command: { type: Object, default: null },
   editing: { type: Boolean, default: false },
+  availableVariables: { type: Array, default: () => [] },
 })
 const emit = defineEmits(['close', 'save'])
 
 const params = ref({})
 const capturing = ref(false)
 const moveMode = ref('moveMouseTo')
+const activeTemplateField = ref('message')
 const definition = computed(() => getCommandDefinition(props.command?.type))
 const moveModeOption = computed(() => {
   if (!definition.value?.modeSelector) return null
@@ -34,6 +36,38 @@ const alertMessage = computed(() => {
   return ''
 })
 
+const hasTemplateHint = computed(() => definition.value?.templateHint === true)
+const templateTokens = computed(() => {
+  const names = ['lastResult', ...props.availableVariables.filter((name) => name !== 'lastResult')]
+  return [...new Set(names)]
+})
+
+// 部分字段只在特定来源/模式下显示，例如“设置变量”的固定值与来源变量名。
+const visibleFields = computed(() => {
+  return (definition.value?.fields || []).filter((field) => {
+    const condition = field.visibleWhen
+    if (!condition) return true
+    return params.value[condition.key] === condition.value
+  })
+})
+
+function appendTemplateToken(key, name) {
+  if (!name) return
+  if (!definition.value?.fields.some((field) => field.key === key && field.templateField)) return
+  const token = '${' + name + '}'
+  const current = String(params.value[key] ?? '')
+  if (current.includes(token)) return
+  params.value[key] = current ? `${current} ${token}` : token
+}
+
+function insertTemplate(name) {
+  appendTemplateToken(activeTemplateField.value, name)
+}
+
+function onTemplateFocus(key) {
+  activeTemplateField.value = key
+}
+
 function cloneCommand(command) {
   return {
     ...command,
@@ -45,6 +79,12 @@ watch(() => props.open, async (open) => {
   stopCapture()
   if (!open) return
   params.value = props.command ? cloneCommand(props.command).params : {}
+  activeTemplateField.value = 'message'
+  // 兼容旧脚本：删除曾经用于快捷插入的废弃字段，消息文本本身就是唯一来源。
+  if (hasTemplateHint.value) {
+    delete params.value.messageSource
+    delete params.value.messageVariable
+  }
   moveMode.value = definition.value?.modeSelector && MOUSE_MOVE_TYPES.has(props.command?.type)
     ? props.command.type
     : 'moveMouseTo'
@@ -98,12 +138,24 @@ function validateField(field) {
   if (field.type === 'caseSensitive' && ![0, 1].includes(Number(value))) {
     throw new Error('请选择大小写敏感状态')
   }
+  if (field.type === 'select' && !field.options?.some((option) => option.value === value)) {
+    throw new Error(`请选择有效的${field.label}`)
+  }
+  if (field.type === 'text') {
+    const text = String(value ?? '')
+    if (field.pattern && !new RegExp(field.pattern).test(text.trim())) {
+      throw new Error(field.patternMessage || `${field.label}格式不正确`)
+    }
+    if (field.key === 'name' && text.trim() === 'lastResult') {
+      throw new Error('lastResult 是内置名称，不能作为变量名')
+    }
+  }
 }
 
 function submit() {
   try {
     if (!definition.value || !props.command) return
-    for (const field of definition.value.fields) validateField(field)
+    for (const field of visibleFields.value) validateField(field)
     if (params.value.mind !== undefined && Number(params.value.mind) > Number(params.value.maxd)) {
       throw new Error('最小延迟不能大于最大延迟')
     }
@@ -141,8 +193,27 @@ onBeforeUnmount(stopCapture)
         </a-select>
       </a-form-item>
       <a-alert v-if="alertMessage" type="info" :message="alertMessage" show-icon />
+      <div v-if="hasTemplateHint" class="template-helper">
+        <a-alert
+          type="info"
+          message="变量插值"
+          description="文字中可以混排 ${lastResult}（上一条命令结果）和 ${变量名}（前面“设置变量”命令定义的变量）。点击下方按钮可插入，插入位置为最后聚焦的输入框。"
+          show-icon
+        />
+        <div class="template-token-list">
+          <a-button
+            v-for="token in templateTokens"
+            :key="token"
+            size="small"
+            @click="insertTemplate(token)"
+          >{{ '${' + token + '}' }}</a-button>
+        </div>
+        <div v-if="!availableVariables.length" class="template-empty">
+          当前位置之前还没有设置变量；仍可手动输入变量名，运行时不存在会显示为 &lt;未定义&gt;。
+        </div>
+      </div>
       <a-form-item
-        v-for="field in definition?.fields || []"
+        v-for="field in visibleFields"
         :key="field.key"
         :label="field.label"
         :required="field.required"
@@ -159,6 +230,15 @@ onBeforeUnmount(stopCapture)
           <a-select-option :value="1">开启</a-select-option>
           <a-select-option :value="0">关闭</a-select-option>
         </a-select>
+        <a-select v-else-if="field.type === 'select'" v-model:value="params[field.key]" style="width: 100%">
+          <a-select-option
+            v-for="option in field.options || []"
+            :key="option.value"
+            :value="option.value"
+          >
+            {{ option.label }}
+          </a-select-option>
+        </a-select>
         <a-select v-else-if="field.type === 'mouseButton'" v-model:value="params[field.key]" style="width: 100%">
           <a-select-option :value="1">左键</a-select-option>
           <a-select-option :value="2">右键</a-select-option>
@@ -172,11 +252,18 @@ onBeforeUnmount(stopCapture)
             <AppIcon name="capture" />{{ capturing ? '请按下按键' : '点击选择按键' }}
           </a-button>
         </a-space>
+        <a-input
+          v-else-if="field.type === 'text'"
+          v-model:value="params[field.key]"
+          :placeholder="field.placeholder || '请输入内容'"
+          @focus="onTemplateFocus(field.key)"
+        />
         <a-textarea
           v-else-if="field.type === 'textarea'"
           v-model:value="params[field.key]"
           :auto-size="{ minRows: 3, maxRows: 6 }"
-          placeholder="请输入字符串内容"
+          :placeholder="field.placeholder || '请输入内容'"
+          @focus="onTemplateFocus(field.key)"
         />
       </a-form-item>
     </a-form>
@@ -188,3 +275,22 @@ onBeforeUnmount(stopCapture)
     </template>
   </a-modal>
 </template>
+
+<style scoped>
+.template-helper {
+  margin-bottom: 12px;
+}
+
+.template-token-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.template-empty {
+  margin-top: 8px;
+  color: #8c8c8c;
+  font-size: 12px;
+}
+</style>

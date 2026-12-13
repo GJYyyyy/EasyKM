@@ -47,12 +47,18 @@ const COMMAND_ICONS = {
   setMouseButtonDelay: 'mouse-delay',
   setMouseMovementDelay: 'move-delay',
   setMouseMovementSpeed: 'speed',
+
+  setVariable: 'variable',
+  showInfo: 'info',
+  showConfirm: 'dialog-confirm',
+  showInput: 'dialog-input',
 }
 
 const COMMAND_GROUP_ICONS = {
   keyboard: 'keyboard',
   mouse: 'mouse',
   other: 'other',
+  program: 'code',
 }
 
 export function commandIconName(type) {

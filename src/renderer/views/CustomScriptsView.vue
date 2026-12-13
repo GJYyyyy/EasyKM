@@ -76,6 +76,24 @@ const existingNamesForSelected = computed(() => {
     .filter((record) => record.source === selected.value.source && record.id !== selected.value.id)
     .map((record) => record.name)
 })
+// 参数弹窗的“可用变量”只列出当前命令之前已经设置的变量。
+const availableVariables = computed(() => {
+  const commands = selected.value?.commands || []
+  let endIndex = cursorIndex.value
+  if (editingExisting.value && editingCommand.value?.id) {
+    const index = commands.findIndex((item) => item.id === editingCommand.value.id)
+    if (index >= 0) endIndex = index
+  }
+  const names = []
+  for (const command of commands.slice(0, Math.max(0, endIndex))) {
+    const name = command.params?.name
+    if (command.type === 'setVariable' && name && name !== 'lastResult' && !names.includes(name)) {
+      names.push(name)
+    }
+  }
+  return names
+})
+
 const sourceLabel = (source) => source === 'installed' ? '安装版' : '免安装版'
 
 function recordKey(record) {
@@ -604,6 +622,7 @@ onUnmounted(() => {
       :open="commandOpen"
       :command="editingCommand"
       :editing="editingExisting"
+      :available-variables="availableVariables"
       @close="closeCommandModal"
       @save="editingExisting ? saveExistingCommand($event) : saveNewCommand($event)"
     />

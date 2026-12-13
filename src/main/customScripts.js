@@ -31,7 +31,12 @@ const VALID_COMMAND_TYPES = new Set([
     'wait', 'isKeyPressed', 'isMouseButtonPressed', 'getMouseX', 'getMouseY',
     'getCapsLock', 'getNumLock', 'setCaseSensitive', 'setKeyDelay',
     'setInputStringInterval', 'setMouseButtonDelay', 'setMouseMovementDelay', 'setMouseMovementSpeed',
+    // 编程命令：变量与输出弹窗
+    'setVariable', 'showInfo', 'showConfirm', 'showInput',
 ]);
+
+// 后续判断/循环命令会带嵌套命令块；保存时递归校验白名单，避免非法类型进入脚本文件。
+const NESTED_COMMAND_FIELDS = ['thenCommands', 'elseCommands', 'bodyCommands', 'commands'];
 
 const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
 
@@ -169,7 +174,11 @@ function createCustomScripts() {
                 ? command.id
                 : crypto.randomUUID();
             const params = command.params && typeof command.params === 'object' ? command.params : {};
-            return { id, type: command.type, params };
+            const normalized = { id, type: command.type, params };
+            for (const field of NESTED_COMMAND_FIELDS) {
+                if (command[field] !== undefined) normalized[field] = normalizeCommands(command[field]);
+            }
+            return normalized;
         });
     }
 

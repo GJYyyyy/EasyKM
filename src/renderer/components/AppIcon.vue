@@ -4,6 +4,7 @@ import {
   AimOutlined,
   AppstoreOutlined,
   ArrowsAltOutlined,
+  CheckCircleOutlined,
   CheckOutlined,
   ClockCircleOutlined,
   CloseOutlined,
@@ -12,7 +13,9 @@ import {
   EditOutlined,
   FieldStringOutlined,
   FieldTimeOutlined,
+  FormOutlined,
   HourglassOutlined,
+  InfoCircleOutlined,
   LockOutlined,
   PlayCircleOutlined,
   PlusOutlined,
@@ -39,6 +42,9 @@ const antIcons = {
   delete: DeleteOutlined,
   cancel: CloseOutlined,
   confirm: CheckOutlined,
+  info: InfoCircleOutlined,
+  'dialog-confirm': CheckCircleOutlined,
+  'dialog-input': FormOutlined,
   move: AimOutlined,
   'move-relative': ArrowsAltOutlined,
   string: FieldStringOutlined,
@@ -59,7 +65,7 @@ const customNames = new Set([
   'mouse', 'keyboard', 'record', 'key-capture', 'capture',
   'key-press', 'key-down', 'key-up', 'key-release-all',
   'mouse-click', 'mouse-down', 'mouse-up', 'mouse-release-all', 'mouse-wheel',
-  'coord-x', 'coord-y', 'caps-lock', 'num-lock', 'case-sensitive',
+  'coord-x', 'coord-y', 'caps-lock', 'num-lock', 'case-sensitive', 'variable',
 ])
 const isCustom = computed(() => customNames.has(props.name))
 
@@ -71,6 +77,7 @@ const textIcons = {
   'caps-lock': 'CAPS',
   'num-lock': 'NUM',
   'case-sensitive': 'Aa',
+  variable: 'V',
 }
 </script>
 

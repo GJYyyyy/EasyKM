@@ -5,6 +5,7 @@ const { createBaseScripts } = require('./main/baseScript')
 const { createSettings } = require('./main/settings')
 const { createCustomScripts } = require('./main/customScripts')
 const { createRecorder } = require('./main/recorder')
+const { createCommandDialog } = require('./main/commandDialog')
 
 // 判断是否是 Squirrel 安装器的启动事件，如果是，则退出应用程序
 if (require('electron-squirrel-startup')) {
@@ -27,10 +28,54 @@ if (require('electron-squirrel-startup')) {
         }
     }
 
+    function hideMainWindowForScript() {
+        if (settings.get().hideWindowOnRun) hideMainWindow();
+    }
+
+    function currentSettingsPayload() {
+        return {
+            ok: true,
+            settings: settings.get(),
+            hotkeys: { ...hotkeys },
+            backend: easykm.getBackendInfo(),
+            scriptRunning: scripts.isRunning(),
+            hotkeyOptions: settings.HOTKEY_OPTIONS,
+        };
+    }
+
+    function broadcastSettingsChanged() {
+        broadcast('settings:changed', {
+            settings: settings.get(),
+            hotkeys: { ...hotkeys },
+            backend: easykm.getBackendInfo(),
+            scriptRunning: scripts.isRunning(),
+        });
+    }
+
+    // 脚本弹窗命令：执行到 showInfo/showConfirm/showInput 时显示窗口并等待渲染层响应。
+    const commandDialog = createCommandDialog({
+        broadcast,
+        showWindow: () => showMainWindow(),
+        hideWindow: () => {
+            if (settings.get().hideWindowOnRun && scripts.isRunning()) hideMainWindow();
+        },
+    });
+
     // 脚本运行态变化要广播给渲染层：设置页在脚本运行时表单只读。
     const scripts = createBaseScripts(easykm, (running) => {
         broadcast('script-running-changed', running);
-    }, customScripts);
+    }, customScripts, {
+        requestDialog: commandDialog.request,
+        cancelDialog: commandDialog.cancelAll,
+        onFinished: (status, error) => {
+            if (!mainWindow || mainWindow.isDestroyed()) return;
+            if (!mainWindow.isVisible()) showMainWindow();
+            mainWindow.webContents.send('script:finished', {
+                status,
+                message: String(error || ''),
+            });
+        },
+    });
 
     // 没有选中脚本时尝试启动：通知渲染层给出可见提示
     function notifyStartRejected() {
@@ -60,7 +105,7 @@ if (require('electron-squirrel-startup')) {
         try {
             const ret = scripts.startSelected();
             // 启动成功后隐藏窗口到托盘（脚本继续在后台运行）
-            if (ret && ret.started) hideMainWindow();
+            if (ret && ret.started) hideMainWindowForScript();
             // 当前脚本为 null 时启动无效，必须给用户可见反馈
             if (ret && ret.started === false && ret.reason === 'no script selected') {
                 notifyStartRejected();
@@ -75,6 +120,15 @@ if (require('electron-squirrel-startup')) {
         ok: true,
         stopped: scripts.stopCurrent(),
     }));
+
+    // 脚本弹窗响应：渲染层确定/取消后在这里唤醒等待中的命令。
+    ipcMain.handle('command-dialog:respond', async (_event, id, payload) => {
+        try {
+            return { ok: true, ...commandDialog.respond(String(id || ''), payload || {}) };
+        } catch (err) {
+            return { ok: false, error: err.message };
+        }
+    });
 
     // ── 自定义脚本 IPC ──────────────────────────────────
     ipcMain.handle('customScripts:list', () => ({
@@ -194,9 +248,9 @@ if (require('electron-squirrel-startup')) {
     ipcMain.handle('recording:stop', async () => stopRecordingFlow());
 
     // 窗口尺寸自适应：渲染层报告内容尺寸，主进程据此调整窗口内容区域
-    ipcMain.handle('window:resize', async (_event, width, height) => {
+    ipcMain.handle('window:resize', async (event, width, height) => {
         try {
-            const win = BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0];
+            const win = BrowserWindow.fromWebContents(event.sender) || BrowserWindow.getFocusedWindow();
             if (!win || !Number.isFinite(width) || !Number.isFinite(height)) {
                 return { ok: false };
             }
@@ -239,7 +293,7 @@ if (require('electron-squirrel-startup')) {
             const ret = scripts.startSelected();
             console.log(`[hotkey] ${hotkeys.start} start:`, ret);
             // 与页面「启动」按钮一致：启动成功后隐藏窗口到托盘
-            if (ret && ret.started) hideMainWindow();
+            if (ret && ret.started) hideMainWindowForScript();
             // 当前脚本为 null 时启动无效，必须给用户可见反馈
             if (ret && ret.started === false && ret.reason === 'no script selected') {
                 notifyStartRejected();
@@ -317,6 +371,7 @@ if (require('electron-squirrel-startup')) {
                 startHotkey: d.startHotkey,
                 stopHotkey: d.stopHotkey,
             });
+            broadcastSettingsChanged();
         }
         return ret;
     }
@@ -325,14 +380,7 @@ if (require('electron-squirrel-startup')) {
     ipcMain.handle('settings:get', async () => {
         try {
             await easykm.waitForReady(3000);
-            return {
-                ok: true,
-                settings: settings.get(),
-                hotkeys: { ...hotkeys },
-                backend: easykm.getBackendInfo(),
-                scriptRunning: scripts.isRunning(),
-                hotkeyOptions: settings.HOTKEY_OPTIONS,
-            };
+            return currentSettingsPayload();
         } catch (err) {
             return { ok: false, error: err.message };
         }
@@ -364,7 +412,17 @@ if (require('electron-squirrel-startup')) {
             stopHotkey: stopKey,
         });
         refreshTrayMenu();
+        broadcastSettingsChanged();
         return { ok: true, hotkeys: { ...hotkeys }, settings: settings.get() };
+    });
+
+    ipcMain.handle('settings:setHideWindowOnRun', async (_event, value) => {
+        if (scripts.isRunning()) {
+            return { ok: false, error: '脚本运行中不能修改设置', settings: settings.get() };
+        }
+        settings.save({ hideWindowOnRun: !!value });
+        broadcastSettingsChanged();
+        return { ok: true, settings: settings.get() };
     });
 
     ipcMain.handle('settings:setBackend', async (_event, backend) => {
@@ -379,6 +437,7 @@ if (require('electron-squirrel-startup')) {
             return { ok: false, error: ret.reason || 'gbil 后端不可用', backend: ret.info };
         }
         settings.save({ backend: ret.backend });
+        broadcastSettingsChanged();
         return { ok: true, backend: ret.info };
     });
 
@@ -397,6 +456,7 @@ if (require('electron-squirrel-startup')) {
     // 常驻托盘（类似 QQ/微信）：启动脚本或点 X 时窗口隐藏，托盘图标保留；
     // 左键单击托盘恢复窗口，右键菜单可打开窗口 / 停止脚本 / 退出。
     let mainWindow = null;
+    let settingsWindow = null;
     let tray = null;
     let isQuitting = false;
 
@@ -423,17 +483,50 @@ if (require('electron-squirrel-startup')) {
         mainWindow.hide();
     }
 
-    // 托盘「设置」：恢复窗口并让渲染层切到 /settings 路由。
-    function openSettingsPage() {
-        showMainWindow();
-        if (!mainWindow || mainWindow.isDestroyed()) return;
-        mainWindow.webContents.send('navigate:settings');
+    // 托盘「设置」：打开独立的设置窗口，避免和自定义脚本页互相切换。
+    function showSettingsWindow() {
+        if (!settingsWindow || settingsWindow.isDestroyed()) {
+            createSettingsWindow();
+            return;
+        }
+        if (settingsWindow.isMinimized()) settingsWindow.restore();
+        settingsWindow.show();
+        settingsWindow.focus();
+    }
+
+    function createSettingsWindow() {
+        const win = new BrowserWindow({
+            width: 460,
+            height: 520,
+            minWidth: 400,
+            minHeight: 360,
+            resizable: true,
+            icon: iconPath(),
+            title: '设置',
+            webPreferences: {
+                preload: path.join(__dirname, 'preload.cjs')
+            }
+        });
+        settingsWindow = win;
+
+        win.on('closed', () => {
+            if (settingsWindow === win) settingsWindow = null;
+        });
+
+        if (devServerUrl) {
+            win.loadURL(`${devServerUrl}#/settings`);
+        } else {
+            win.loadFile(
+                path.join(__dirname, `../renderer/${rendererName}/index.html`),
+                { hash: '/settings' }
+            );
+        }
     }
 
     function buildTrayMenu() {
         return Menu.buildFromTemplate([
             { label: '打开窗口', click: showMainWindow },
-            { label: '设置', click: openSettingsPage },
+            { label: '设置', click: showSettingsWindow },
             { label: `停止脚本(${hotkeys.stop})`, click: () => scripts.stopCurrent() },
             { type: 'separator' },
             {
@@ -515,7 +608,7 @@ if (require('electron-squirrel-startup')) {
     // 主进程退出前先关闭 C++ 子进程（发 shutdown 让 C++ 端 closedevice()）
     app.on('before-quit', () => {
         isQuitting = true; // 让 close 事件放行，窗口正常销毁
-        scripts.stopCurrent();
+        scripts.stopCurrent('silent');
         if (recordingActive) {
             recorder.cancel();
             easykm.invokeNative('stopRecording').catch(() => {});

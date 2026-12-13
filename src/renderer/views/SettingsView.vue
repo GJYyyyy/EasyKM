@@ -23,6 +23,7 @@ const form = reactive({
   startHotkey: 'F7',
   stopHotkey: 'F8',
   backend: 'gbil',
+  hideWindowOnRun: false,
 })
 
 // 只有探针确认硬件存在时才显示后端切换项；脚本运行时整张表单只读。
@@ -38,6 +39,7 @@ async function load() {
     form.startHotkey = r.settings.startHotkey
     form.stopHotkey = r.settings.stopHotkey
     form.backend = r.backend.backend || r.settings.backend
+    form.hideWindowOnRun = !!r.settings.hideWindowOnRun
   }
   fitWindowToContent()
 }
@@ -71,6 +73,22 @@ async function saveHotkeys() {
   fitWindowToContent()
 }
 
+async function saveBehavior() {
+  if (disabled.value) return
+  try {
+    const r = await window.easykm.setHideWindowOnRun(form.hideWindowOnRun)
+    if (!r || !r.ok) {
+      message.error((r && r.error) || '设置失败')
+    } else {
+      message.success('运行窗口设置已保存')
+    }
+    await loadSettingsInfo()
+  } catch (err) {
+    message.error(err.message || String(err))
+  }
+  fitWindowToContent()
+}
+
 async function changeBackend(value) {
   if (disabled.value) return
   try {
@@ -94,7 +112,7 @@ onMounted(load)
 <template>
   <a-space direction="vertical" size="middle" style="padding: 1rem;">
     <a-breadcrumb>
-      <a-breadcrumb-item><router-link to="/" @click="clearError">EasyKM</router-link></a-breadcrumb-item>
+      <a-breadcrumb-item>EasyKM</a-breadcrumb-item>
       <a-breadcrumb-item>设置</a-breadcrumb-item>
     </a-breadcrumb>
 
@@ -132,6 +150,15 @@ onMounted(load)
         <a-button type="primary" :disabled="disabled" @click="saveHotkeys"><AppIcon name="confirm" />应用快捷键</a-button>
       </a-form-item>
 
+      <a-form-item label="运行时隐藏窗口">
+        <a-switch v-model:checked="form.hideWindowOnRun" :disabled="disabled" />
+        <div class="setting-hint">默认为“否”。开启后启动脚本会隐藏窗口；弹窗命令和结束提示会临时恢复窗口。</div>
+      </a-form-item>
+
+      <a-form-item>
+        <a-button :disabled="disabled" @click="saveBehavior"><AppIcon name="confirm" />保存运行设置</a-button>
+      </a-form-item>
+
       <a-form-item v-if="hasHardware" label="运行后端">
         <a-select v-model:value="form.backend" :disabled="disabled" @change="changeBackend">
           <a-select-option value="gbil">专用硬件</a-select-option>
@@ -141,3 +168,11 @@ onMounted(load)
     </a-form>
   </a-space>
 </template>
+
+<style scoped>
+.setting-hint {
+  margin-top: 6px;
+  color: #8c8c8c;
+  font-size: 12px;
+}
+</style>

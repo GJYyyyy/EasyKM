@@ -11,6 +11,7 @@ const DEFAULTS = {
     startHotkey: 'F7',
     stopHotkey: 'F8',
     backend: 'gbil',
+    hideWindowOnRun: false,
 };
 
 // 全局快捷键预设：只收 F1~F12 单键。
@@ -33,6 +34,7 @@ function createSettings() {
                     stopHotkey: HOTKEY_OPTIONS.includes(raw.stopHotkey) ? raw.stopHotkey : DEFAULTS.stopHotkey,
                     // backend 的合法性还要看运行时是否有硬件，这里只做字符串白名单。
                     backend: ['gbil', 'win32'].includes(raw.backend) ? raw.backend : DEFAULTS.backend,
+                    hideWindowOnRun: raw.hideWindowOnRun === true,
                 };
             }
         }
