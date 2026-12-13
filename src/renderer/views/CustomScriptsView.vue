@@ -1,12 +1,14 @@
 <script setup>
-import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, h, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { message, Modal } from 'ant-design-vue'
 import draggable from 'vuedraggable'
+import AppIcon from '../components/AppIcon.vue'
 import CreateScriptModal from '../components/CreateScriptModal.vue'
 import CommandParamsModal from '../components/CommandParamsModal.vue'
 import ScriptSettingsModal from '../components/ScriptSettingsModal.vue'
 import RecordScriptModal from '../components/RecordScriptModal.vue'
 import { COMMAND_GROUPS, commandSummary, defaultParams } from '../commandCatalog'
+import { commandGroupIconName, commandIconName } from '../iconCatalog'
 import {
   clearError,
   hotkeys,
@@ -44,12 +46,22 @@ const toolbarRef = ref(null)
 const actionsRef = ref(null)
 const commandScrollMaxHeight = ref(180)
 
+function optionLabel(iconName, text) {
+  return h(
+    'span',
+    { style: { display: 'inline-flex', alignItems: 'center', gap: '6px' } },
+    [h(AppIcon, { name: iconName, size: 14 }), text]
+  )
+}
+
 const COMMAND_CASCADER_OPTIONS = COMMAND_GROUPS.map((group) => ({
   value: group.key,
-  label: group.label,
+  label: optionLabel(commandGroupIconName(group.key), group.label),
+  title: group.label,
   children: group.commands.map((command) => ({
     value: command.type,
-    label: command.label,
+    label: optionLabel(commandIconName(command.type), command.label),
+    title: command.label,
   })),
 }))
 
@@ -453,8 +465,8 @@ onUnmounted(() => {
         <div class="sidebar-heading">
           <span>脚本列表</span>
           <a-button-group>
-            <a-button type="primary" size="small" :disabled="running" @click="createOpen = true">新增</a-button>
-            <a-button size="small" :disabled="running" @click="recordOpen = true">录制</a-button>
+            <a-button type="primary" size="small" :disabled="running" @click="createOpen = true"><AppIcon name="plus" />新增</a-button>
+            <a-button size="small" :disabled="running" @click="recordOpen = true"><AppIcon name="record" />录制</a-button>
           </a-button-group>
         </div>
         <div class="script-scroll">
@@ -497,7 +509,7 @@ onUnmounted(() => {
               </div>
             </div>
             <a-space>
-              <a-button :disabled="editingDisabled" @click="openSettings">脚本设置</a-button>
+              <a-button :disabled="editingDisabled" @click="openSettings"><AppIcon name="settings" />脚本设置</a-button>
             </a-space>
           </div>
 
@@ -546,9 +558,10 @@ onUnmounted(() => {
                 <div class="command-row">
                   <span class="drag-handle" title="拖拽排序">⋮⋮</span>
                   <span class="command-index">{{ index + 1 }}</span>
+                  <AppIcon class="command-icon" :name="commandIconName(element.type)" />
                   <div class="command-summary">{{ commandSummary(element) }}</div>
-                  <a-button type="link" size="small" :disabled="editingDisabled" @click="editCommand(element)">编辑</a-button>
-                  <a-button type="link" size="small" danger :disabled="editingDisabled" @click="deleteCommand(element)">删除</a-button>
+                  <a-button type="link" size="small" :disabled="editingDisabled" @click="editCommand(element)"><AppIcon name="edit" />编辑</a-button>
+                  <a-button type="link" size="small" danger :disabled="editingDisabled" @click="deleteCommand(element)"><AppIcon name="delete" />删除</a-button>
                 </div>
               </div>
             </template>
@@ -567,9 +580,9 @@ onUnmounted(() => {
 
           <div ref="actionsRef" class="editor-actions">
             <a-space>
-              <a-button type="primary" :disabled="!canStart" @click="startScript">启动({{ hotkeys.start }})</a-button>
-              <a-button :disabled="!running" @click="stopScript">停止({{ hotkeys.stop }})</a-button>
-              <a-button danger :disabled="editingDisabled" @click="removeSelected">删除脚本</a-button>
+              <a-button type="primary" :disabled="!canStart" @click="startScript"><AppIcon name="play" />启动({{ hotkeys.start }})</a-button>
+              <a-button :disabled="!running" @click="stopScript"><AppIcon name="stop" />停止({{ hotkeys.stop }})</a-button>
+              <a-button danger :disabled="editingDisabled" @click="removeSelected"><AppIcon name="delete" />删除脚本</a-button>
             </a-space>
           </div>
         </template>
@@ -621,7 +634,7 @@ onUnmounted(() => {
 
 .workspace {
   display: grid;
-  grid-template-columns: 230px minmax(0, 1fr);
+  grid-template-columns: 240px minmax(0, 1fr);
   gap: 16px;
   flex: 1;
   min-height: 0;
@@ -660,8 +673,18 @@ onUnmounted(() => {
 
 .sidebar-heading {
   flex-shrink: 0;
+  gap: 8px;
   margin-bottom: 12px;
   font-weight: 600;
+}
+
+.sidebar-heading > span {
+  flex: none;
+  white-space: nowrap;
+}
+
+.sidebar-heading :deep(.ant-btn-group) {
+  flex: none;
 }
 
 .script-list-item {
@@ -811,6 +834,12 @@ onUnmounted(() => {
   color: #8c8c8c;
   font-size: 12px;
   text-align: center;
+}
+
+.command-icon {
+  display: inline-flex;
+  align-items: center;
+  color: #595959;
 }
 
 .command-summary {

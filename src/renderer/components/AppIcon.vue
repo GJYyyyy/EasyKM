@@ -1,0 +1,148 @@
+<script setup>
+import { computed } from 'vue'
+import {
+  AimOutlined,
+  AppstoreOutlined,
+  ArrowsAltOutlined,
+  CheckOutlined,
+  ClockCircleOutlined,
+  CloseOutlined,
+  CodeOutlined,
+  DeleteOutlined,
+  EditOutlined,
+  FieldStringOutlined,
+  FieldTimeOutlined,
+  HourglassOutlined,
+  LockOutlined,
+  PlayCircleOutlined,
+  PlusOutlined,
+  SearchOutlined,
+  SettingOutlined,
+  StopOutlined,
+  ThunderboltOutlined,
+} from '@ant-design/icons-vue'
+
+const props = defineProps({
+  name: { type: String, default: '' },
+  size: { type: [Number, String], default: 14 },
+})
+
+const antIcons = {
+  code: CodeOutlined,
+  play: PlayCircleOutlined,
+  stop: StopOutlined,
+  plus: PlusOutlined,
+  add: PlusOutlined,
+  settings: SettingOutlined,
+  other: AppstoreOutlined,
+  edit: EditOutlined,
+  delete: DeleteOutlined,
+  cancel: CloseOutlined,
+  confirm: CheckOutlined,
+  move: AimOutlined,
+  'move-relative': ArrowsAltOutlined,
+  string: FieldStringOutlined,
+  clock: ClockCircleOutlined,
+  search: SearchOutlined,
+  lock: LockOutlined,
+  speed: ThunderboltOutlined,
+  'key-delay': FieldTimeOutlined,
+  'string-delay': FieldStringOutlined,
+  'mouse-delay': FieldTimeOutlined,
+  'move-delay': HourglassOutlined,
+}
+
+const antComponent = computed(() => antIcons[props.name] || null)
+const iconStyle = computed(() => ({ fontSize: `${props.size}px`, lineHeight: 1 }))
+
+const customNames = new Set([
+  'mouse', 'keyboard', 'record', 'key-capture', 'capture',
+  'key-press', 'key-down', 'key-up', 'key-release-all',
+  'mouse-click', 'mouse-down', 'mouse-up', 'mouse-release-all', 'mouse-wheel',
+  'coord-x', 'coord-y', 'caps-lock', 'num-lock', 'case-sensitive',
+])
+const isCustom = computed(() => customNames.has(props.name))
+
+const keyIconNames = new Set(['key-press', 'key-down', 'key-up', 'key-release-all'])
+const mouseIconNames = new Set(['mouse-click', 'mouse-down', 'mouse-up', 'mouse-release-all', 'mouse-wheel'])
+const textIcons = {
+  'coord-x': 'X',
+  'coord-y': 'Y',
+  'caps-lock': 'CAPS',
+  'num-lock': 'NUM',
+  'case-sensitive': 'Aa',
+}
+</script>
+
+<template>
+  <component :is="antComponent" v-if="antComponent" :style="iconStyle" aria-hidden="true" />
+  <svg
+    v-else-if="isCustom"
+    class="app-icon-svg"
+    :style="{ width: `${size}px`, height: `${size}px` }"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.7"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    aria-hidden="true"
+  >
+    <g v-if="name === 'key-capture' || name === 'capture'">
+      <rect x="3" y="7" width="18" height="10" rx="2" />
+      <path d="M7 11h.01M10 11h.01M7 14h.01" />
+      <circle cx="15" cy="12" r="2.4" />
+      <path d="M15 8.2v1M15 14.8v1M11.2 12h1M16.8 12h1" />
+    </g>
+    <g v-else-if="keyIconNames.has(name)">
+      <rect x="3" y="7" width="18" height="10" rx="2" />
+      <path d="M7 11h.01M11 11h.01M15 11h.01M7 14h.01M17 14h.01" />
+      <path v-if="name === 'key-press'" d="M9 15h6" />
+      <path v-if="name === 'key-down'" d="M12 12v8m-3-3 3 3 3-3" />
+      <path v-if="name === 'key-up'" d="M12 20v-8m-3 3 3-3 3 3" />
+      <path v-if="name === 'key-release-all'" d="m9 16 6-4m0 4-6-4" />
+    </g>
+    <g v-else-if="name === 'keyboard'">
+      <rect x="3" y="7" width="18" height="10" rx="2" />
+      <path d="M7 11h.01M10 11h.01M13 11h.01M16 11h.01M7 14h.01M10 14h6M17 14h.01" />
+    </g>
+    <g v-else-if="mouseIconNames.has(name) || name === 'mouse'">
+      <path d="M12 3c-3 0-5 2.6-5 5.8v6.4C7 18.4 9 21 12 21s5-2.6 5-5.8V8.8C17 5.6 15 3 12 3Z" />
+      <path d="M12 3v5" />
+      <circle v-if="name === 'mouse-click'" cx="10" cy="10" r="1.2" fill="currentColor" stroke="none" />
+      <path v-if="name === 'mouse-down'" d="M20 11v7m-2-2 2 2 2-2" />
+      <path v-if="name === 'mouse-up'" d="M20 18v-7m-2 2 2-2 2 2" />
+      <path v-if="name === 'mouse-release-all'" d="m10 12 4 4m0-4-4 4" />
+      <path v-if="name === 'mouse-wheel'" d="M12 8v8m-2-6 2-2 2 2m-4 4 2 2 2-2" />
+    </g>
+    <circle v-else-if="name === 'record'" cx="12" cy="12" r="7" fill="currentColor" stroke="none" />
+    <g v-else-if="textIcons[name]">
+      <rect x="3" y="6" width="18" height="12" rx="3" />
+      <text
+        x="12"
+        y="12"
+        text-anchor="middle"
+        dominant-baseline="central"
+        font-size="8"
+        fill="currentColor"
+        stroke="none"
+      >{{ textIcons[name] }}</text>
+    </g>
+  </svg>
+  <CodeOutlined v-else :style="iconStyle" aria-hidden="true" />
+</template>
+
+<style scoped>
+.app-icon-svg {
+  display: inline-block;
+  vertical-align: -0.15em;
+  flex: none;
+}
+</style>
+
+<style>
+.ant-btn > .anticon:first-child,
+.ant-btn > .app-icon-svg:first-child {
+  margin-right: 6px;
+}
+</style>

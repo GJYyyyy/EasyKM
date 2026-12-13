@@ -1,6 +1,7 @@
 <script setup>
 import { onMounted } from 'vue'
 import { useRouter } from 'vue-router'
+import AppIcon from '../components/AppIcon.vue'
 import { clearError, fitWindowToContent } from '../store'
 
 const router = useRouter()
@@ -33,9 +34,9 @@ onMounted(() => {
       <a-breadcrumb-item>EasyKM</a-breadcrumb-item>
     </a-breadcrumb>
     <a-space>
-      <a-button @click="goMouse">鼠标连点</a-button>
-      <a-button @click="goKeyboard">键盘连点</a-button>
+      <a-button @click="goMouse"><AppIcon name="mouse" />鼠标连点</a-button>
+      <a-button @click="goKeyboard"><AppIcon name="keyboard" />键盘连点</a-button>
     </a-space>
-    <a-button @click="goCustom" type="primary" block>自定义脚本</a-button>
+    <a-button @click="goCustom" type="primary" block><AppIcon name="code" />自定义脚本</a-button>
   </a-space>
 </template>

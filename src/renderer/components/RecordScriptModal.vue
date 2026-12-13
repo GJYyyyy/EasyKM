@@ -1,6 +1,7 @@
 <script setup>
 import { ref, watch, nextTick, onBeforeUnmount } from 'vue'
 import { message } from 'ant-design-vue'
+import AppIcon from './AppIcon.vue'
 
 const props = defineProps({
   open: { type: Boolean, default: false },
@@ -124,9 +125,9 @@ onBeforeUnmount(clearTimer)
       <a-form-item style="margin-top: 16px; margin-bottom: 0">
         <a-space>
           <a-button type="primary" :disabled="countdown > 0" @click="beginCountdown">
-            开始录制（{{ startHotkey }}）
+            <AppIcon name="record" />开始录制（{{ startHotkey }}）
           </a-button>
-          <a-button :disabled="countdown > 0" @click="cancel">取消</a-button>
+          <a-button :disabled="countdown > 0" @click="cancel"><AppIcon name="cancel" />取消</a-button>
         </a-space>
       </a-form-item>
     </a-form>

@@ -1,5 +1,6 @@
 <script setup>
 import { ref, watch, nextTick } from 'vue'
+import AppIcon from './AppIcon.vue'
 
 const props = defineProps({
   open: { type: Boolean, default: false },
@@ -69,5 +70,11 @@ async function submit() {
         show-icon
       />
     </a-form>
+    <template #footer>
+      <a-space>
+        <a-button @click="emit('close')"><AppIcon name="cancel" />取消</a-button>
+        <a-button type="primary" :loading="submitting" @click="submit"><AppIcon name="plus" />创建</a-button>
+      </a-space>
+    </template>
   </a-modal>
 </template>

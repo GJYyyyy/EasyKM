@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref, watch, nextTick, onBeforeUnmount } from 'vue'
 import { message } from 'ant-design-vue'
+import AppIcon from './AppIcon.vue'
 import {
   getCommandDefinition,
   MOUSE_MOVE_TYPES,
@@ -166,9 +167,9 @@ onBeforeUnmount(stopCapture)
           <a-select-option :value="5">滚轮下</a-select-option>
         </a-select>
         <a-space v-else-if="field.type === 'key'">
-          <a-input :value="vkDisplayName(params[field.key])" readonly placeholder="请选择按键" />
+          <a-input :value="vkDisplayName(params[field.key])" readonly placeholder="请点击右侧按钮选择按键" />
           <a-button :type="capturing ? 'primary' : 'default'" :disabled="capturing" @click="startCapture">
-            {{ capturing ? '请按下按键' : '选择按键' }}
+            <AppIcon name="capture" />{{ capturing ? '请按下按键' : '点击选择按键' }}
           </a-button>
         </a-space>
         <a-textarea
@@ -179,5 +180,11 @@ onBeforeUnmount(stopCapture)
         />
       </a-form-item>
     </a-form>
+    <template #footer>
+      <a-space>
+        <a-button @click="emit('close')"><AppIcon name="cancel" />取消</a-button>
+        <a-button type="primary" @click="submit"><AppIcon name="confirm" />确定</a-button>
+      </a-space>
+    </template>
   </a-modal>
 </template>

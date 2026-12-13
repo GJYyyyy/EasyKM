@@ -1,6 +1,7 @@
 <script setup>
 import { reactive, watch } from 'vue'
 import { message } from 'ant-design-vue'
+import AppIcon from './AppIcon.vue'
 
 const props = defineProps({
   open: { type: Boolean, default: false },
@@ -87,5 +88,11 @@ function submit() {
         <a-input-number v-model:value="form.intervalMs" :min="0" :precision="0" style="width: 100%" addon-after="毫秒" />
       </a-form-item>
     </a-form>
+    <template #footer>
+      <a-space>
+        <a-button @click="emit('close')"><AppIcon name="cancel" />取消</a-button>
+        <a-button type="primary" @click="submit"><AppIcon name="confirm" />确定</a-button>
+      </a-space>
+    </template>
   </a-modal>
 </template>

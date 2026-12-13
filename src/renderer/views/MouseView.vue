@@ -1,5 +1,6 @@
 <script setup>
 import { onMounted, onUnmounted } from 'vue'
+import AppIcon from '../components/AppIcon.vue'
 import {
   mouseConfig,
   selectScript,
@@ -53,8 +54,8 @@ onUnmounted(() => selectScript(null))
 
       <a-form-item>
         <a-space>
-          <a-button type="primary" @click="startScript">启动({{ hotkeys.start }})</a-button>
-          <a-button @click="stopScript">停止({{ hotkeys.stop }})</a-button>
+          <a-button type="primary" @click="startScript"><AppIcon name="play" />启动({{ hotkeys.start }})</a-button>
+          <a-button @click="stopScript"><AppIcon name="stop" />停止({{ hotkeys.stop }})</a-button>
         </a-space>
       </a-form-item>
     </a-form>

@@ -1,6 +1,7 @@
 <script setup>
 import { reactive, computed, onMounted } from 'vue'
 import { message } from 'ant-design-vue'
+import AppIcon from '../components/AppIcon.vue'
 import {
   settingsInfo,
   scriptRunning,
@@ -128,7 +129,7 @@ onMounted(load)
       </a-form-item>
 
       <a-form-item>
-        <a-button type="primary" :disabled="disabled" @click="saveHotkeys">应用快捷键</a-button>
+        <a-button type="primary" :disabled="disabled" @click="saveHotkeys"><AppIcon name="confirm" />应用快捷键</a-button>
       </a-form-item>
 
       <a-form-item v-if="hasHardware" label="运行后端">

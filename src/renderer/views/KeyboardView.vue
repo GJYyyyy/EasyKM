@@ -1,5 +1,6 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue'
+import AppIcon from '../components/AppIcon.vue'
 import {
   keyConfig,
   vkDisplayName,
@@ -12,7 +13,7 @@ import {
 } from '../store'
 
 // ── 按键捕获 ──────────────────────────────────────────────
-// 点「选择按键」进入捕获态：按钮变 primary 并禁用（文字不变），
+// 点「点击选择按键」进入捕获态：按钮变 primary 并禁用（文字不变），
 // 输入框显示加载中，按任意单键即选中（取 Windows VK 键码）。
 // 空格 / F1~F12 / 方向键等都能直接捕获，无需手打按键名。Esc 取消。
 // 输入框全程只读，键值只能通过捕获获得。
@@ -76,10 +77,10 @@ onUnmounted(() => {
       <a-form-item label="键盘按键">
         <a-space>
           <a-spin :spinning="capturing" size="small">
-            <a-input :value="keyDisplay" readonly class="key-input" />
+            <a-input :value="keyDisplay" readonly class="key-input" placeholder="请点击右侧按钮选择按键" />
           </a-spin>
           <a-button :type="capturing ? 'primary' : 'default'" :disabled="capturing" @click="startCapture">
-            选择按键
+            <AppIcon name="capture" />点击选择按键
           </a-button>
         </a-space>
       </a-form-item>
@@ -98,8 +99,8 @@ onUnmounted(() => {
 
       <a-form-item>
         <a-space>
-          <a-button type="primary" @click="startScript">启动({{ hotkeys.start }})</a-button>
-          <a-button @click="stopScript">停止({{ hotkeys.stop }})</a-button>
+          <a-button type="primary" @click="startScript"><AppIcon name="play" />启动({{ hotkeys.start }})</a-button>
+          <a-button @click="stopScript"><AppIcon name="stop" />停止({{ hotkeys.stop }})</a-button>
         </a-space>
       </a-form-item>
     </a-form>
