@@ -10,20 +10,20 @@ const props = defineProps({
   commands: { type: Array, required: true },
   availableVariables: { type: Array, default: () => [] },
   disabled: { type: Boolean, default: false },
-  insertTarget: { type: Object, default: null },
   title: { type: String, default: '' },
   depth: { type: Number, default: 0 },
 })
 
-const emit = defineEmits(['change', 'edit', 'select-insert'])
+const emit = defineEmits(['change', 'edit', 'request-insert'])
 
-function isCurrentInsert(index) {
-  return props.insertTarget?.commands === props.commands && props.insertTarget.index === index
-}
-
-function selectInsert(index) {
+function requestInsert(event, index) {
   if (props.disabled) return
-  emit('select-insert', { commands: props.commands, index })
+  emit('request-insert', {
+    commands: props.commands,
+    index,
+    availableVariables: variablesBefore(index),
+    anchor: event.currentTarget,
+  })
 }
 
 function variablesBefore(index) {
@@ -83,11 +83,10 @@ function onDragEnd() {
           <button
             type="button"
             class="insert-line"
-            :class="{ current: isCurrentInsert(index) }"
             :disabled="disabled"
-            @click="selectInsert(index)"
+            @click="requestInsert($event, index)"
           >
-            <span>{{ isCurrentInsert(index) ? '当前插入位置' : '点击在此处插入' }}</span>
+            <span>点击在此处插入命令</span>
           </button>
 
           <div class="command-row">
@@ -105,11 +104,10 @@ function onDragEnd() {
             title="条件成立时执行"
             :available-variables="variablesBefore(index)"
             :disabled="disabled"
-            :insert-target="insertTarget"
             :depth="depth + 1"
             @change="emit('change')"
             @edit="emit('edit', $event)"
-            @select-insert="emit('select-insert', $event)"
+            @request-insert="emit('request-insert', $event)"
           />
           <template v-else-if="element.type === 'ifElse'">
             <CommandList
@@ -117,22 +115,20 @@ function onDragEnd() {
               title="条件成立时执行"
               :available-variables="variablesBefore(index)"
               :disabled="disabled"
-              :insert-target="insertTarget"
               :depth="depth + 1"
               @change="emit('change')"
               @edit="emit('edit', $event)"
-              @select-insert="emit('select-insert', $event)"
+              @request-insert="emit('request-insert', $event)"
             />
             <CommandList
               :commands="ensureBlock(element, 'elseCommands')"
               title="否则执行"
               :available-variables="variablesBefore(index)"
               :disabled="disabled"
-              :insert-target="insertTarget"
               :depth="depth + 1"
               @change="emit('change')"
               @edit="emit('edit', $event)"
-              @select-insert="emit('select-insert', $event)"
+              @request-insert="emit('request-insert', $event)"
             />
           </template>
         </div>
@@ -142,11 +138,10 @@ function onDragEnd() {
     <button
       type="button"
       class="insert-line bottom"
-      :class="{ current: isCurrentInsert(commands.length) }"
       :disabled="disabled"
-      @click="selectInsert(commands.length)"
+      @click="requestInsert($event, commands.length)"
     >
-      <span>{{ isCurrentInsert(commands.length) ? '当前插入位置' : '点击在末尾插入' }}</span>
+      <span>点击在末尾插入命令</span>
     </button>
   </div>
 </template>

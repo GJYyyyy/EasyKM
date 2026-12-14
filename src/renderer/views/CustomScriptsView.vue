@@ -1,5 +1,5 @@
 <script setup>
-import { computed, h, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, h, nextTick, onMounted, onUnmounted, reactive, ref, Teleport, watch } from 'vue'
 import { message, Modal } from 'ant-design-vue'
 import AppIcon from '../components/AppIcon.vue'
 import CreateScriptModal from '../components/CreateScriptModal.vue'
@@ -21,11 +21,14 @@ import {
 const records = ref([])
 const selectedKey = ref('')
 const loading = ref(false)
-const insertTarget = reactive({ commands: null, index: 0 })
 const newCommandTarget = ref(null)
 const editContext = ref(null)
 const modalAvailableVariables = ref([])
-const pendingCommandPath = ref([])
+const insertContext = ref(null)
+const insertCascaderOpen = ref(false)
+const insertCascaderValue = ref([])
+const insertAnchorStyle = reactive({ top: '0px', left: '0px', width: '200px' })
+const cascaderRef = ref(null)
 const createOpen = ref(false)
 const commandOpen = ref(false)
 const settingsOpen = ref(false)
@@ -79,37 +82,41 @@ const existingNamesForSelected = computed(() => {
     .filter((record) => record.source === selected.value.source && record.id !== selected.value.id)
     .map((record) => record.name)
 })
-const insertPositionLabel = computed(() => {
-  const commands = insertTarget.commands || []
-  if (!commands.length || insertTarget.index >= commands.length) return '插入位置：当前命令块末尾'
-  return `插入位置：第 ${insertTarget.index + 1} 条命令之前`
-})
-
-function setDefaultInsertTarget() {
-  const commands = selected.value?.commands || null
-  insertTarget.commands = commands
-  insertTarget.index = commands ? commands.length : 0
+function cascaderPopupContainer() {
+  return document.body
 }
 
-function onSelectInsert(payload) {
-  insertTarget.commands = payload.commands
-  insertTarget.index = payload.index
+async function openInsertCascader(payload) {
+  if (editingDisabled.value || !payload?.anchor) return
+  insertContext.value = {
+    commands: payload.commands,
+    index: payload.index,
+    availableVariables: payload.availableVariables || [],
+  }
+  const rect = payload.anchor.getBoundingClientRect()
+  insertAnchorStyle.top = `${Math.max(0, rect.top - 5)}px`
+  insertAnchorStyle.left = `${rect.left}px`
+  insertAnchorStyle.width = `${Math.max(200, rect.width)}px`
+  insertCascaderValue.value = []
+  insertCascaderOpen.value = true
+  await nextTick()
+  cascaderRef.value?.focus()
+}
+
+function onInsertCascaderVisibleChange(open) {
+  if (!open) closeInsertCascader()
+}
+
+function closeInsertCascader() {
+  if (!insertCascaderOpen.value && !insertContext.value) return
+  insertCascaderOpen.value = false
+  insertCascaderValue.value = []
+  insertContext.value = null
 }
 
 function ensureNestedBlock(command, key) {
   if (!Array.isArray(command[key])) command[key] = []
   return command[key]
-}
-
-function variablesBeforeInList(commands, index) {
-  const names = []
-  for (const command of (commands || []).slice(0, index)) {
-    const name = command?.params?.name
-    if (command?.type === 'setVariable' && name && name !== 'lastResult' && !names.includes(name)) {
-      names.push(name)
-    }
-  }
-  return names
 }
 
 const sourceLabel = (source) => source === 'installed' ? '安装版' : '免安装版'
@@ -173,7 +180,6 @@ async function chooseRecord(record) {
     const result = await selectScript({ type: 'custom', source: record.source, id: record.id })
     if (!result || result.ok === false) throw new Error(result?.error || '选择脚本失败')
     selectedKey.value = key
-    setDefaultInsertTarget()
     saveStatus.value = ''
     clearError()
   } catch (err) {
@@ -183,7 +189,6 @@ async function chooseRecord(record) {
 
 async function clearSelection() {
   selectedKey.value = ''
-  setDefaultInsertTarget()
   saveStatus.value = ''
   await selectScript(null)
 }
@@ -262,7 +267,6 @@ async function handleRecordingFinished(payload) {
   if (payload.created && payload.script) {
     await loadRecords()
     selectedKey.value = recordKey(payload.script)
-    setDefaultInsertTarget()
     saveStatus.value = '已自动保存'
     message.success('录制完成，脚本已生成')
     return
@@ -308,7 +312,8 @@ function commandId() {
 
 function insertCommand(path) {
   if (!Array.isArray(path) || path.length !== 2) return
-  if (!selected.value || editingDisabled.value) return
+  const context = insertContext.value
+  if (!context || !selected.value || editingDisabled.value) return
   const type = path[1]
   const command = { id: commandId(), type, params: defaultParams(type) }
   if (type === 'if') ensureNestedBlock(command, 'thenCommands')
@@ -316,10 +321,11 @@ function insertCommand(path) {
     ensureNestedBlock(command, 'thenCommands')
     ensureNestedBlock(command, 'elseCommands')
   }
-  const commands = Array.isArray(insertTarget.commands) ? insertTarget.commands : selected.value.commands
-  const index = Math.max(0, Math.min(insertTarget.index, commands.length))
+  const commands = Array.isArray(context.commands) ? context.commands : selected.value.commands
+  const index = Math.max(0, Math.min(context.index, commands.length))
   newCommandTarget.value = { commands, index }
-  modalAvailableVariables.value = variablesBeforeInList(commands, index)
+  modalAvailableVariables.value = context.availableVariables || []
+  closeInsertCascader()
   editingCommand.value = command
   editingExisting.value = false
   commandOpen.value = true
@@ -327,7 +333,6 @@ function insertCommand(path) {
 
 function closeCommandModal() {
   commandOpen.value = false
-  pendingCommandPath.value = []
 }
 
 async function saveNewCommand(command) {
@@ -339,15 +344,12 @@ async function saveNewCommand(command) {
   const index = Math.max(0, Math.min(target?.index ?? commands.length, commands.length))
   await mutateSelected(() => {
     commands.splice(index, 0, command)
-    insertTarget.commands = commands
-    insertTarget.index = index + 1
   })
   newCommandTarget.value = null
 }
 
 function editCommandFromList(payload) {
   if (editingDisabled.value) return
-  pendingCommandPath.value = []
   editingCommand.value = JSON.parse(JSON.stringify(payload.command))
   if (payload.command.type === 'if') ensureNestedBlock(editingCommand.value, 'thenCommands')
   if (payload.command.type === 'ifElse') {
@@ -461,12 +463,21 @@ async function updateCommandScrollMaxHeight() {
 }
 
 watch(selectedKey, () => {
-  setDefaultInsertTarget()
+  closeInsertCascader()
+})
+
+watch(editingDisabled, (disabled) => {
+  if (disabled) closeInsertCascader()
 })
 
 watch([running, () => selected.value?.commands.length, () => !!selected.value], () => {
   updateCommandScrollMaxHeight()
 })
+
+function onWindowResize() {
+  closeInsertCascader()
+  updateCommandScrollMaxHeight()
+}
 
 watch(recordOpen, async (open) => {
   try {
@@ -490,7 +501,7 @@ onMounted(async () => {
     if (recordOpen.value) recordModalRef.value?.beginCountdown()
   })
   unsubRecordingFinished = window.easykm.onRecordingFinished(handleRecordingFinished)
-  window.addEventListener('resize', updateCommandScrollMaxHeight)
+  window.addEventListener('resize', onWindowResize)
   await updateCommandScrollMaxHeight()
 })
 
@@ -498,7 +509,7 @@ onUnmounted(() => {
   if (unsubRecordingHotkey) unsubRecordingHotkey()
   if (unsubRecordingFinished) unsubRecordingFinished()
   window.easykm.setRecordingModalActive(false).catch(() => {})
-  window.removeEventListener('resize', updateCommandScrollMaxHeight)
+  window.removeEventListener('resize', onWindowResize)
   // 与连点页一致：离开时只清空选中，不停止后台脚本。
   selectScript(null)
 })
@@ -587,26 +598,16 @@ onUnmounted(() => {
           </div>
 
           <div ref="toolbarRef" class="command-toolbar">
-            <a-cascader
-              v-model:value="pendingCommandPath"
-              :options="COMMAND_CASCADER_OPTIONS"
-              placeholder="选择要插入的命令"
-              :disabled="editingDisabled"
-              style="width: 260px"
-              expandTrigger="hover"
-              @change="insertCommand"
-            />
-            <span class="cursor-tip">{{ insertPositionLabel }}</span>
+            <span class="cursor-tip">点击命令行之间的虚线，可在对应位置就地选择并插入命令</span>
           </div>
 
-          <div class="command-scroll">
+          <div class="command-scroll" @scroll="closeInsertCascader">
             <CommandList
               :commands="selected.commands"
               :disabled="editingDisabled"
-              :insert-target="insertTarget"
               @change="persistStructure"
               @edit="editCommandFromList"
-              @select-insert="onSelectInsert"
+              @request-insert="openInsertCascader"
             />
           </div>
 
@@ -648,6 +649,22 @@ onUnmounted(() => {
       @close="settingsOpen = false"
       @save="saveSettings"
     />
+    <Teleport to="body">
+      <div v-show="insertCascaderOpen" class="floating-cascader-host" :style="insertAnchorStyle">
+        <a-cascader
+          ref="cascaderRef"
+          v-model:value="insertCascaderValue"
+          :options="COMMAND_CASCADER_OPTIONS"
+          :open="insertCascaderOpen"
+          :get-popup-container="cascaderPopupContainer"
+          placeholder="选择命令"
+          expand-trigger="hover"
+          size="small"
+          @change="insertCommand"
+          @dropdown-visible-change="onInsertCascaderVisibleChange"
+        />
+      </div>
+    </Teleport>
   </div>
 </template>
 
@@ -894,5 +911,14 @@ onUnmounted(() => {
   justify-content: flex-start;
   padding-top: 4px;
   border-top: 1px solid #f0f0f0;
+}
+
+.floating-cascader-host {
+  position: fixed;
+  z-index: 1050;
+}
+
+.floating-cascader-host :deep(.ant-cascader) {
+  width: 100%;
 }
 </style>
