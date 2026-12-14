@@ -304,6 +304,90 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
         });
     }
 
+    const NOT_NUMERIC = Symbol('not-numeric');
+
+    function numericValue(value) {
+        if (typeof value === 'number') return Number.isFinite(value) ? value : NOT_NUMERIC;
+        if (typeof value === 'boolean') return value ? 1 : 0;
+        if (typeof value === 'string') {
+            const text = value.trim();
+            if (!text) return NOT_NUMERIC;
+            const number = Number(text);
+            return Number.isFinite(number) ? number : NOT_NUMERIC;
+        }
+        return NOT_NUMERIC;
+    }
+
+    function truthy(value) {
+        return !!value;
+    }
+
+    // 温和宽松相等：数字、数字字符串、布尔之间允许转换；对象和数组不参与隐式转换。
+    function looseEqualValue(left, right) {
+        const leftNumber = numericValue(left);
+        const rightNumber = numericValue(right);
+        if (leftNumber !== NOT_NUMERIC && rightNumber !== NOT_NUMERIC) {
+            return leftNumber === rightNumber;
+        }
+        if (left === null || left === undefined || right === null || right === undefined) {
+            return left === right;
+        }
+        if (typeof left === 'object' || typeof right === 'object') return left === right;
+        return left === right;
+    }
+
+    function compareNumeric(left, right, compare) {
+        const leftNumber = numericValue(left);
+        const rightNumber = numericValue(right);
+        if (leftNumber === NOT_NUMERIC || rightNumber === NOT_NUMERIC) return false;
+        return compare(leftNumber, rightNumber);
+    }
+
+    function conditionOperand(params, side, context) {
+        const source = params[`${side}Source`] || 'literal';
+        if (source === 'lastResult') return ok(context.lastResult);
+        if (source === 'literal') return ok(parseLiteral(params[`${side}Literal`]));
+        if (source === 'variable') {
+            const name = String(params[`${side}Variable`] ?? '').trim();
+            if (!isValidVariableName(name)) return fail(`条件${side === 'left' ? '左' : '右'}变量名不合法`);
+            if (!Object.prototype.hasOwnProperty.call(context.variables, name)) {
+                return fail(`条件变量 ${name} 未定义`);
+            }
+            return ok(context.variables[name]);
+        }
+        return fail(`未知条件来源: ${source}`);
+    }
+
+    function evaluateCondition(params, context) {
+        const leftRet = conditionOperand(params, 'left', context);
+        if (!leftRet.ok) return leftRet;
+        const operator = params.operator || '==';
+
+        if (operator === 'isTrue') return ok(truthy(leftRet.value));
+        if (operator === 'isFalse') return ok(!truthy(leftRet.value));
+
+        const rightRet = conditionOperand(params, 'right', context);
+        if (!rightRet.ok) return rightRet;
+        const left = leftRet.value;
+        const right = rightRet.value;
+
+        switch (operator) {
+            case '==': return ok(looseEqualValue(left, right));
+            case '!=': return ok(!looseEqualValue(left, right));
+            case '===': return ok(left === right);
+            case '!==': return ok(left !== right);
+            case '>': return ok(compareNumeric(left, right, (a, b) => a > b));
+            case '>=': return ok(compareNumeric(left, right, (a, b) => a >= b));
+            case '<': return ok(compareNumeric(left, right, (a, b) => a < b));
+            case '<=': return ok(compareNumeric(left, right, (a, b) => a <= b));
+            case 'contains':
+                if (Array.isArray(left)) return ok(left.includes(right));
+                return ok(String(left ?? '').includes(String(right ?? '')));
+            default:
+                return fail(`未知条件操作符: ${operator}`);
+        }
+    }
+
     async function executeCommand(command, signal, context) {
         const p = command.params || {};
         try {
@@ -447,6 +531,39 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
         }
     }
 
+    // 递归执行一个命令块。if/ifElse 的条件分支在这里展开，
+    // 子块中的 break/continue/error 需要原样向上传递。
+    async function executeCommandList(commands, signal, context) {
+        if (!Array.isArray(commands)) return { status: 'normal' };
+        for (const command of commands) {
+            if (signal.aborted) return { status: 'cancelled' };
+            if (!command || typeof command !== 'object') {
+                return { status: 'error', error: '无效命令' };
+            }
+            if (command.type === 'break') return { status: 'break' };
+            if (command.type === 'continue') return { status: 'continue' };
+
+            if (command.type === 'if' || command.type === 'ifElse') {
+                const condition = evaluateCondition(command.params || {}, context);
+                if (!condition.ok) return { status: 'error', error: condition.error };
+                context.lastResult = condition.value;
+                let block = null;
+                if (condition.value) block = command.thenCommands;
+                else if (command.type === 'ifElse') block = command.elseCommands;
+                if (!block) continue;
+                const outcome = await executeCommandList(block, signal, context);
+                if (outcome.status !== 'normal') return outcome;
+                continue;
+            }
+
+            const result = await executeCommand(command, signal, context);
+            if (signal.aborted) return { status: 'cancelled' };
+            context.lastResult = result.value ?? null;
+            if (!result.ok) return { status: 'error', error: result.error };
+        }
+        return { status: 'normal' };
+    }
+
     async function runCustomScript(record, signal, token) {
         const settings = customScripts.normalizeSettings(record.settings);
         await waitMs(settings.delayMs, signal);
@@ -458,16 +575,12 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
         };
         let loop = 0;
         while (!signal.aborted && (settings.loopCount === 0 || loop < settings.loopCount)) {
-            for (const command of record.commands) {
-                if (signal.aborted) return { status: 'cancelled' };
-                const result = await executeCommand(command, signal, context);
-                context.lastResult = result.value ?? null;
-                if (!result.ok) {
-                    if (signal.aborted) return { status: 'cancelled' };
-                    console.error(`[script] command ${command.type} failed:`, result.error);
-                    return { status: 'error', error: result.error };
-                }
+            const outcome = await executeCommandList(record.commands, signal, context);
+            if (outcome.status === 'error') {
+                console.error('[script] command block failed:', outcome.error);
+                return { status: 'error', error: outcome.error };
             }
+            if (outcome.status === 'cancelled') return { status: 'cancelled' };
             loop++;
             if (signal.aborted) return { status: 'cancelled' };
             if (settings.loopCount !== 0 && loop >= settings.loopCount) break;

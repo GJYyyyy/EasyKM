@@ -32,6 +32,7 @@ const modalTitle = computed(() => {
 })
 const alertMessage = computed(() => {
   if (moveModeOption.value) return moveModeOption.value.hint
+  if (definition.value?.hint) return definition.value.hint
   if (!definition.value?.fields.length) return '该命令没有参数，点击确定即可。'
   return ''
 })
@@ -42,12 +43,19 @@ const templateTokens = computed(() => {
   return [...new Set(names)]
 })
 
-// 部分字段只在特定来源/模式下显示，例如“设置变量”的固定值与来源变量名。
+// 部分字段只在特定来源/模式下显示，例如“设置变量”的固定值与条件右值。
+function matchesVisibleCondition(condition) {
+  const actual = params.value[condition.key]
+  if (Object.prototype.hasOwnProperty.call(condition, 'value') && actual !== condition.value) return false
+  if (Array.isArray(condition.not) && condition.not.includes(actual)) return false
+  return true
+}
+
 const visibleFields = computed(() => {
   return (definition.value?.fields || []).filter((field) => {
-    const condition = field.visibleWhen
-    if (!condition) return true
-    return params.value[condition.key] === condition.value
+    const conditions = field.visibleWhenAll
+      || (field.visibleWhen ? [field.visibleWhen] : [])
+    return conditions.every(matchesVisibleCondition)
   })
 })
 

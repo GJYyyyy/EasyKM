@@ -66,6 +66,7 @@ const customNames = new Set([
   'key-press', 'key-down', 'key-up', 'key-release-all',
   'mouse-click', 'mouse-down', 'mouse-up', 'mouse-release-all', 'mouse-wheel',
   'coord-x', 'coord-y', 'caps-lock', 'num-lock', 'case-sensitive', 'variable',
+  'if', 'if-else',
 ])
 const isCustom = computed(() => customNames.has(props.name))
 
@@ -78,6 +79,8 @@ const textIcons = {
   'num-lock': 'NUM',
   'case-sensitive': 'Aa',
   variable: 'V',
+  if: 'IF',
+  'if-else': 'E',
 }
 </script>
 

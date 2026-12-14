@@ -20,6 +20,62 @@ const variableNameMessage = '变量名只能包含字母、数字和下划线，
 // 三个输出弹窗统一使用模板插值：${lastResult} 与 ${变量名}。
 // 参数弹窗只提供可点击插入的变量按钮，不再保存额外的“来源”字段。
 
+const conditionValueSourceOptions = [
+  { value: 'lastResult', label: '上一条命令结果' },
+  { value: 'literal', label: '固定值' },
+  { value: 'variable', label: '变量' },
+]
+const conditionOperatorOptions = [
+  { value: '==', label: '等于（宽松）' },
+  { value: '!=', label: '不等于（宽松）' },
+  { value: '===', label: '严格等于' },
+  { value: '!==', label: '严格不等于' },
+  { value: '>', label: '大于' },
+  { value: '>=', label: '大于等于' },
+  { value: '<', label: '小于' },
+  { value: '<=', label: '小于等于' },
+  { value: 'isTrue', label: '为真' },
+  { value: 'isFalse', label: '为假' },
+  { value: 'contains', label: '包含' },
+]
+const conditionFields = [
+  { key: 'leftSource', label: '左值来源', type: 'select', options: conditionValueSourceOptions, required: true },
+  { key: 'leftLiteral', label: '左值', type: 'text', visibleWhenAll: [{ key: 'leftSource', value: 'literal' }], required: true },
+  {
+    key: 'leftVariable',
+    label: '左值变量名',
+    type: 'text',
+    pattern: variableNamePattern,
+    patternMessage: variableNameMessage,
+    visibleWhenAll: [{ key: 'leftSource', value: 'variable' }],
+    required: true,
+  },
+  { key: 'operator', label: '比较方式', type: 'select', options: conditionOperatorOptions, required: true },
+  { key: 'rightSource', label: '右值来源', type: 'select', options: conditionValueSourceOptions, required: true },
+  {
+    key: 'rightLiteral',
+    label: '右值',
+    type: 'text',
+    visibleWhenAll: [
+      { key: 'rightSource', value: 'literal' },
+      { key: 'operator', not: ['isTrue', 'isFalse'] },
+    ],
+    required: true,
+  },
+  {
+    key: 'rightVariable',
+    label: '右值变量名',
+    type: 'text',
+    pattern: variableNamePattern,
+    patternMessage: variableNameMessage,
+    visibleWhenAll: [
+      { key: 'rightSource', value: 'variable' },
+      { key: 'operator', not: ['isTrue', 'isFalse'] },
+    ],
+    required: true,
+  },
+]
+
 // 三个移动命令共用一个插入入口和参数弹窗，但保存时仍使用各自的 AST 类型。
 export const MOUSE_MOVE_TYPES = new Set(['moveMouseTo', 'setMousePosition', 'moveMouseRelative'])
 
@@ -123,6 +179,18 @@ export const COMMAND_GROUPS = [
         ],
       },
       {
+        type: 'if',
+        label: '如果',
+        hint: '条件成立时执行“条件成立时命令块”。子命令块会显示在主界面的该命令下方，可继续嵌套。',
+        fields: [...conditionFields],
+      },
+      {
+        type: 'ifElse',
+        label: '如果/否则',
+        hint: '条件成立时执行 thenCommands，否则执行 elseCommands。两个子命令块都显示在主界面该命令下方。',
+        fields: [...conditionFields],
+      },
+      {
         type: 'showInfo',
         label: '信息框',
         templateHint: true,
@@ -173,6 +241,11 @@ export function defaultParams(type) {
     else if (field.type === 'textarea' || field.type === 'text') params[field.key] = ''
     else params[field.key] = field.min !== undefined ? field.min : 0
   }
+  if (type === 'if' || type === 'ifElse') {
+    params.leftSource = 'lastResult'
+    params.operator = '=='
+    params.rightSource = 'literal'
+  }
   return params
 }
 
@@ -191,6 +264,20 @@ function variableSourceLabel(source) {
     literal: '固定值',
     variable: '其它变量',
   })[source] || source || '未知来源'
+}
+
+function conditionOperandText(params, side) {
+  const source = params[`${side}Source`]
+  if (source === 'lastResult') return '上一条结果'
+  if (source === 'variable') return `变量 ${params[`${side}Variable`] || '?'}`
+  return `固定值 ${shortText(params[`${side}Literal`] || '')}`
+}
+
+function conditionSummary(params) {
+  const operator = params.operator || '=='
+  if (operator === 'isTrue') return `${conditionOperandText(params, 'left')} 为真`
+  if (operator === 'isFalse') return `${conditionOperandText(params, 'left')} 为假`
+  return `${conditionOperandText(params, 'left')} ${operator} ${conditionOperandText(params, 'right')}`
 }
 
 export function commandSummary(command) {
@@ -222,6 +309,8 @@ export function commandSummary(command) {
     case 'setMouseButtonDelay': return `设置鼠标按键延迟 ${p.mind}~${p.maxd} 毫秒`
     case 'setMouseMovementDelay': return `设置鼠标移动延迟 ${p.mind}~${p.maxd} 毫秒`
     case 'setMouseMovementSpeed': return `设置鼠标移动速度 ${p.speedvalue}`
+    case 'if': return `如果 ${conditionSummary(p)}`
+    case 'ifElse': return `如果 ${conditionSummary(p)}`
     case 'setVariable': {
       if (p.source === 'literal') return `设置变量 ${p.name} = ${shortText(p.literal)}`
       if (p.source === 'variable') return `设置变量 ${p.name} = 变量 ${p.variable}`

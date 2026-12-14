@@ -48,6 +48,8 @@ const COMMAND_ICONS = {
   setMouseMovementDelay: 'move-delay',
   setMouseMovementSpeed: 'speed',
 
+  if: 'if',
+  ifElse: 'if-else',
   setVariable: 'variable',
   showInfo: 'info',
   showConfirm: 'dialog-confirm',

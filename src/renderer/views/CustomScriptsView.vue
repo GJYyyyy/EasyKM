@@ -1,13 +1,13 @@
 <script setup>
 import { computed, h, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { message, Modal } from 'ant-design-vue'
-import draggable from 'vuedraggable'
 import AppIcon from '../components/AppIcon.vue'
 import CreateScriptModal from '../components/CreateScriptModal.vue'
 import CommandParamsModal from '../components/CommandParamsModal.vue'
+import CommandList from '../components/CommandList.vue'
 import ScriptSettingsModal from '../components/ScriptSettingsModal.vue'
 import RecordScriptModal from '../components/RecordScriptModal.vue'
-import { COMMAND_GROUPS, commandSummary, defaultParams } from '../commandCatalog'
+import { COMMAND_GROUPS, defaultParams } from '../commandCatalog'
 import { commandGroupIconName, commandIconName } from '../iconCatalog'
 import {
   clearError,
@@ -21,7 +21,10 @@ import {
 const records = ref([])
 const selectedKey = ref('')
 const loading = ref(false)
-const cursorIndex = ref(0)
+const insertTarget = reactive({ commands: null, index: 0 })
+const newCommandTarget = ref(null)
+const editContext = ref(null)
+const modalAvailableVariables = ref([])
 const pendingCommandPath = ref([])
 const createOpen = ref(false)
 const commandOpen = ref(false)
@@ -76,23 +79,38 @@ const existingNamesForSelected = computed(() => {
     .filter((record) => record.source === selected.value.source && record.id !== selected.value.id)
     .map((record) => record.name)
 })
-// 参数弹窗的“可用变量”只列出当前命令之前已经设置的变量。
-const availableVariables = computed(() => {
-  const commands = selected.value?.commands || []
-  let endIndex = cursorIndex.value
-  if (editingExisting.value && editingCommand.value?.id) {
-    const index = commands.findIndex((item) => item.id === editingCommand.value.id)
-    if (index >= 0) endIndex = index
-  }
+const insertPositionLabel = computed(() => {
+  const commands = insertTarget.commands || []
+  if (!commands.length || insertTarget.index >= commands.length) return '插入位置：当前命令块末尾'
+  return `插入位置：第 ${insertTarget.index + 1} 条命令之前`
+})
+
+function setDefaultInsertTarget() {
+  const commands = selected.value?.commands || null
+  insertTarget.commands = commands
+  insertTarget.index = commands ? commands.length : 0
+}
+
+function onSelectInsert(payload) {
+  insertTarget.commands = payload.commands
+  insertTarget.index = payload.index
+}
+
+function ensureNestedBlock(command, key) {
+  if (!Array.isArray(command[key])) command[key] = []
+  return command[key]
+}
+
+function variablesBeforeInList(commands, index) {
   const names = []
-  for (const command of commands.slice(0, Math.max(0, endIndex))) {
-    const name = command.params?.name
-    if (command.type === 'setVariable' && name && name !== 'lastResult' && !names.includes(name)) {
+  for (const command of (commands || []).slice(0, index)) {
+    const name = command?.params?.name
+    if (command?.type === 'setVariable' && name && name !== 'lastResult' && !names.includes(name)) {
       names.push(name)
     }
   }
   return names
-})
+}
 
 const sourceLabel = (source) => source === 'installed' ? '安装版' : '免安装版'
 
@@ -155,7 +173,7 @@ async function chooseRecord(record) {
     const result = await selectScript({ type: 'custom', source: record.source, id: record.id })
     if (!result || result.ok === false) throw new Error(result?.error || '选择脚本失败')
     selectedKey.value = key
-    cursorIndex.value = 0
+    setDefaultInsertTarget()
     saveStatus.value = ''
     clearError()
   } catch (err) {
@@ -165,7 +183,7 @@ async function chooseRecord(record) {
 
 async function clearSelection() {
   selectedKey.value = ''
-  cursorIndex.value = 0
+  setDefaultInsertTarget()
   saveStatus.value = ''
   await selectScript(null)
 }
@@ -244,7 +262,7 @@ async function handleRecordingFinished(payload) {
   if (payload.created && payload.script) {
     await loadRecords()
     selectedKey.value = recordKey(payload.script)
-    cursorIndex.value = 0
+    setDefaultInsertTarget()
     saveStatus.value = '已自动保存'
     message.success('录制完成，脚本已生成')
     return
@@ -293,6 +311,15 @@ function insertCommand(path) {
   if (!selected.value || editingDisabled.value) return
   const type = path[1]
   const command = { id: commandId(), type, params: defaultParams(type) }
+  if (type === 'if') ensureNestedBlock(command, 'thenCommands')
+  if (type === 'ifElse') {
+    ensureNestedBlock(command, 'thenCommands')
+    ensureNestedBlock(command, 'elseCommands')
+  }
+  const commands = Array.isArray(insertTarget.commands) ? insertTarget.commands : selected.value.commands
+  const index = Math.max(0, Math.min(insertTarget.index, commands.length))
+  newCommandTarget.value = { commands, index }
+  modalAvailableVariables.value = variablesBeforeInList(commands, index)
   editingCommand.value = command
   editingExisting.value = false
   commandOpen.value = true
@@ -307,48 +334,64 @@ async function saveNewCommand(command) {
   closeCommandModal()
   const record = selected.value
   if (!record || editingDisabled.value) return
-  const index = Math.min(cursorIndex.value, record.commands.length)
-  await mutateSelected((target) => {
-    target.commands.splice(index, 0, command)
-    cursorIndex.value = index + 1
+  const target = newCommandTarget.value
+  const commands = target?.commands && Array.isArray(target.commands) ? target.commands : record.commands
+  const index = Math.max(0, Math.min(target?.index ?? commands.length, commands.length))
+  await mutateSelected(() => {
+    commands.splice(index, 0, command)
+    insertTarget.commands = commands
+    insertTarget.index = index + 1
   })
+  newCommandTarget.value = null
 }
 
-function editCommand(command) {
+function editCommandFromList(payload) {
   if (editingDisabled.value) return
   pendingCommandPath.value = []
-  editingCommand.value = JSON.parse(JSON.stringify(command))
+  editingCommand.value = JSON.parse(JSON.stringify(payload.command))
+  if (payload.command.type === 'if') ensureNestedBlock(editingCommand.value, 'thenCommands')
+  if (payload.command.type === 'ifElse') {
+    ensureNestedBlock(editingCommand.value, 'thenCommands')
+    ensureNestedBlock(editingCommand.value, 'elseCommands')
+  }
+  editContext.value = { commands: payload.commands, index: payload.index }
+  modalAvailableVariables.value = payload.availableVariables || []
   editingExisting.value = true
   commandOpen.value = true
 }
 
+function replaceCommandInList(commands, command) {
+  const index = commands.findIndex((item) => item.id === command.id)
+  if (index >= 0) {
+    commands.splice(index, 1, command)
+    return true
+  }
+  for (const item of commands) {
+    for (const key of ['thenCommands', 'elseCommands', 'bodyCommands', 'commands']) {
+      if (Array.isArray(item?.[key]) && replaceCommandInList(item[key], command)) return true
+    }
+  }
+  return false
+}
+
 async function saveExistingCommand(command) {
   closeCommandModal()
+  const context = editContext.value
   await mutateSelected((record) => {
-    const index = record.commands.findIndex((item) => item.id === command.id)
-    if (index >= 0) record.commands.splice(index, 1, command)
+    if (context?.commands && Array.isArray(context.commands)) {
+      const index = context.commands.findIndex((item) => item.id === command.id)
+      if (index >= 0) context.commands.splice(index, 1, command)
+      else if (context.index >= 0 && context.index < context.commands.length) {
+        context.commands.splice(context.index, 1, command)
+      } else context.commands.push(command)
+    } else {
+      replaceCommandInList(record.commands, command)
+    }
   })
+  editContext.value = null
 }
 
-function deleteCommand(command) {
-  if (editingDisabled.value) return
-  mutateSelected((record) => {
-    const index = record.commands.findIndex((item) => item.id === command.id)
-    if (index < 0) return
-    record.commands.splice(index, 1)
-    cursorIndex.value = Math.min(cursorIndex.value, record.commands.length)
-  })
-}
-
-function setCursor(index) {
-  if (editingDisabled.value) return
-  cursorIndex.value = Math.max(0, Math.min(index, selected.value?.commands.length || 0))
-}
-
-function onDragEnd(event) {
-  if (running.value || event.oldIndex === event.newIndex) return
-  // vuedraggable 已按拖拽结果更新 selected.commands，这里只记录位置并保存。
-  cursorIndex.value = event.newIndex + 1
+function persistStructure() {
   mutateSelected(() => {})
 }
 
@@ -416,6 +459,10 @@ async function updateCommandScrollMaxHeight() {
 
   commandScrollMaxHeight.value = Math.max(180, Math.floor(occupied))
 }
+
+watch(selectedKey, () => {
+  setDefaultInsertTarget()
+})
 
 watch([running, () => selected.value?.commands.length, () => !!selected.value], () => {
   updateCommandScrollMaxHeight()
@@ -549,51 +596,18 @@ onUnmounted(() => {
               expandTrigger="hover"
               @change="insertCommand"
             />
-            <span class="cursor-tip">插入位置：{{ cursorIndex }} 号位置之后</span>
+            <span class="cursor-tip">{{ insertPositionLabel }}</span>
           </div>
 
           <div class="command-scroll">
-          <draggable
-            :list="selected.commands"
-            item-key="id"
-            handle=".drag-handle"
-            ghost-class="command-ghost"
-            chosen-class="command-chosen"
-            :disabled="editingDisabled"
-            @end="onDragEnd"
-          >
-            <template #item="{ element, index }">
-              <div class="command-item">
-                <button
-                  type="button"
-                  class="insert-line"
-                  :class="{ current: cursorIndex === index }"
-                  :disabled="editingDisabled"
-                  @click="setCursor(index)"
-                >
-                  <span>{{ cursorIndex === index ? '当前插入位置' : '点击在此处插入' }}</span>
-                </button>
-                <div class="command-row">
-                  <span class="drag-handle" title="拖拽排序">⋮⋮</span>
-                  <span class="command-index">{{ index + 1 }}</span>
-                  <AppIcon class="command-icon" :name="commandIconName(element.type)" />
-                  <div class="command-summary">{{ commandSummary(element) }}</div>
-                  <a-button type="link" size="small" :disabled="editingDisabled" @click="editCommand(element)"><AppIcon name="edit" />编辑</a-button>
-                  <a-button type="link" size="small" danger :disabled="editingDisabled" @click="deleteCommand(element)"><AppIcon name="delete" />删除</a-button>
-                </div>
-              </div>
-            </template>
-          </draggable>
-
-          <button
-            type="button"
-            class="insert-line bottom"
-            :class="{ current: cursorIndex === selected.commands.length }"
-            :disabled="editingDisabled"
-            @click="setCursor(selected.commands.length)"
-          >
-            <span>{{ cursorIndex === selected.commands.length ? '当前插入位置' : '点击在末尾插入' }}</span>
-          </button>
+            <CommandList
+              :commands="selected.commands"
+              :disabled="editingDisabled"
+              :insert-target="insertTarget"
+              @change="persistStructure"
+              @edit="editCommandFromList"
+              @select-insert="onSelectInsert"
+            />
           </div>
 
           <div ref="actionsRef" class="editor-actions">
@@ -622,7 +636,7 @@ onUnmounted(() => {
       :open="commandOpen"
       :command="editingCommand"
       :editing="editingExisting"
-      :available-variables="availableVariables"
+      :available-variables="modalAvailableVariables"
       @close="closeCommandModal"
       @save="editingExisting ? saveExistingCommand($event) : saveNewCommand($event)"
     />

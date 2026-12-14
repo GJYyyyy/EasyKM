@@ -31,8 +31,8 @@ const VALID_COMMAND_TYPES = new Set([
     'wait', 'isKeyPressed', 'isMouseButtonPressed', 'getMouseX', 'getMouseY',
     'getCapsLock', 'getNumLock', 'setCaseSensitive', 'setKeyDelay',
     'setInputStringInterval', 'setMouseButtonDelay', 'setMouseMovementDelay', 'setMouseMovementSpeed',
-    // 编程命令：变量与输出弹窗
-    'setVariable', 'showInfo', 'showConfirm', 'showInput',
+    // 编程命令：变量、判断与输出弹窗
+    'if', 'ifElse', 'setVariable', 'showInfo', 'showConfirm', 'showInput',
 ]);
 
 // 后续判断/循环命令会带嵌套命令块；保存时递归校验白名单，避免非法类型进入脚本文件。
