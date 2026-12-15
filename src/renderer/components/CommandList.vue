@@ -131,6 +131,17 @@ function onDragEnd() {
               @request-insert="emit('request-insert', $event)"
             />
           </template>
+          <CommandList
+            v-else-if="element.type === 'while'"
+            :commands="ensureBlock(element, 'bodyCommands')"
+            title="循环体"
+            :available-variables="variablesBefore(index)"
+            :disabled="disabled"
+            :depth="depth + 1"
+            @change="emit('change')"
+            @edit="emit('edit', $event)"
+            @request-insert="emit('request-insert', $event)"
+          />
         </div>
       </template>
     </draggable>

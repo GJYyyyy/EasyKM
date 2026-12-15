@@ -50,6 +50,9 @@ const COMMAND_ICONS = {
 
   if: 'if',
   ifElse: 'if-else',
+  while: 'while',
+  break: 'break',
+  continue: 'continue',
   setVariable: 'variable',
   showInfo: 'info',
   showConfirm: 'dialog-confirm',

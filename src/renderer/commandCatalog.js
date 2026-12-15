@@ -24,6 +24,23 @@ const conditionValueSourceOptions = [
   { value: 'lastResult', label: '上一条命令结果' },
   { value: 'literal', label: '固定值' },
   { value: 'variable', label: '变量' },
+  { value: 'command', label: '即时命令结果' },
+]
+// 循环条件里 lastResult 每轮都会被循环体改写，放到最后并加 warning。
+const loopConditionValueSourceOptions = [
+  { value: 'literal', label: '固定值' },
+  { value: 'variable', label: '变量' },
+  { value: 'command', label: '即时命令结果' },
+  { value: 'lastResult', label: '上一条命令结果（谨慎使用）' },
+]
+// condition 只允许调用无副作用查询命令，避免判断时弹窗或移动鼠标。
+const conditionQueryOptions = [
+  { value: 'getMouseX', label: '获取鼠标 X 坐标' },
+  { value: 'getMouseY', label: '获取鼠标 Y 坐标' },
+  { value: 'getCapsLock', label: '查询 CapsLock 状态' },
+  { value: 'getNumLock', label: '查询 NumLock 状态' },
+  { value: 'isKeyPressed', label: '查询按键是否按下' },
+  { value: 'isMouseButtonPressed', label: '查询鼠标键是否按下' },
 ]
 const conditionOperatorOptions = [
   { value: '==', label: '等于（宽松）' },
@@ -38,43 +55,100 @@ const conditionOperatorOptions = [
   { value: 'isFalse', label: '为假' },
   { value: 'contains', label: '包含' },
 ]
-const conditionFields = [
-  { key: 'leftSource', label: '左值来源', type: 'select', options: conditionValueSourceOptions, required: true },
-  { key: 'leftLiteral', label: '左值', type: 'text', visibleWhenAll: [{ key: 'leftSource', value: 'literal' }], required: true },
-  {
-    key: 'leftVariable',
-    label: '左值变量名',
-    type: 'text',
-    pattern: variableNamePattern,
-    patternMessage: variableNameMessage,
-    visibleWhenAll: [{ key: 'leftSource', value: 'variable' }],
-    required: true,
-  },
-  { key: 'operator', label: '比较方式', type: 'select', options: conditionOperatorOptions, required: true },
-  { key: 'rightSource', label: '右值来源', type: 'select', options: conditionValueSourceOptions, required: true },
-  {
-    key: 'rightLiteral',
-    label: '右值',
-    type: 'text',
-    visibleWhenAll: [
-      { key: 'rightSource', value: 'literal' },
-      { key: 'operator', not: ['isTrue', 'isFalse'] },
-    ],
-    required: true,
-  },
-  {
-    key: 'rightVariable',
-    label: '右值变量名',
-    type: 'text',
-    pattern: variableNamePattern,
-    patternMessage: variableNameMessage,
-    visibleWhenAll: [
-      { key: 'rightSource', value: 'variable' },
-      { key: 'operator', not: ['isTrue', 'isFalse'] },
-    ],
-    required: true,
-  },
-]
+const LOOP_LAST_RESULT_WARNING = '循环中谨慎使用“上一条命令结果”：每轮判断读取的是循环体最后一条命令的结果，而不是进入循环前那条命令的结果，容易误判或死循环。需要每次重新获取鼠标位置、按键状态时，请改用“即时命令结果”。'
+
+function buildConditionFields(isLoop) {
+  const sourceOptions = isLoop ? loopConditionValueSourceOptions : conditionValueSourceOptions
+  const noUnaryOperator = { key: 'operator', not: ['isTrue', 'isFalse'] }
+  return [
+    { key: 'leftSource', label: '左值来源', type: 'select', options: sourceOptions, required: true },
+    { key: 'leftLiteral', label: '左值', type: 'text', visibleWhenAll: [{ key: 'leftSource', value: 'literal' }], required: true },
+    {
+      key: 'leftVariable',
+      label: '左值变量名',
+      type: 'text',
+      pattern: variableNamePattern,
+      patternMessage: variableNameMessage,
+      visibleWhenAll: [{ key: 'leftSource', value: 'variable' }],
+      required: true,
+    },
+    {
+      key: 'leftCommand',
+      label: '左值查询命令',
+      type: 'select',
+      options: conditionQueryOptions,
+      visibleWhenAll: [{ key: 'leftSource', value: 'command' }],
+      required: true,
+    },
+    {
+      key: 'leftKey',
+      label: '左值按键',
+      type: 'key',
+      visibleWhenAll: [{ key: 'leftSource', value: 'command' }, { key: 'leftCommand', in: ['isKeyPressed'] }],
+      required: true,
+    },
+    {
+      key: 'leftMbtn',
+      label: '左值鼠标键',
+      type: 'mouseButton',
+      visibleWhenAll: [{ key: 'leftSource', value: 'command' }, { key: 'leftCommand', in: ['isMouseButtonPressed'] }],
+      required: true,
+    },
+    { key: 'operator', label: '比较方式', type: 'select', options: conditionOperatorOptions, required: true },
+    { key: 'rightSource', label: '右值来源', type: 'select', options: sourceOptions, required: true },
+    {
+      key: 'rightLiteral',
+      label: '右值',
+      type: 'text',
+      visibleWhenAll: [{ key: 'rightSource', value: 'literal' }, noUnaryOperator],
+      required: true,
+    },
+    {
+      key: 'rightVariable',
+      label: '右值变量名',
+      type: 'text',
+      pattern: variableNamePattern,
+      patternMessage: variableNameMessage,
+      visibleWhenAll: [{ key: 'rightSource', value: 'variable' }, noUnaryOperator],
+      required: true,
+    },
+    {
+      key: 'rightCommand',
+      label: '右值查询命令',
+      type: 'select',
+      options: conditionQueryOptions,
+      visibleWhenAll: [{ key: 'rightSource', value: 'command' }, noUnaryOperator],
+      required: true,
+    },
+    {
+      key: 'rightKey',
+      label: '右值按键',
+      type: 'key',
+      visibleWhenAll: [{ key: 'rightSource', value: 'command' }, { key: 'rightCommand', in: ['isKeyPressed'] }, noUnaryOperator],
+      required: true,
+    },
+    {
+      key: 'rightMbtn',
+      label: '右值鼠标键',
+      type: 'mouseButton',
+      visibleWhenAll: [{ key: 'rightSource', value: 'command' }, { key: 'rightCommand', in: ['isMouseButtonPressed'] }, noUnaryOperator],
+      required: true,
+    },
+    ...(isLoop ? [{
+      key: 'loopLastResultWarning',
+      type: 'warning',
+      label: '',
+      message: LOOP_LAST_RESULT_WARNING,
+      visibleWhenAny: [
+        { key: 'leftSource', value: 'lastResult' },
+        { key: 'rightSource', value: 'lastResult' },
+      ],
+    }] : []),
+  ]
+}
+
+const conditionFields = buildConditionFields(false)
+const loopConditionFields = buildConditionFields(true)
 
 // 三个移动命令共用一个插入入口和参数弹窗，但保存时仍使用各自的 AST 类型。
 export const MOUSE_MOVE_TYPES = new Set(['moveMouseTo', 'setMousePosition', 'moveMouseRelative'])
@@ -191,6 +265,14 @@ export const COMMAND_GROUPS = [
         fields: [...conditionFields],
       },
       {
+        type: 'while',
+        label: '当条件成立时循环',
+        hint: '每轮先判断条件，成立时执行“循环体”。需要实时查询请用“即时命令结果”；可用“跳出循环”和“继续下一轮”控制流程。',
+        fields: [...loopConditionFields],
+      },
+      { type: 'break', label: '跳出循环', hint: '结束当前所在的最内层循环，只能在循环的命令块中使用。', fields: [] },
+      { type: 'continue', label: '继续下一轮', hint: '跳过本轮剩余命令，立即进入下一次条件判断，只能在循环的命令块中使用。', fields: [] },
+      {
         type: 'showInfo',
         label: '信息框',
         templateHint: true,
@@ -246,6 +328,13 @@ export function defaultParams(type) {
     params.operator = '=='
     params.rightSource = 'literal'
   }
+  if (type === 'while') {
+    params.leftSource = 'command'
+    params.leftCommand = 'getMouseX'
+    params.operator = '<'
+    params.rightSource = 'literal'
+    params.rightLiteral = '1000'
+  }
   return params
 }
 
@@ -266,10 +355,20 @@ function variableSourceLabel(source) {
   })[source] || source || '未知来源'
 }
 
+function conditionQueryLabel(params, side) {
+  const type = params[`${side}Command`]
+  const option = conditionQueryOptions.find((item) => item.value === type)
+  const base = option?.label || type || '未知命令'
+  if (type === 'isKeyPressed') return `${base} ${vkDisplayName(params[`${side}Key`])}`
+  if (type === 'isMouseButtonPressed') return `${base}${mouseButtonName(params[`${side}Mbtn`])}`
+  return base
+}
+
 function conditionOperandText(params, side) {
   const source = params[`${side}Source`]
   if (source === 'lastResult') return '上一条结果'
   if (source === 'variable') return `变量 ${params[`${side}Variable`] || '?'}`
+  if (source === 'command') return conditionQueryLabel(params, side)
   return `固定值 ${shortText(params[`${side}Literal`] || '')}`
 }
 
@@ -311,6 +410,9 @@ export function commandSummary(command) {
     case 'setMouseMovementSpeed': return `设置鼠标移动速度 ${p.speedvalue}`
     case 'if': return `如果 ${conditionSummary(p)}`
     case 'ifElse': return `如果 ${conditionSummary(p)}`
+    case 'while': return `当 ${conditionSummary(p)} 时循环`
+    case 'break': return '跳出循环'
+    case 'continue': return '继续下一轮'
     case 'setVariable': {
       if (p.source === 'literal') return `设置变量 ${p.name} = ${shortText(p.literal)}`
       if (p.source === 'variable') return `设置变量 ${p.name} = 变量 ${p.variable}`

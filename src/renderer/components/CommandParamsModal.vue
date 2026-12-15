@@ -18,7 +18,8 @@ const props = defineProps({
 const emit = defineEmits(['close', 'save'])
 
 const params = ref({})
-const capturing = ref(false)
+// 记录正在捕获的字段名（如 key、leftKey、rightKey），捕获结果写回该字段。
+const capturingField = ref('')
 const moveMode = ref('moveMouseTo')
 const activeTemplateField = ref('message')
 const definition = computed(() => getCommandDefinition(props.command?.type))
@@ -47,17 +48,22 @@ const templateTokens = computed(() => {
 function matchesVisibleCondition(condition) {
   const actual = params.value[condition.key]
   if (Object.prototype.hasOwnProperty.call(condition, 'value') && actual !== condition.value) return false
+  if (Array.isArray(condition.in) && !condition.in.includes(actual)) return false
   if (Array.isArray(condition.not) && condition.not.includes(actual)) return false
   return true
 }
 
 const visibleFields = computed(() => {
   return (definition.value?.fields || []).filter((field) => {
-    const conditions = field.visibleWhenAll
+    const all = field.visibleWhenAll
       || (field.visibleWhen ? [field.visibleWhen] : [])
-    return conditions.every(matchesVisibleCondition)
+    if (!all.every(matchesVisibleCondition)) return false
+    if (Array.isArray(field.visibleWhenAny) && !field.visibleWhenAny.some(matchesVisibleCondition)) return false
+    return true
   })
 })
+const inputFields = computed(() => visibleFields.value.filter((field) => field.type !== 'warning'))
+const warningFields = computed(() => visibleFields.value.filter((field) => field.type === 'warning'))
 
 function appendTemplateToken(key, name) {
   if (!name) return
@@ -100,27 +106,29 @@ watch(() => props.open, async (open) => {
 })
 
 function onCaptureKey(event) {
+  const field = capturingField.value
+  if (!field) return
   event.preventDefault()
   event.stopPropagation()
   stopCapture()
   if (event.key === 'Escape') return
-  params.value.key = event.keyCode
+  params.value[field] = event.keyCode
 }
 
 function onCaptureBlur() {
   stopCapture()
 }
 
-function startCapture() {
-  if (capturing.value) return
-  capturing.value = true
+function startCapture(fieldKey) {
+  if (!fieldKey || capturingField.value) return
+  capturingField.value = fieldKey
   document.addEventListener('keydown', onCaptureKey, true)
   window.addEventListener('blur', onCaptureBlur)
 }
 
 function stopCapture() {
-  if (!capturing.value) return
-  capturing.value = false
+  if (!capturingField.value) return
+  capturingField.value = ''
   document.removeEventListener('keydown', onCaptureKey, true)
   window.removeEventListener('blur', onCaptureBlur)
 }
@@ -163,7 +171,7 @@ function validateField(field) {
 function submit() {
   try {
     if (!definition.value || !props.command) return
-    for (const field of visibleFields.value) validateField(field)
+    for (const field of inputFields.value) validateField(field)
     if (params.value.mind !== undefined && Number(params.value.mind) > Number(params.value.maxd)) {
       throw new Error('最小延迟不能大于最大延迟')
     }
@@ -220,8 +228,16 @@ onBeforeUnmount(stopCapture)
           当前位置之前还没有设置变量；仍可手动输入变量名，运行时不存在会显示为 &lt;未定义&gt;。
         </div>
       </div>
+      <a-alert
+        v-for="field in warningFields"
+        :key="field.key"
+        type="warning"
+        :message="field.message"
+        show-icon
+        style="margin-bottom: 12px"
+      />
       <a-form-item
-        v-for="field in visibleFields"
+        v-for="field in inputFields"
         :key="field.key"
         :label="field.label"
         :required="field.required"
@@ -256,8 +272,12 @@ onBeforeUnmount(stopCapture)
         </a-select>
         <a-space v-else-if="field.type === 'key'">
           <a-input :value="vkDisplayName(params[field.key])" readonly placeholder="请点击右侧按钮选择按键" />
-          <a-button :type="capturing ? 'primary' : 'default'" :disabled="capturing" @click="startCapture">
-            <AppIcon name="capture" />{{ capturing ? '请按下按键' : '点击选择按键' }}
+          <a-button
+            :type="capturingField === field.key ? 'primary' : 'default'"
+            :disabled="!!capturingField"
+            @click="startCapture(field.key)"
+          >
+            <AppIcon name="capture" />{{ capturingField === field.key ? '请按下按键' : '点击选择按键' }}
           </a-button>
         </a-space>
         <a-input

@@ -343,7 +343,13 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
         return compare(leftNumber, rightNumber);
     }
 
-    function conditionOperand(params, side, context) {
+    // condition 里允许直接运行的命令必须无副作用，否则判断会弹窗、移动鼠标或写入状态。
+    const CONDITION_QUERY_TYPES = new Set([
+        'getMouseX', 'getMouseY', 'getCapsLock', 'getNumLock',
+        'isKeyPressed', 'isMouseButtonPressed',
+    ]);
+
+    async function conditionOperand(params, side, context, signal) {
         const source = params[`${side}Source`] || 'literal';
         if (source === 'lastResult') return ok(context.lastResult);
         if (source === 'literal') return ok(parseLiteral(params[`${side}Literal`]));
@@ -355,18 +361,27 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
             }
             return ok(context.variables[name]);
         }
+        if (source === 'command') {
+            const type = params[`${side}Command`];
+            if (!CONDITION_QUERY_TYPES.has(type)) return fail(`条件查询命令不合法: ${type || '空'}`);
+            const queryParams = {};
+            if (type === 'isKeyPressed') queryParams.key = params[`${side}Key`];
+            if (type === 'isMouseButtonPressed') queryParams.mbtn = params[`${side}Mbtn`];
+            // executeCommand 不写 lastResult，条件求值保持纯读取。
+            return await executeCommand({ type, params: queryParams }, signal, context);
+        }
         return fail(`未知条件来源: ${source}`);
     }
 
-    function evaluateCondition(params, context) {
-        const leftRet = conditionOperand(params, 'left', context);
+    async function evaluateCondition(params, context, signal) {
+        const leftRet = await conditionOperand(params, 'left', context, signal);
         if (!leftRet.ok) return leftRet;
         const operator = params.operator || '==';
 
         if (operator === 'isTrue') return ok(truthy(leftRet.value));
         if (operator === 'isFalse') return ok(!truthy(leftRet.value));
 
-        const rightRet = conditionOperand(params, 'right', context);
+        const rightRet = await conditionOperand(params, 'right', context, signal);
         if (!rightRet.ok) return rightRet;
         const left = leftRet.value;
         const right = rightRet.value;
@@ -544,7 +559,8 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
             if (command.type === 'continue') return { status: 'continue' };
 
             if (command.type === 'if' || command.type === 'ifElse') {
-                const condition = evaluateCondition(command.params || {}, context);
+                const condition = await evaluateCondition(command.params || {}, context, signal);
+                if (signal.aborted) return { status: 'cancelled' };
                 if (!condition.ok) return { status: 'error', error: condition.error };
                 context.lastResult = condition.value;
                 let block = null;
@@ -553,6 +569,23 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
                 if (!block) continue;
                 const outcome = await executeCommandList(block, signal, context);
                 if (outcome.status !== 'normal') return outcome;
+                continue;
+            }
+
+            if (command.type === 'while') {
+                while (!signal.aborted) {
+                    const condition = await evaluateCondition(command.params || {}, context, signal);
+                    if (signal.aborted) return { status: 'cancelled' };
+                    if (!condition.ok) return { status: 'error', error: condition.error };
+                    context.lastResult = condition.value;
+                    if (!truthy(condition.value)) break;
+                    if (!Array.isArray(command.bodyCommands)) continue;
+                    const outcome = await executeCommandList(command.bodyCommands, signal, context);
+                    if (outcome.status === 'break') break;
+                    if (outcome.status === 'continue') continue;
+                    if (outcome.status !== 'normal') return outcome;
+                }
+                if (signal.aborted) return { status: 'cancelled' };
                 continue;
             }
 
@@ -576,6 +609,9 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
         let loop = 0;
         while (!signal.aborted && (settings.loopCount === 0 || loop < settings.loopCount)) {
             const outcome = await executeCommandList(record.commands, signal, context);
+            if (outcome.status === 'break' || outcome.status === 'continue') {
+                return { status: 'error', error: `${outcome.status} 只能用在循环中` };
+            }
             if (outcome.status === 'error') {
                 console.error('[script] command block failed:', outcome.error);
                 return { status: 'error', error: outcome.error };
