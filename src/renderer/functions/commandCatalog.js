@@ -1,4 +1,4 @@
-import { vkDisplayName } from './store'
+import { vkDisplayName } from './keyboard'
 
 const keyField = { key: 'key', label: '按键', type: 'key', required: true }
 const mouseButtonField = { key: 'mbtn', label: '鼠标键', type: 'mouseButton', required: true }

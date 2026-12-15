@@ -2,6 +2,7 @@
 import { ref, watch, nextTick, onBeforeUnmount } from 'vue'
 import { message } from 'ant-design-vue'
 import AppIcon from './AppIcon.vue'
+import { validateScriptName } from '../functions/scriptName'
 
 const props = defineProps({
   open: { type: Boolean, default: false },
@@ -15,7 +16,6 @@ const name = ref('')
 const countdown = ref(0)
 const inputRef = ref()
 let timer = null
-const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i
 
 function localScriptName(date = new Date()) {
   const pad = (value) => String(value).padStart(2, '0')
@@ -40,17 +40,7 @@ function reset() {
 }
 
 function validateName() {
-  const trimmed = String(name.value ?? '').trim()
-  if (!trimmed) throw new Error('脚本名不能为空')
-  if ([...trimmed].length > 32) throw new Error('脚本名不能超过 32 个字符')
-  if (!/^[\u4e00-\u9fffA-Za-z0-9 _-]+$/.test(trimmed)) {
-    throw new Error('脚本名只能包含中文、字母、数字、空格、下划线和短横线')
-  }
-  if (WINDOWS_RESERVED.test(trimmed)) throw new Error('脚本名不能使用 Windows 保留名称')
-  if (props.existingNames.some((item) => String(item).trim().toLowerCase() === trimmed.toLowerCase())) {
-    throw new Error('同一来源下已存在同名脚本')
-  }
-  return trimmed
+  return validateScriptName(name.value, props.existingNames)
 }
 
 function beginCountdown() {

@@ -1,6 +1,7 @@
 <script setup>
 import { ref, watch, nextTick } from 'vue'
 import AppIcon from './AppIcon.vue'
+import { SCRIPT_NAME_HINT } from '../functions/scriptName'
 
 const props = defineProps({
   open: { type: Boolean, default: false },
@@ -66,7 +67,7 @@ async function submit() {
       </a-form-item>
       <a-alert
         type="info"
-        message="名称支持中文、字母、数字、空格、下划线和短横线；同一来源下不能重名。"
+        :message="SCRIPT_NAME_HINT"
         show-icon
       />
     </a-form>

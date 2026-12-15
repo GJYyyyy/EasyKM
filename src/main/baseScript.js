@@ -62,6 +62,10 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
         return !!current;
     }
 
+    function hasSelectedScript() {
+        return selectedKind !== null;
+    }
+
     // 只改选中项，不停止正在运行的脚本：清空与停止是两件事。
     function setSelectedScript(kind) {
         const cleared = kind === null || kind === undefined || kind === '';
@@ -679,6 +683,7 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
         configureScript,
         startSelected,
         isRunning,
+        hasSelectedScript,
     };
 }
 

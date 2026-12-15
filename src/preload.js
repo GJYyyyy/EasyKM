@@ -57,6 +57,11 @@ contextBridge.exposeInMainWorld('easykm', {
         ipcRenderer.on('navigate:settings', listener);
         return () => ipcRenderer.removeListener('navigate:settings', listener);
     },
+    onNavigateRecord: (callback) => {
+        const listener = () => callback();
+        ipcRenderer.on('navigate:record', listener);
+        return () => ipcRenderer.removeListener('navigate:record', listener);
+    },
     onScriptRunningChanged: (callback) => {
         const listener = (_event, running) => callback(running);
         ipcRenderer.on('script-running-changed', listener);

@@ -28,6 +28,13 @@ if (require('electron-squirrel-startup')) {
         }
     }
 
+    // 脚本交互只属于主窗口。设置窗口需要同步运行态和设置，但不应该
+    // 显示脚本命令弹窗、结束提示或“没有选中脚本”之类的运行提示。
+    function broadcastToMainWindow(channel, payload) {
+        const win = mainWindow;
+        if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
+    }
+
     function hideMainWindowForScript() {
         if (settings.get().hideWindowOnRun) hideMainWindow();
     }
@@ -54,7 +61,7 @@ if (require('electron-squirrel-startup')) {
 
     // 脚本弹窗命令：执行到 showInfo/showConfirm/showInput 时显示窗口并等待渲染层响应。
     const commandDialog = createCommandDialog({
-        broadcast,
+        broadcast: broadcastToMainWindow,
         showWindow: () => showMainWindow(),
         hideWindow: () => {
             if (settings.get().hideWindowOnRun && scripts.isRunning()) hideMainWindow();
@@ -64,6 +71,7 @@ if (require('electron-squirrel-startup')) {
     // 脚本运行态变化要广播给渲染层：设置页在脚本运行时表单只读。
     const scripts = createBaseScripts(easykm, (running) => {
         broadcast('script-running-changed', running);
+        refreshTrayMenu();
     }, customScripts, {
         requestDialog: commandDialog.request,
         cancelDialog: commandDialog.cancelAll,
@@ -79,13 +87,29 @@ if (require('electron-squirrel-startup')) {
 
     // 没有选中脚本时尝试启动：通知渲染层给出可见提示
     function notifyStartRejected() {
-        broadcast('start-rejected', '没有脚本被选中！');
+        broadcastToMainWindow('start-rejected', '没有脚本被选中！');
+    }
+
+    // 页面按钮、全局快捷键和托盘菜单共用同一套启停逻辑，避免三处行为分叉。
+    function startSelectedScript() {
+        const ret = scripts.startSelected();
+        if (ret && ret.started) hideMainWindowForScript();
+        if (ret && ret.started === false && ret.reason === 'no script selected') {
+            notifyStartRejected();
+        }
+        return ret;
+    }
+
+    function stopCurrentScript() {
+        return scripts.stopCurrent();
     }
 
     // 基础脚本 IPC
     ipcMain.handle('setSelectedScript', async (_event, kind) => {
         try {
-            return { ok: true, ...scripts.setSelectedScript(kind) };
+            const result = scripts.setSelectedScript(kind);
+            refreshTrayMenu();
+            return { ok: true, ...result };
         } catch (err) {
             return { ok: false, error: err.message };
         }
@@ -103,13 +127,7 @@ if (require('electron-squirrel-startup')) {
     // 页面按钮：与启动/停止快捷键走完全相同的后台逻辑
     ipcMain.handle('startSelected', async () => {
         try {
-            const ret = scripts.startSelected();
-            // 启动成功后隐藏窗口到托盘（脚本继续在后台运行）
-            if (ret && ret.started) hideMainWindowForScript();
-            // 当前脚本为 null 时启动无效，必须给用户可见反馈
-            if (ret && ret.started === false && ret.reason === 'no script selected') {
-                notifyStartRejected();
-            }
+            const ret = startSelectedScript();
             return { ok: true, ...ret };
         } catch (err) {
             return { ok: false, error: err.message };
@@ -118,7 +136,7 @@ if (require('electron-squirrel-startup')) {
 
     ipcMain.handle('stopCurrent', async () => ({
         ok: true,
-        stopped: scripts.stopCurrent(),
+        stopped: stopCurrentScript(),
     }));
 
     // 脚本弹窗响应：渲染层确定/取消后在这里唤醒等待中的命令。
@@ -186,6 +204,7 @@ if (require('electron-squirrel-startup')) {
         recordingActive = true;
         recordingModalActive = false;
         registerHotkeys();
+        refreshTrayMenu();
         hideMainWindow();
         broadcast('recording:started', { name: safeName });
         return { ok: true, started: true, name: safeName };
@@ -207,6 +226,7 @@ if (require('electron-squirrel-startup')) {
 
         recordingActive = false;
         registerHotkeys();
+        refreshTrayMenu();
         showMainWindow();
 
         const result = recorder.finish();
@@ -223,6 +243,7 @@ if (require('electron-squirrel-startup')) {
                 commands: result.commands,
             });
             scripts.setSelectedScript({ type: 'custom', source: script.source, id: script.id });
+            refreshTrayMenu();
             broadcast('recording:finished', { created: true, script });
             return { ok: true, stopped: true, created: true, script };
         } catch (err) {
@@ -290,21 +311,15 @@ if (require('electron-squirrel-startup')) {
 
     function startAction() {
         try {
-            const ret = scripts.startSelected();
+            const ret = startSelectedScript();
             console.log(`[hotkey] ${hotkeys.start} start:`, ret);
-            // 与页面「启动」按钮一致：启动成功后隐藏窗口到托盘
-            if (ret && ret.started) hideMainWindowForScript();
-            // 当前脚本为 null 时启动无效，必须给用户可见反馈
-            if (ret && ret.started === false && ret.reason === 'no script selected') {
-                notifyStartRejected();
-            }
         } catch (err) {
             console.error('[hotkey] start failed:', err);
         }
     }
 
     function stopAction() {
-        const stopped = scripts.stopCurrent();
+        const stopped = stopCurrentScript();
         console.log(`[hotkey] ${hotkeys.stop} stop:`, stopped);
     }
 
@@ -336,10 +351,13 @@ if (require('electron-squirrel-startup')) {
             return { ok: false, reason: '四个快捷键不能重复' };
         }
 
+        // 探测前先释放本应用已有的注册，避免 F7/F8 等原有快捷键
+        // 让 validate 阶段直接失败，再在清理时把真正的启动/停止键一起注销。
+        globalShortcut.unregisterAll();
         for (const [label, key] of keys) {
             const probe = () => {};
             if (!globalShortcut.register(key, probe)) {
-                for (const [, registered] of keys) globalShortcut.unregister(registered);
+                globalShortcut.unregisterAll();
                 return { ok: false, reason: `${label}键 ${key} 已被其他程序占用或不可用` };
             }
         }
@@ -348,8 +366,14 @@ if (require('electron-squirrel-startup')) {
     }
 
     function applyHotkeys(recordStartKey, recordStopKey, startKey, stopKey) {
+        const previousHotkeys = { ...hotkeys };
         const validation = validateHotkeys(recordStartKey, recordStopKey, startKey, stopKey);
-        if (!validation.ok) return validation;
+        if (!validation.ok) {
+            // 校验失败时恢复进入本次修改前的快捷键集合。
+            hotkeys = previousHotkeys;
+            registerHotkeys();
+            return validation;
+        }
         hotkeys = {
             recordStart: recordStartKey,
             recordStop: recordStopKey,
@@ -401,7 +425,7 @@ if (require('electron-squirrel-startup')) {
             return {
                 ok: false,
                 error: ret.reason,
-                hotkeys: fallback.ok ? { ...hotkeys } : null,
+                hotkeys: { ...hotkeys },
                 settings: settings.get(),
             };
         }
@@ -421,6 +445,9 @@ if (require('electron-squirrel-startup')) {
             return { ok: false, error: '脚本运行中不能修改设置', settings: settings.get() };
         }
         settings.save({ hideWindowOnRun: !!value });
+        // 设置窗口保存后重建一次全局热键，避免任何窗口切换/焦点变化
+        // 让已注册的启动/停止键失效；按钮路径不受影响，但快捷键路径必须保持一致。
+        registerHotkeys();
         broadcastSettingsChanged();
         return { ok: true, settings: settings.get() };
     });
@@ -437,6 +464,7 @@ if (require('electron-squirrel-startup')) {
             return { ok: false, error: ret.reason || 'gbil 后端不可用', backend: ret.info };
         }
         settings.save({ backend: ret.backend });
+        registerHotkeys();
         broadcastSettingsChanged();
         return { ok: true, backend: ret.info };
     });
@@ -523,11 +551,59 @@ if (require('electron-squirrel-startup')) {
         }
     }
 
+    function openRecordModalFromTray() {
+        showMainWindow();
+        broadcastToMainWindow('navigate:record');
+    }
+
+    async function toggleRecordingFromTray() {
+        if (!recordingActive) {
+            openRecordModalFromTray();
+            return;
+        }
+        try {
+            const result = await stopRecordingFlow();
+            if (!result || !result.ok) console.error('[tray] stop recording failed:', result?.error || 'unknown error');
+        } catch (err) {
+            console.error('[tray] stop recording failed:', err);
+        }
+    }
+
+    function toggleScriptFromTray() {
+        if (scripts.isRunning()) {
+            stopCurrentScript();
+            return;
+        }
+        if (!scripts.hasSelectedScript()) return;
+        try {
+            startSelectedScript();
+        } catch (err) {
+            console.error('[tray] start script failed:', err);
+        }
+    }
+
     function buildTrayMenu() {
+        const running = scripts.isRunning();
+        const selected = scripts.hasSelectedScript();
+        const scriptLabel = running
+            ? `停止脚本(${hotkeys.stop})`
+            : selected
+                ? `启动脚本(${hotkeys.start})`
+                : '启动脚本（禁用）';
+        const recordLabel = recordingActive
+            ? `停止录制(${hotkeys.recordStop})`
+            : `录制脚本(${hotkeys.recordStart})`;
+
         return Menu.buildFromTemplate([
             { label: '打开窗口', click: showMainWindow },
             { label: '设置', click: showSettingsWindow },
-            { label: `停止脚本(${hotkeys.stop})`, click: () => scripts.stopCurrent() },
+            { type: 'separator' },
+            {
+                label: scriptLabel,
+                enabled: running || selected,
+                click: toggleScriptFromTray,
+            },
+            { label: recordLabel, click: toggleRecordingFromTray },
             { type: 'separator' },
             {
                 label: '退出',

@@ -1,5 +1,5 @@
 <script setup>
-import { computed, h, nextTick, onMounted, onUnmounted, reactive, ref, Teleport, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, Teleport, watch } from 'vue'
 import { message, Modal } from 'ant-design-vue'
 import AppIcon from '../components/AppIcon.vue'
 import CreateScriptModal from '../components/CreateScriptModal.vue'
@@ -7,8 +7,11 @@ import CommandParamsModal from '../components/CommandParamsModal.vue'
 import CommandList from '../components/CommandList.vue'
 import ScriptSettingsModal from '../components/ScriptSettingsModal.vue'
 import RecordScriptModal from '../components/RecordScriptModal.vue'
-import { COMMAND_GROUPS, defaultParams } from '../commandCatalog'
-import { commandGroupIconName, commandIconName } from '../iconCatalog'
+import { defaultParams } from '../functions/commandCatalog'
+import { commandId, ensureNestedBlock, replaceCommandInList } from '../functions/commandTree'
+import { buildCommandCascaderOptions } from '../functions/commandOptions'
+import { recordKey, sourceLabel, recalculateNameConflicts, sortRecords, upsertRecord } from '../functions/scriptRecord'
+import { cssNumber, outerHeight, verticalBoxSize } from '../functions/layout'
 import {
   clearError,
   hotkeys,
@@ -52,24 +55,7 @@ const toolbarRef = ref(null)
 const actionsRef = ref(null)
 const commandScrollMaxHeight = ref(180)
 
-function optionLabel(iconName, text) {
-  return h(
-    'span',
-    { style: { display: 'inline-flex', alignItems: 'center', gap: '6px' } },
-    [h(AppIcon, { name: iconName, size: 14 }), text]
-  )
-}
-
-const COMMAND_CASCADER_OPTIONS = COMMAND_GROUPS.map((group) => ({
-  value: group.key,
-  label: optionLabel(commandGroupIconName(group.key), group.label),
-  title: group.label,
-  children: group.commands.map((command) => ({
-    value: command.type,
-    label: optionLabel(commandIconName(command.type), command.label),
-    title: command.label,
-  })),
-}))
+const COMMAND_CASCADER_OPTIONS = buildCommandCascaderOptions()
 
 const selected = computed(() => records.value.find((record) => recordKey(record) === selectedKey.value) || null)
 const running = computed(() => !!scriptRunning.value)
@@ -114,51 +100,13 @@ function closeInsertCascader() {
   insertContext.value = null
 }
 
-function ensureNestedBlock(command, key) {
-  if (!Array.isArray(command[key])) command[key] = []
-  return command[key]
-}
-
-const sourceLabel = (source) => source === 'installed' ? '安装版' : '免安装版'
-
-function recordKey(record) {
-  return record ? `${record.source}:${record.id}` : ''
-}
-
-function recalculateNameConflicts() {
-  const counts = new Map()
-  for (const record of records.value) {
-    const key = record.name.trim().toLowerCase()
-    counts.set(key, (counts.get(key) || 0) + 1)
-  }
-  for (const record of records.value) {
-    record.nameConflict = (counts.get(record.name.trim().toLowerCase()) || 0) > 1
-  }
-}
-
-function sortRecords() {
-  records.value.sort((a, b) => {
-    if (b.updatedAt !== a.updatedAt) return b.updatedAt - a.updatedAt
-    return b.createdAt - a.createdAt
-  })
-  recalculateNameConflicts()
-}
-
-function upsertRecord(record) {
-  const key = recordKey(record)
-  const index = records.value.findIndex((item) => recordKey(item) === key)
-  if (index < 0) records.value.push({ ...record })
-  else records.value.splice(index, 1, { ...records.value[index], ...record })
-  sortRecords()
-}
-
 async function loadRecords() {
   loading.value = true
   try {
     const result = await window.easykm.listCustomScripts()
     if (!result?.ok) throw new Error(result?.error || '读取脚本失败')
     records.value = result.scripts || []
-    sortRecords()
+    sortRecords(records.value)
     if (selectedKey.value && !records.value.some((record) => recordKey(record) === selectedKey.value)) {
       selectedKey.value = ''
     }
@@ -195,7 +143,7 @@ async function clearSelection() {
 
 function markChanged(record) {
   record.updatedAt = Math.max(Date.now(), Number(record.updatedAt || 0) + 1)
-  sortRecords()
+  sortRecords(records.value)
 }
 
 async function persistRecord(record) {
@@ -211,7 +159,7 @@ async function persistRecord(record) {
         commands: snapshot.commands,
       })
       if (!result?.ok) throw new Error(result?.error || '保存失败')
-      upsertRecord(result.script)
+      upsertRecord(records.value, result.script)
       if (selectedKey.value === key) saveStatus.value = '已自动保存'
       return result.script
     } catch (err) {
@@ -241,7 +189,7 @@ async function createScript(name) {
   try {
     const result = await window.easykm.createCustomScript(name)
     if (!result?.ok) throw new Error(result?.error || '创建脚本失败')
-    upsertRecord(result.script)
+    upsertRecord(records.value, result.script)
     createOpen.value = false
     await chooseRecord(result.script)
     message.success('脚本已创建')
@@ -249,6 +197,10 @@ async function createScript(name) {
     // 重名或校验失败时保留弹窗，便于直接修改。
     message.error(err.message || String(err))
   }
+}
+
+function openRecordModal() {
+  recordOpen.value = true
 }
 
 async function handleRecordStart(name) {
@@ -296,7 +248,7 @@ async function removeSelected() {
         if (!result?.ok) throw new Error(result?.error || '删除失败')
         records.value = records.value.filter((item) => recordKey(item) !== key)
         if (selectedKey.value === key) await clearSelection()
-        recalculateNameConflicts()
+        recalculateNameConflicts(records.value)
         message.success('脚本已删除')
       } catch (err) {
         message.error(err.message || String(err))
@@ -304,10 +256,6 @@ async function removeSelected() {
       }
     },
   })
-}
-
-function commandId() {
-  return `cmd_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`
 }
 
 function insertCommand(path) {
@@ -364,20 +312,6 @@ function editCommandFromList(payload) {
   commandOpen.value = true
 }
 
-function replaceCommandInList(commands, command) {
-  const index = commands.findIndex((item) => item.id === command.id)
-  if (index >= 0) {
-    commands.splice(index, 1, command)
-    return true
-  }
-  for (const item of commands) {
-    for (const key of ['thenCommands', 'elseCommands', 'bodyCommands', 'commands']) {
-      if (Array.isArray(item?.[key]) && replaceCommandInList(item[key], command)) return true
-    }
-  }
-  return false
-}
-
 async function saveExistingCommand(command) {
   closeCommandModal()
   const context = editContext.value
@@ -410,28 +344,6 @@ async function saveSettings(patch) {
     record.name = patch.name
     record.settings = patch.settings
   })
-}
-
-function cssNumber(value) {
-  const number = Number.parseFloat(value)
-  return Number.isFinite(number) ? number : 0
-}
-
-function outerHeight(element) {
-  if (!element) return 0
-  const style = getComputedStyle(element)
-  return element.getBoundingClientRect().height
-    + cssNumber(style.marginTop)
-    + cssNumber(style.marginBottom)
-}
-
-function verticalBoxSize(element) {
-  if (!element) return 0
-  const style = getComputedStyle(element)
-  return cssNumber(style.paddingTop)
-    + cssNumber(style.paddingBottom)
-    + cssNumber(style.borderTopWidth)
-    + cssNumber(style.borderBottomWidth)
 }
 
 // 命令区可用高度 = Electron 视口高度 - 页面上下面包屑/间隙 - 编辑区其它元素。
@@ -489,6 +401,9 @@ watch(recordOpen, async (open) => {
   }
 })
 
+// 在组件 setup 阶段就监听，避免托盘跳转后 onMounted 仍在异步加载脚本列表时丢事件。
+window.addEventListener('easykm:open-record-modal', openRecordModal)
+
 onMounted(async () => {
   clearError()
   await loadRecords()
@@ -512,6 +427,7 @@ onUnmounted(() => {
   if (unsubRecordingFinished) unsubRecordingFinished()
   window.easykm.setRecordingModalActive(false).catch(() => {})
   window.removeEventListener('resize', onWindowResize)
+  window.removeEventListener('easykm:open-record-modal', openRecordModal)
   // 与连点页一致：离开时只清空选中，不停止后台脚本。
   selectScript(null)
 })
@@ -544,7 +460,7 @@ onUnmounted(() => {
           <span>脚本列表</span>
           <a-button-group>
             <a-button type="primary" size="small" :disabled="running" @click="createOpen = true"><AppIcon name="plus" />新增</a-button>
-            <a-button size="small" :disabled="running" @click="recordOpen = true"><AppIcon name="record" />录制</a-button>
+            <a-button size="small" :disabled="running" @click="openRecordModal"><AppIcon name="record" />录制</a-button>
           </a-button-group>
         </div>
         <div class="script-scroll">

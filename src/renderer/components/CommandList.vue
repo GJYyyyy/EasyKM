@@ -1,8 +1,9 @@
 <script setup>
 import draggable from 'vuedraggable'
 import AppIcon from './AppIcon.vue'
-import { commandSummary } from '../commandCatalog'
-import { commandIconName } from '../iconCatalog'
+import { commandSummary } from '../functions/commandCatalog'
+import { commandIconName } from '../functions/iconCatalog'
+import { collectVariablesBefore, ensureNestedBlock } from '../functions/commandTree'
 
 defineOptions({ name: 'CommandList' })
 
@@ -27,20 +28,10 @@ function requestInsert(event, index) {
 }
 
 function variablesBefore(index) {
-  const names = [...props.availableVariables]
-  for (const command of props.commands.slice(0, index)) {
-    const name = command?.params?.name
-    if (command?.type === 'setVariable' && name && name !== 'lastResult' && !names.includes(name)) {
-      names.push(name)
-    }
-  }
-  return names
+  return collectVariablesBefore(props.commands, index, props.availableVariables)
 }
 
-function ensureBlock(command, key) {
-  if (!Array.isArray(command[key])) command[key] = []
-  return command[key]
-}
+const ensureBlock = ensureNestedBlock
 
 function requestEdit(command, index) {
   if (props.disabled) return

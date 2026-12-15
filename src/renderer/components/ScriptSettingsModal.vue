@@ -2,6 +2,8 @@
 import { reactive, watch } from 'vue'
 import { message } from 'ant-design-vue'
 import AppIcon from './AppIcon.vue'
+import DurationField from './DurationField.vue'
+import { validateScriptName } from '../functions/scriptName'
 
 const props = defineProps({
   open: { type: Boolean, default: false },
@@ -12,7 +14,6 @@ const props = defineProps({
 const emit = defineEmits(['close', 'save'])
 
 const form = reactive({ name: '', loopCount: 1, delayMs: 3000, intervalMs: 3000 })
-const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i
 
 watch(() => props.open, (open) => {
   if (!open) return
@@ -26,18 +27,7 @@ watch(() => props.open, (open) => {
 })
 
 function validateName() {
-  const trimmed = String(form.name ?? '').trim()
-  if (!trimmed) throw new Error('脚本名不能为空')
-  if ([...trimmed].length > 32) throw new Error('脚本名不能超过 32 个字符')
-  if (!/^[\u4e00-\u9fffA-Za-z0-9 _-]+$/.test(trimmed)) {
-    throw new Error('脚本名只能包含中文、字母、数字、空格、下划线和短横线')
-  }
-  if (WINDOWS_RESERVED.test(trimmed)) throw new Error('脚本名不能使用 Windows 保留名称')
-  const duplicate = props.existingNames.some(
-    (name) => String(name).trim().toLowerCase() === trimmed.toLowerCase()
-  )
-  if (duplicate) throw new Error('同一来源下已存在同名脚本')
-  return trimmed
+  return validateScriptName(form.name, props.existingNames)
 }
 
 function submit() {
@@ -82,10 +72,10 @@ function submit() {
         <a-input-number v-model:value="form.loopCount" :min="0" :precision="0" style="width: 100%" addon-after="次" />
       </a-form-item>
       <a-form-item label="启动延迟">
-        <a-input-number v-model:value="form.delayMs" :min="0" :precision="0" style="width: 100%" addon-after="毫秒" />
+        <DurationField v-model="form.delayMs" />
       </a-form-item>
       <a-form-item label="循环间隔" tooltip="仅在循环次数大于 1 或无限循环时生效">
-        <a-input-number v-model:value="form.intervalMs" :min="0" :precision="0" style="width: 100%" addon-after="毫秒" />
+        <DurationField v-model="form.intervalMs" />
       </a-form-item>
     </a-form>
     <template #footer>

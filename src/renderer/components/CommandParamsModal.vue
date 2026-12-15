@@ -1,13 +1,15 @@
 <script setup>
-import { computed, ref, watch, nextTick, onBeforeUnmount } from 'vue'
+import { computed, ref, watch, nextTick } from 'vue'
 import { message } from 'ant-design-vue'
 import AppIcon from './AppIcon.vue'
+import KeyCaptureField from './KeyCaptureField.vue'
 import {
   getCommandDefinition,
   MOUSE_MOVE_TYPES,
   MOUSE_MOVE_MODE_OPTIONS,
-} from '../commandCatalog'
-import { vkDisplayName } from '../store'
+} from '../functions/commandCatalog'
+import { cloneCommand } from '../functions/commandTree'
+import { getVisibleFields, validateField } from '../functions/formFields'
 
 const props = defineProps({
   open: { type: Boolean, default: false },
@@ -18,8 +20,6 @@ const props = defineProps({
 const emit = defineEmits(['close', 'save'])
 
 const params = ref({})
-// 记录正在捕获的字段名（如 key、leftKey、rightKey），捕获结果写回该字段。
-const capturingField = ref('')
 const moveMode = ref('moveMouseTo')
 const activeTemplateField = ref('message')
 const definition = computed(() => getCommandDefinition(props.command?.type))
@@ -44,24 +44,7 @@ const templateTokens = computed(() => {
   return [...new Set(names)]
 })
 
-// 部分字段只在特定来源/模式下显示，例如“设置变量”的固定值与条件右值。
-function matchesVisibleCondition(condition) {
-  const actual = params.value[condition.key]
-  if (Object.prototype.hasOwnProperty.call(condition, 'value') && actual !== condition.value) return false
-  if (Array.isArray(condition.in) && !condition.in.includes(actual)) return false
-  if (Array.isArray(condition.not) && condition.not.includes(actual)) return false
-  return true
-}
-
-const visibleFields = computed(() => {
-  return (definition.value?.fields || []).filter((field) => {
-    const all = field.visibleWhenAll
-      || (field.visibleWhen ? [field.visibleWhen] : [])
-    if (!all.every(matchesVisibleCondition)) return false
-    if (Array.isArray(field.visibleWhenAny) && !field.visibleWhenAny.some(matchesVisibleCondition)) return false
-    return true
-  })
-})
+const visibleFields = computed(() => getVisibleFields(definition.value?.fields, params.value))
 const inputFields = computed(() => visibleFields.value.filter((field) => field.type !== 'warning'))
 const warningFields = computed(() => visibleFields.value.filter((field) => field.type === 'warning'))
 
@@ -82,15 +65,7 @@ function onTemplateFocus(key) {
   activeTemplateField.value = key
 }
 
-function cloneCommand(command) {
-  return {
-    ...command,
-    params: { ...(command?.params || {}) },
-  }
-}
-
 watch(() => props.open, async (open) => {
-  stopCapture()
   if (!open) return
   params.value = props.command ? cloneCommand(props.command).params : {}
   activeTemplateField.value = 'message'
@@ -105,73 +80,10 @@ watch(() => props.open, async (open) => {
   await nextTick()
 })
 
-function onCaptureKey(event) {
-  const field = capturingField.value
-  if (!field) return
-  event.preventDefault()
-  event.stopPropagation()
-  stopCapture()
-  if (event.key === 'Escape') return
-  params.value[field] = event.keyCode
-}
-
-function onCaptureBlur() {
-  stopCapture()
-}
-
-function startCapture(fieldKey) {
-  if (!fieldKey || capturingField.value) return
-  capturingField.value = fieldKey
-  document.addEventListener('keydown', onCaptureKey, true)
-  window.addEventListener('blur', onCaptureBlur)
-}
-
-function stopCapture() {
-  if (!capturingField.value) return
-  capturingField.value = ''
-  document.removeEventListener('keydown', onCaptureKey, true)
-  window.removeEventListener('blur', onCaptureBlur)
-}
-
-function validateField(field) {
-  const value = params.value[field.key]
-  if (field.required && (value === '' || value === null || value === undefined)) {
-    throw new Error(`请填写${field.label}`)
-  }
-  if (field.type === 'number') {
-    const number = Number(value)
-    if (!Number.isFinite(number)) throw new Error(`${field.label}必须是数字`)
-    if (field.min !== undefined && number < field.min) throw new Error(`${field.label}不能小于 ${field.min}`)
-    if (field.max !== undefined && number > field.max) throw new Error(`${field.label}不能大于 ${field.max}`)
-    params.value[field.key] = number
-  }
-  if (field.type === 'key' && !Number.isInteger(Number(value))) {
-    throw new Error('请选择有效按键')
-  }
-  if (field.type === 'mouseButton' && ![1, 2, 3, 4, 5].includes(Number(value))) {
-    throw new Error('请选择有效鼠标键')
-  }
-  if (field.type === 'caseSensitive' && ![0, 1].includes(Number(value))) {
-    throw new Error('请选择大小写敏感状态')
-  }
-  if (field.type === 'select' && !field.options?.some((option) => option.value === value)) {
-    throw new Error(`请选择有效的${field.label}`)
-  }
-  if (field.type === 'text') {
-    const text = String(value ?? '')
-    if (field.pattern && !new RegExp(field.pattern).test(text.trim())) {
-      throw new Error(field.patternMessage || `${field.label}格式不正确`)
-    }
-    if (field.key === 'name' && text.trim() === 'lastResult') {
-      throw new Error('lastResult 是内置名称，不能作为变量名')
-    }
-  }
-}
-
 function submit() {
   try {
     if (!definition.value || !props.command) return
-    for (const field of inputFields.value) validateField(field)
+    for (const field of inputFields.value) validateField(field, params.value)
     if (params.value.mind !== undefined && Number(params.value.mind) > Number(params.value.maxd)) {
       throw new Error('最小延迟不能大于最大延迟')
     }
@@ -184,7 +96,6 @@ function submit() {
   }
 }
 
-onBeforeUnmount(stopCapture)
 </script>
 
 <template>
@@ -270,16 +181,11 @@ onBeforeUnmount(stopCapture)
           <a-select-option :value="4">滚轮上</a-select-option>
           <a-select-option :value="5">滚轮下</a-select-option>
         </a-select>
-        <a-space v-else-if="field.type === 'key'">
-          <a-input :value="vkDisplayName(params[field.key])" readonly placeholder="请点击右侧按钮选择按键" />
-          <a-button
-            :type="capturingField === field.key ? 'primary' : 'default'"
-            :disabled="!!capturingField"
-            @click="startCapture(field.key)"
-          >
-            <AppIcon name="capture" />{{ capturingField === field.key ? '请按下按键' : '点击选择按键' }}
-          </a-button>
-        </a-space>
+        <KeyCaptureField
+          v-else-if="field.type === 'key'"
+          :model-value="params[field.key]"
+          @update:model-value="params[field.key] = $event"
+        />
         <a-input
           v-else-if="field.type === 'text'"
           v-model:value="params[field.key]"
