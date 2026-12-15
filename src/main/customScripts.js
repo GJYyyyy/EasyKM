@@ -32,7 +32,7 @@ const VALID_COMMAND_TYPES = new Set([
     'getCapsLock', 'getNumLock', 'setCaseSensitive', 'setKeyDelay',
     'setInputStringInterval', 'setMouseButtonDelay', 'setMouseMovementDelay', 'setMouseMovementSpeed',
     // 编程命令：变量、判断、循环与输出弹窗
-    'if', 'ifElse', 'while', 'break', 'continue', 'setVariable', 'showInfo', 'showConfirm', 'showInput',
+    'if', 'ifElse', 'while', 'for', 'break', 'continue', 'setVariable', 'showInfo', 'showConfirm', 'showInput',
 ]);
 
 // 判断/循环命令会带嵌套命令块；保存时递归校验白名单，避免非法类型进入脚本文件。

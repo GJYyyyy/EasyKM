@@ -353,6 +353,15 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
         'isKeyPressed', 'isMouseButtonPressed',
     ]);
 
+    async function executeQueryCommand(type, params, signal, context) {
+        if (!CONDITION_QUERY_TYPES.has(type)) return fail(`条件查询命令不合法: ${type || '空'}`);
+        const queryParams = {};
+        if (type === 'isKeyPressed') queryParams.key = params.key;
+        if (type === 'isMouseButtonPressed') queryParams.mbtn = params.mbtn;
+        // 直接调用 executeCommand，不写 lastResult，保持查询为纯读取。
+        return await executeCommand({ type, params: queryParams }, signal, context);
+    }
+
     async function conditionOperand(params, side, context, signal) {
         const source = params[`${side}Source`] || 'literal';
         if (source === 'lastResult') return ok(context.lastResult);
@@ -366,13 +375,10 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
             return ok(context.variables[name]);
         }
         if (source === 'command') {
-            const type = params[`${side}Command`];
-            if (!CONDITION_QUERY_TYPES.has(type)) return fail(`条件查询命令不合法: ${type || '空'}`);
-            const queryParams = {};
-            if (type === 'isKeyPressed') queryParams.key = params[`${side}Key`];
-            if (type === 'isMouseButtonPressed') queryParams.mbtn = params[`${side}Mbtn`];
-            // executeCommand 不写 lastResult，条件求值保持纯读取。
-            return await executeCommand({ type, params: queryParams }, signal, context);
+            return await executeQueryCommand(params[`${side}Command`], {
+                key: params[`${side}Key`],
+                mbtn: params[`${side}Mbtn`],
+            }, signal, context);
         }
         return fail(`未知条件来源: ${source}`);
     }
@@ -405,6 +411,52 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
             default:
                 return fail(`未知条件操作符: ${operator}`);
         }
+    }
+
+    // 数值 for 循环：起始值包含，结束值不包含；step 为正时递增，为负时递减。
+    // 计数变量写入普通变量表，每轮开始前更新；break/continue 由命令块执行器向上传递。
+    async function executeForLoop(command, signal, context) {
+        const p = command.params || {};
+        const name = String(p.name ?? '').trim();
+        if (!isValidVariableName(name)) {
+            return { status: 'error', error: '循环变量名只能包含字母、数字和下划线，且不能以数字开头' };
+        }
+        if (name === 'lastResult') {
+            return { status: 'error', error: 'lastResult 是内置名称，不能作为循环变量名' };
+        }
+
+        let start;
+        let end;
+        let step;
+        try {
+            start = requireNumber(p.start, 'start');
+            end = requireNumber(p.end, 'end');
+            step = requireNumber(p.step, 'step');
+        } catch (err) {
+            return { status: 'error', error: err.message };
+        }
+        if (step === 0) return { status: 'error', error: '循环步长不能为 0' };
+
+        // 即使一次都不执行，也让调用方能在循环后读到起始值。
+        context.variables[name] = start;
+        let current = start;
+        while (!signal.aborted) {
+            if (step > 0 ? current >= end : current <= end) break;
+            context.variables[name] = current;
+            const outcome = await executeCommandList(command.bodyCommands, signal, context);
+            if (outcome.status === 'break') break;
+            if (outcome.status !== 'normal' && outcome.status !== 'continue') return outcome;
+
+            const next = current + step;
+            if (!Number.isFinite(next)) {
+                return { status: 'error', error: '循环计数溢出，请检查起始值、结束值和步长' };
+            }
+            if (next === current) {
+                return { status: 'error', error: '循环步长太小，无法推进计数变量' };
+            }
+            current = next;
+        }
+        return signal.aborted ? { status: 'cancelled' } : { status: 'normal' };
     }
 
     async function executeCommand(command, signal, context) {
@@ -514,6 +566,10 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
                             return fail(`变量 ${sourceName} 未定义`);
                         }
                         value = context.variables[sourceName];
+                    } else if (p.source === 'command') {
+                        const query = await executeQueryCommand(p.command, p, signal, context);
+                        if (!query.ok) return query;
+                        value = query.value;
                     } else {
                         return fail(`未知变量来源: ${p.source}`);
                     }
@@ -572,6 +628,12 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
                 else if (command.type === 'ifElse') block = command.elseCommands;
                 if (!block) continue;
                 const outcome = await executeCommandList(block, signal, context);
+                if (outcome.status !== 'normal') return outcome;
+                continue;
+            }
+
+            if (command.type === 'for') {
+                const outcome = await executeForLoop(command, signal, context);
                 if (outcome.status !== 'normal') return outcome;
                 continue;
             }

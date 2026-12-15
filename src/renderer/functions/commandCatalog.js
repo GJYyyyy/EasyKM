@@ -13,6 +13,7 @@ const variableSourceOptions = [
   { value: 'lastResult', label: '上一条命令结果' },
   { value: 'literal', label: '固定值' },
   { value: 'variable', label: '其它变量' },
+  { value: 'command', label: '即时命令结果' },
 ]
 const variableNamePattern = '^[A-Za-z_][A-Za-z0-9_]*$'
 const variableNameMessage = '变量名只能包含字母、数字和下划线，且不能以数字开头'
@@ -250,28 +251,69 @@ export const COMMAND_GROUPS = [
             visibleWhen: { key: 'source', value: 'variable' },
             required: true,
           },
+          {
+            key: 'command',
+            label: '即时查询命令',
+            type: 'select',
+            options: conditionQueryOptions,
+            visibleWhen: { key: 'source', value: 'command' },
+            required: true,
+          },
+          {
+            key: 'key',
+            label: '查询按键',
+            type: 'key',
+            visibleWhenAll: [{ key: 'source', value: 'command' }, { key: 'command', in: ['isKeyPressed'] }],
+            required: true,
+          },
+          {
+            key: 'mbtn',
+            label: '查询鼠标键',
+            type: 'mouseButton',
+            visibleWhenAll: [{ key: 'source', value: 'command' }, { key: 'command', in: ['isMouseButtonPressed'] }],
+            required: true,
+          },
         ],
       },
       {
         type: 'if',
-        label: '如果',
+        label: 'if',
         hint: '条件成立时执行“条件成立时命令块”。子命令块会显示在主界面的该命令下方，可继续嵌套。',
         fields: [...conditionFields],
       },
       {
         type: 'ifElse',
-        label: '如果/否则',
+        label: 'if else',
         hint: '条件成立时执行 thenCommands，否则执行 elseCommands。两个子命令块都显示在主界面该命令下方。',
         fields: [...conditionFields],
       },
       {
         type: 'while',
-        label: '当条件成立时循环',
+        label: 'while',
         hint: '每轮先判断条件，成立时执行“循环体”。需要实时查询请用“即时命令结果”；可用“跳出循环”和“继续下一轮”控制流程。',
         fields: [...loopConditionFields],
       },
-      { type: 'break', label: '跳出循环', hint: '结束当前所在的最内层循环，只能在循环的命令块中使用。', fields: [] },
-      { type: 'continue', label: '继续下一轮', hint: '跳过本轮剩余命令，立即进入下一次条件判断，只能在循环的命令块中使用。', fields: [] },
+      {
+        type: 'for',
+        label: 'for',
+        hint: '从起始值开始按步长递增或递减，结束值不包含。计数变量会写入变量表，可在循环体内直接引用；支持“跳出循环”和“继续下一轮”。',
+        fields: [
+          {
+            key: 'name',
+            label: '计数变量名',
+            type: 'text',
+            placeholder: '例如 i',
+            pattern: variableNamePattern,
+            patternMessage: variableNameMessage,
+            required: true,
+          },
+          { key: 'start', label: '起始值（包含）', type: 'number', required: true },
+          { key: 'end', label: '结束值（不包含）', type: 'number', required: true },
+          { key: 'step', label: '步长', type: 'number', notZero: true, required: true },
+        ],
+      },
+      { type: 'break', label: 'break', hint: '结束当前所在的最内层循环，只能在循环的命令块中使用。', fields: [] },
+      { type: 'continue', label: 'continue', hint: '跳过本轮剩余命令，立即进入下一次循环，只能在循环的命令块中使用。', fields: [] },
       {
         type: 'showInfo',
         label: '信息框',
@@ -335,6 +377,12 @@ export function defaultParams(type) {
     params.rightSource = 'literal'
     params.rightLiteral = '1000'
   }
+  if (type === 'for') {
+    params.name = 'i'
+    params.start = 0
+    params.end = 10
+    params.step = 1
+  }
   return params
 }
 
@@ -352,16 +400,23 @@ function variableSourceLabel(source) {
     lastResult: '上一条命令结果',
     literal: '固定值',
     variable: '其它变量',
+    command: '即时命令结果',
   })[source] || source || '未知来源'
 }
 
-function conditionQueryLabel(params, side) {
-  const type = params[`${side}Command`]
+function queryCommandLabel(type, params = {}) {
   const option = conditionQueryOptions.find((item) => item.value === type)
   const base = option?.label || type || '未知命令'
-  if (type === 'isKeyPressed') return `${base} ${vkDisplayName(params[`${side}Key`])}`
-  if (type === 'isMouseButtonPressed') return `${base}${mouseButtonName(params[`${side}Mbtn`])}`
+  if (type === 'isKeyPressed') return `${base} ${vkDisplayName(params.key)}`
+  if (type === 'isMouseButtonPressed') return `${base}${mouseButtonName(params.mbtn)}`
   return base
+}
+
+function conditionQueryLabel(params, side) {
+  return queryCommandLabel(params[`${side}Command`], {
+    key: params[`${side}Key`],
+    mbtn: params[`${side}Mbtn`],
+  })
 }
 
 function conditionOperandText(params, side) {
@@ -411,11 +466,20 @@ export function commandSummary(command) {
     case 'if': return `如果 ${conditionSummary(p)}`
     case 'ifElse': return `如果 ${conditionSummary(p)}`
     case 'while': return `当 ${conditionSummary(p)} 时循环`
+    case 'for': {
+      const name = p.name || '?'
+      const start = p.start ?? 0
+      const end = p.end ?? 0
+      const stepValue = Number(p.step)
+      const step = Number.isFinite(stepValue) ? stepValue : 1
+      return `for ${name}：从 ${start} 到 ${end}（不含 ${end}），步长 ${step}`
+    }
     case 'break': return '跳出循环'
     case 'continue': return '继续下一轮'
     case 'setVariable': {
       if (p.source === 'literal') return `设置变量 ${p.name} = ${shortText(p.literal)}`
       if (p.source === 'variable') return `设置变量 ${p.name} = 变量 ${p.variable}`
+      if (p.source === 'command') return `设置变量 ${p.name} = ${queryCommandLabel(p.command, p)}`
       return `设置变量 ${p.name} = 上一条命令结果`
     }
     case 'showInfo': return `信息框：${shortText(p.message)}`

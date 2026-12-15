@@ -71,7 +71,7 @@ const customNames = new Set([
   'key-press', 'key-down', 'key-up', 'key-release-all',
   'mouse-click', 'mouse-down', 'mouse-up', 'mouse-release-all', 'mouse-wheel',
   'coord-x', 'coord-y', 'caps-lock', 'num-lock', 'case-sensitive', 'variable',
-  'if', 'if-else',
+  'if', 'sliders',
 ])
 const isCustom = computed(() => customNames.has(props.name))
 
@@ -84,8 +84,6 @@ const textIcons = {
   'num-lock': 'NUM',
   'case-sensitive': 'Aa',
   variable: 'V',
-  if: 'IF',
-  'if-else': 'E',
 }
 </script>
 
@@ -131,6 +129,20 @@ const textIcons = {
       <path v-if="name === 'mouse-wheel'" d="M12 8v8m-2-6 2-2 2 2m-4 4 2 2 2-2" />
     </g>
     <circle v-else-if="name === 'record'" cx="12" cy="12" r="7" fill="currentColor" stroke="none" />
+    <g v-else-if="name === 'if'">
+      <path d="M6 4v5a4 4 0 0 0 4 4h8" />
+      <path d="M10 13v7" />
+      <path d="m14 10 4 3-4 3" />
+      <circle cx="6" cy="4" r="1.5" fill="currentColor" stroke="none" />
+      <circle cx="10" cy="20" r="1.5" fill="currentColor" stroke="none" />
+      <circle cx="18" cy="13" r="1.5" fill="currentColor" stroke="none" />
+    </g>
+    <g v-else-if="name === 'sliders'">
+      <path d="M4 6h4m4 0h8M4 12h10m4 0h2M4 18h2m4 0h10" />
+      <circle cx="10" cy="6" r="2" />
+      <circle cx="16" cy="12" r="2" />
+      <circle cx="8" cy="18" r="2" />
+    </g>
     <g v-else-if="textIcons[name]">
       <rect x="3" y="6" width="18" height="12" rx="3" />
       <text

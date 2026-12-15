@@ -31,6 +31,15 @@ function variablesBefore(index) {
   return collectVariablesBefore(props.commands, index, props.availableVariables)
 }
 
+function variablesForLoop(element, index) {
+  const names = variablesBefore(index)
+  const name = element.params?.name
+  if (element.type === 'for' && name && name !== 'lastResult' && !names.includes(name)) {
+    names.push(name)
+  }
+  return names
+}
+
 const ensureBlock = ensureNestedBlock
 
 function requestEdit(command, index) {
@@ -123,10 +132,10 @@ function onDragEnd() {
             />
           </template>
           <CommandList
-            v-else-if="element.type === 'while'"
+            v-else-if="element.type === 'while' || element.type === 'for'"
             :commands="ensureBlock(element, 'bodyCommands')"
             title="循环体"
-            :available-variables="variablesBefore(index)"
+            :available-variables="variablesForLoop(element, index)"
             :disabled="disabled"
             :depth="depth + 1"
             @change="emit('change')"

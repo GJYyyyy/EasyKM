@@ -29,6 +29,7 @@ export function validateField(field, params) {
     if (!Number.isFinite(number)) throw new Error(`${field.label}必须是数字`)
     if (field.min !== undefined && number < field.min) throw new Error(`${field.label}不能小于 ${field.min}`)
     if (field.max !== undefined && number > field.max) throw new Error(`${field.label}不能大于 ${field.max}`)
+    if (field.notZero && number === 0) throw new Error(`${field.label}不能为 0`)
     params[field.key] = number
   }
   if (field.type === 'key' && !Number.isInteger(Number(value))) {

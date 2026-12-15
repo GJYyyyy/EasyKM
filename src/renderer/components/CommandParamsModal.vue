@@ -158,7 +158,7 @@ function submit() {
           v-model:value="params[field.key]"
           :min="field.min"
           :max="field.max"
-          :precision="0"
+          :precision="field.precision"
           style="width: 100%"
         />
         <a-select v-else-if="field.type === 'caseSensitive'" v-model:value="params[field.key]" style="width: 100%">

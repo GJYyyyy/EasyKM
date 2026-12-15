@@ -269,7 +269,7 @@ function insertCommand(path) {
     ensureNestedBlock(command, 'thenCommands')
     ensureNestedBlock(command, 'elseCommands')
   }
-  if (type === 'while') ensureNestedBlock(command, 'bodyCommands')
+  if (type === 'while' || type === 'for') ensureNestedBlock(command, 'bodyCommands')
   const commands = Array.isArray(context.commands) ? context.commands : selected.value.commands
   const index = Math.max(0, Math.min(context.index, commands.length))
   newCommandTarget.value = { commands, index }
@@ -305,7 +305,7 @@ function editCommandFromList(payload) {
     ensureNestedBlock(editingCommand.value, 'thenCommands')
     ensureNestedBlock(editingCommand.value, 'elseCommands')
   }
-  if (payload.command.type === 'while') ensureNestedBlock(editingCommand.value, 'bodyCommands')
+  if (payload.command.type === 'while' || payload.command.type === 'for') ensureNestedBlock(editingCommand.value, 'bodyCommands')
   editContext.value = { commands: payload.commands, index: payload.index }
   modalAvailableVariables.value = payload.availableVariables || []
   editingExisting.value = true
