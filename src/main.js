@@ -4,7 +4,7 @@ const { createEasyKM } = require('./main/initEasyKM')
 const { createBaseScripts } = require('./main/baseScript')
 const { createSettings } = require('./main/settings')
 const { createCustomScripts } = require('./main/customScripts')
-const { createRecorder } = require('./main/recorder')
+const { createRecorder, RECORDING_MODES } = require('./main/recorder')
 const { createCommandDialog } = require('./main/commandDialog')
 
 // 判断是否是 Squirrel 安装器的启动事件，如果是，则退出应用程序
@@ -18,6 +18,7 @@ if (require('electron-squirrel-startup')) {
     const customScripts = createCustomScripts();
     const recorder = createRecorder();
     let recordingActive = false;
+    let recordingPending = null;
     let recordingModalActive = false;
     easykm.onNativeEvent('record', (event) => recorder.push(event));
 
@@ -75,6 +76,15 @@ if (require('electron-squirrel-startup')) {
     }, customScripts, {
         requestDialog: commandDialog.request,
         cancelDialog: commandDialog.cancelAll,
+        onCountdownChanged: (payload) => {
+            if (payload) {
+                showMainWindow();
+                broadcastToMainWindow('script:countdown', payload);
+                return;
+            }
+            broadcastToMainWindow('script:countdown', null);
+            if (scripts.isRunning()) hideMainWindowForScript();
+        },
         onFinished: (status, error) => {
             if (!mainWindow || mainWindow.isDestroyed()) return;
             if (!mainWindow.isVisible()) showMainWindow();
@@ -92,8 +102,10 @@ if (require('electron-squirrel-startup')) {
 
     // 页面按钮、全局快捷键和托盘菜单共用同一套启停逻辑，避免三处行为分叉。
     function startSelectedScript() {
+        if (recordingActive || recordingPending) return { started: false, reason: 'recording' };
         const ret = scripts.startSelected();
-        if (ret && ret.started) hideMainWindowForScript();
+        // 有启动等待时由倒计时回调负责显示窗口，并在等待结束后按设置隐藏。
+        if (ret && ret.started && Number(ret.delayMs) === 0) hideMainWindowForScript();
         if (ret && ret.started === false && ret.reason === 'no script selected') {
             notifyStartRejected();
         }
@@ -187,10 +199,18 @@ if (require('electron-squirrel-startup')) {
         return match ? 111 + Number(match[1]) : null;
     }
 
-    async function startRecordingFlow(name) {
+    function broadcastRecordingCountdown(pending) {
+        if (!pending || pending.cancelled) {
+            broadcastToMainWindow('recording:countdown', { remainingMs: 0, totalMs: 0 });
+            return;
+        }
+        const remainingMs = Math.max(0, pending.deadline - Date.now());
+        broadcastToMainWindow('recording:countdown', { remainingMs, totalMs: pending.delayMs });
+    }
+
+    async function beginRecording(pending) {
+        if (pending.cancelled) return { ok: true, started: false, cancelled: true };
         if (scripts.isRunning()) throw new Error('脚本运行中不能开始录制');
-        if (recorder.isActive()) throw new Error('正在录制中');
-        const safeName = customScripts.validateNewName(name);
         const settingsNow = settings.get();
         const excludedVks = [
             hotkeyToVk(settingsNow.recordStartHotkey),
@@ -198,19 +218,97 @@ if (require('electron-squirrel-startup')) {
         ].filter((vk) => vk !== null);
 
         const ret = await easykm.invokeNative('startRecording', { excludedVks });
+        if (pending.cancelled) {
+            // 停止后可能已经开始了新的录制，不能再关闭新录制的 native 钩子。
+            if (!recordingActive) {
+                try { await easykm.invokeNative('stopRecording'); } catch (_) {}
+            }
+            return { ok: true, started: false, cancelled: true };
+        }
         if (!ret || ret.ok === false) throw new Error(ret?.error || '启动录制失败');
 
-        recorder.begin(safeName);
+        recorder.begin(pending.name, pending.mode);
         recordingActive = true;
+        recordingPending = null;
         recordingModalActive = false;
         registerHotkeys();
         refreshTrayMenu();
+        broadcastRecordingCountdown(null);
         hideMainWindow();
-        broadcast('recording:started', { name: safeName });
-        return { ok: true, started: true, name: safeName };
+        broadcast('recording:started', { name: pending.name });
+        return { ok: true, started: true, name: pending.name };
+    }
+
+    async function prepareRecordingFlow(name, mode = 'all', delayMs = 3000) {
+        if (scripts.isRunning()) throw new Error('脚本运行中不能开始录制');
+        if (recordingActive || recordingPending) throw new Error('正在录制中');
+        const safeName = customScripts.validateNewName(name);
+        const recordingMode = RECORDING_MODES.has(mode) ? mode : 'all';
+        const wait = Number(delayMs);
+        if (!Number.isFinite(wait) || wait < 0) throw new Error('录制启动时间必须是非负毫秒数');
+
+        const pending = {
+            name: safeName,
+            mode: recordingMode,
+            delayMs: wait,
+            deadline: Date.now() + wait,
+            cancelled: false,
+            timer: null,
+        };
+        recordingPending = pending;
+        // 即使主窗口当前隐藏，也先显示出来展示倒计时。
+        showMainWindow();
+        registerHotkeys();
+        refreshTrayMenu();
+
+        if (wait === 0) {
+            try {
+                return await beginRecording(pending);
+            } catch (err) {
+                recordingPending = null;
+                registerHotkeys();
+                refreshTrayMenu();
+                broadcastRecordingCountdown(null);
+                throw err;
+            }
+        }
+
+        const tick = () => {
+            if (recordingPending !== pending || pending.cancelled) return;
+            broadcastRecordingCountdown(pending);
+            const remainingMs = pending.deadline - Date.now();
+            if (remainingMs <= 0) {
+                pending.timer = null;
+                beginRecording(pending).catch((err) => {
+                    if (pending.cancelled) return;
+                    recordingPending = null;
+                    registerHotkeys();
+                    refreshTrayMenu();
+                    broadcastRecordingCountdown(null);
+                    broadcast('recording:finished', { created: false, error: err.message });
+                });
+                return;
+            }
+            pending.timer = setTimeout(tick, Math.min(100, remainingMs));
+        };
+        tick();
+        return { ok: true, preparing: true };
     }
 
     async function stopRecordingFlow() {
+        if (recordingPending) {
+            const pending = recordingPending;
+            pending.cancelled = true;
+            if (pending.timer) clearTimeout(pending.timer);
+            recordingPending = null;
+            recordingModalActive = false;
+            registerHotkeys();
+            refreshTrayMenu();
+            showMainWindow();
+            broadcastRecordingCountdown(null);
+            broadcast('recording:finished', { created: false, reason: 'cancelled' });
+            return { ok: true, stopped: true, created: false, cancelled: true };
+        }
         if (!recorder.isActive()) return { ok: true, stopped: false };
         let ret;
         try {
@@ -258,9 +356,17 @@ if (require('electron-squirrel-startup')) {
         return { ok: true, active: recordingModalActive };
     });
 
-    ipcMain.handle('recording:start', async (_event, name) => {
+    ipcMain.handle('recording:prepare', async (_event, name, mode, delayMs) => {
         try {
-            return await startRecordingFlow(name);
+            return await prepareRecordingFlow(name, mode, delayMs);
+        } catch (err) {
+            return { ok: false, error: err.message };
+        }
+    });
+
+    ipcMain.handle('recording:start', async (_event, name, mode) => {
+        try {
+            return await prepareRecordingFlow(name, mode, 0);
         } catch (err) {
             return { ok: false, error: err.message };
         }
@@ -296,12 +402,18 @@ if (require('electron-squirrel-startup')) {
     };
 
     function recordingStartAction() {
-        if (!recordingModalActive || recordingActive) return;
-        broadcast('recording:start-hotkey');
+        if (recordingActive || recordingPending) return;
+        if (recordingModalActive) {
+            broadcastToMainWindow('recording:start-hotkey');
+            return;
+        }
+        // 主窗口隐藏或关闭到托盘时，F5 仍然可以打开录制弹窗。
+        // 录制名称和命令分类需要在弹窗中确认，因此这里不直接开始录制。
+        openRecordModal();
     }
 
     async function recordingStopAction() {
-        if (!recordingActive) return;
+        if (!recordingActive && !recordingPending) return;
         try {
             await stopRecordingFlow();
         } catch (err) {
@@ -323,16 +435,16 @@ if (require('electron-squirrel-startup')) {
         console.log(`[hotkey] ${hotkeys.stop} stop:`, stopped);
     }
 
-    // 录制启动键只在录制弹窗打开时注册，录制停止键只在录制过程中注册，
-    // 避免平时无意义地拦截 F5/F6。
+    // 录制启动键始终注册：弹窗未打开时用于唤起录制弹窗，弹窗打开时用于
+    // 触发倒计时；录制停止键在倒计时或录制过程中注册，确保等待期间也能停止。
     function registerHotkeys() {
         globalShortcut.unregisterAll();
         globalShortcut.register(hotkeys.start, startAction);
         globalShortcut.register(hotkeys.stop, stopAction);
-        if (recordingModalActive && !recordingActive) {
+        if (!recordingActive) {
             globalShortcut.register(hotkeys.recordStart, recordingStartAction);
         }
-        if (recordingActive) {
+        if (recordingActive || recordingPending) {
             globalShortcut.register(hotkeys.recordStop, recordingStopAction);
         }
     }
@@ -415,7 +527,7 @@ if (require('electron-squirrel-startup')) {
         if (scripts.isRunning()) {
             return { ok: false, error: '脚本运行中不能修改设置', settings: settings.get() };
         }
-        if (recordingActive) {
+        if (recordingActive || recordingPending) {
             return { ok: false, error: '录制中不能修改设置', settings: settings.get() };
         }
         const ret = applyHotkeys(recordStartKey, recordStopKey, startKey, stopKey);
@@ -551,14 +663,14 @@ if (require('electron-squirrel-startup')) {
         }
     }
 
-    function openRecordModalFromTray() {
+    function openRecordModal() {
         showMainWindow();
         broadcastToMainWindow('navigate:record');
     }
 
     async function toggleRecordingFromTray() {
-        if (!recordingActive) {
-            openRecordModalFromTray();
+        if (!recordingActive && !recordingPending) {
+            openRecordModal();
             return;
         }
         try {
@@ -590,7 +702,7 @@ if (require('electron-squirrel-startup')) {
             : selected
                 ? `启动脚本(${hotkeys.start})`
                 : '启动脚本（禁用）';
-        const recordLabel = recordingActive
+        const recordLabel = recordingActive || recordingPending
             ? `停止录制(${hotkeys.recordStop})`
             : `录制脚本(${hotkeys.recordStart})`;
 

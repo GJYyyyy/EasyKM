@@ -3,15 +3,19 @@ import { nextTick, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { message, Modal } from 'ant-design-vue'
 import CommandDialogHost from './components/CommandDialogHost.vue'
+import CountdownAlert from './components/CountdownAlert.vue'
 import {
   lastError,
   initConfigs,
   loadSettingsInfo,
   scriptRunning,
+  scriptCountdown,
+  hotkeys,
   applySettingsChanged,
 } from './store'
 
 let unsubRunning = null
+let unsubCountdown = null
 let unsubRejected = null
 let unsubSettingsChanged = null
 let unsubScriptFinished = null
@@ -32,6 +36,10 @@ onMounted(() => {
   // 脚本运行态：设置页据此禁用表单
   unsubRunning = window.easykm.onScriptRunningChanged((running) => {
     scriptRunning.value = !!running
+    if (!running) scriptCountdown.value = null
+  })
+  unsubCountdown = window.easykm.onScriptCountdown((payload) => {
+    scriptCountdown.value = payload
   })
   // 设置页独立窗口修改设置后，其它窗口同步刷新
   unsubSettingsChanged = window.easykm.onSettingsChanged(applySettingsChanged)
@@ -60,6 +68,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   if (unsubRunning) unsubRunning()
+  if (unsubCountdown) unsubCountdown()
   if (unsubRejected) unsubRejected()
   if (unsubSettingsChanged) unsubSettingsChanged()
   if (unsubScriptFinished) unsubScriptFinished()
@@ -71,6 +80,13 @@ onUnmounted(() => {
   <a-config-provider>
     <router-view />
     <CommandDialogHost v-if="!isSettingsWindow" />
+    <CountdownAlert
+      v-if="!isSettingsWindow && scriptCountdown"
+      :remaining-ms="scriptCountdown.remainingMs"
+      action="启动脚本"
+      :stop-hotkey="hotkeys.stop"
+      floating
+    />
     <a-alert
       v-if="lastError"
       type="error"

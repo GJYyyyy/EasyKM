@@ -1,7 +1,8 @@
 <script setup>
-import { ref, watch, nextTick, onBeforeUnmount } from 'vue'
+import { ref, watch, nextTick, onBeforeUnmount, onMounted } from 'vue'
 import { message } from 'ant-design-vue'
 import AppIcon from './AppIcon.vue'
+import CountdownAlert from './CountdownAlert.vue'
 import { validateScriptName } from '../functions/scriptName'
 
 const props = defineProps({
@@ -10,12 +11,19 @@ const props = defineProps({
   stopHotkey: { type: String, default: 'F6' },
   existingNames: { type: Array, default: () => [] },
 })
-const emit = defineEmits(['close', 'start'])
+const emit = defineEmits(['close', 'start', 'stop'])
 
 const name = ref('')
+const mode = ref('all')
+const delayMs = ref(3000)
 const countdown = ref(0)
+const modeOptions = [
+  { value: 'all', label: '全部' },
+  { value: 'keyboard', label: '仅键盘' },
+  { value: 'mouse', label: '仅鼠标' },
+]
 const inputRef = ref()
-let timer = null
+let unsubCountdown = null
 
 function localScriptName(date = new Date()) {
   const pad = (value) => String(value).padStart(2, '0')
@@ -28,14 +36,7 @@ function localScriptName(date = new Date()) {
   ].join('')
 }
 
-function clearTimer() {
-  if (!timer) return
-  clearInterval(timer)
-  timer = null
-}
-
 function reset() {
-  clearTimer()
   countdown.value = 0
 }
 
@@ -51,13 +52,12 @@ function beginCountdown() {
     message.error(err.message || String(err))
     return
   }
-  countdown.value = 3
-  timer = setInterval(() => {
-    countdown.value -= 1
-    if (countdown.value > 0) return
-    clearTimer()
-    emit('start', validateName())
-  }, 1000)
+  const wait = Number(delayMs.value)
+  if (!Number.isFinite(wait) || wait < 0) {
+    message.error('录制启动时间必须是非负毫秒数')
+    return
+  }
+  emit('start', { name: validateName(), mode: mode.value, delayMs: wait })
 }
 
 function cancel() {
@@ -69,13 +69,23 @@ watch(() => props.open, async (open) => {
   reset()
   if (!open) return
   name.value = localScriptName()
+  mode.value = 'all'
+  delayMs.value = 3000
   await nextTick()
   inputRef.value?.focus()
   inputRef.value?.select()
 })
 
+onMounted(() => {
+  unsubCountdown = window.easykm.onRecordingCountdown((payload) => {
+    countdown.value = Number(payload?.remainingMs || 0)
+  })
+})
+
 defineExpose({ beginCountdown })
-onBeforeUnmount(clearTimer)
+onBeforeUnmount(() => {
+  if (unsubCountdown) unsubCountdown()
+})
 </script>
 
 <template>
@@ -99,17 +109,32 @@ onBeforeUnmount(clearTimer)
         />
       </a-form-item>
 
-      <a-alert
+      <a-form-item label="录制命令" required>
+        <a-select v-model:value="mode" :options="modeOptions" :disabled="countdown > 0" />
+      </a-form-item>
+
+      <a-form-item label="录制启动时间" required>
+        <a-input-number
+          v-model:value="delayMs"
+          :min="0"
+          :precision="0"
+          :disabled="countdown > 0"
+          addon-after="毫秒"
+          style="width: 100%"
+        />
+      </a-form-item>
+
+      <CountdownAlert
         v-if="countdown > 0"
-        type="info"
-        show-icon
-        :message="`${countdown} 秒后开始录制，可使用 ${stopHotkey} 停止录制。`"
+        :remaining-ms="countdown"
+        action="开始录制"
+        :stop-hotkey="stopHotkey"
       />
       <a-alert
         v-else
         type="info"
         show-icon
-        message="开始后窗口会自动隐藏，录制期间可使用停止快捷键结束录制。"
+        message="开始后窗口会自动隐藏，录制期间可使用停止快捷键结束录制。若目标程序以管理员身份运行，EasyKM 也需以管理员身份运行，否则无法录制该窗口。"
       />
 
       <a-form-item style="margin-top: 16px; margin-bottom: 0">
@@ -117,7 +142,10 @@ onBeforeUnmount(clearTimer)
           <a-button type="primary" :disabled="countdown > 0" @click="beginCountdown">
             <AppIcon name="record" />开始录制（{{ startHotkey }}）
           </a-button>
-          <a-button :disabled="countdown > 0" @click="cancel"><AppIcon name="cancel" />取消</a-button>
+          <a-button v-if="countdown > 0" danger @click="emit('stop')">
+            <AppIcon name="stop" />停止录制（{{ stopHotkey }}）
+          </a-button>
+          <a-button v-else @click="cancel"><AppIcon name="cancel" />取消</a-button>
         </a-space>
       </a-form-item>
     </a-form>

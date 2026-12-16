@@ -24,7 +24,8 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
     const requestDialog = options.requestDialog || null;
     const cancelDialog = options.cancelDialog || (() => 0);
     const onFinished = options.onFinished || (() => {});
-    let current = null; // { kind, token, timer, durationTimer, abortController }
+    const onCountdownChanged = options.onCountdownChanged || (() => {});
+    let current = null; // { kind, token, timer, durationTimer, countdownTimer, delayResolve, abortController }
     let selectedKind = null; // string | { type:'custom', source, id } | null
     const configs = {
         spamMouseClick: { ...DEFAULT_MOUSE_CONFIG },
@@ -45,8 +46,12 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
         if (!current) return false;
         if (current.timer) clearTimeout(current.timer);
         if (current.durationTimer) clearTimeout(current.durationTimer);
+        if (current.countdownTimer) clearTimeout(current.countdownTimer);
+        const resolveDelay = current.delayResolve;
         const controller = current.abortController;
         current = null;
+        if (resolveDelay) resolveDelay(false);
+        onCountdownChanged(null);
         onRunningChanged(false);
         if (controller) controller.abort();
         // 脚本停止时，正在等待的弹窗必须立刻返回，否则 Promise 永远挂起。
@@ -64,6 +69,33 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
 
     function hasSelectedScript() {
         return selectedKind !== null;
+    }
+
+    // 启动等待由主进程管理：窗口隐藏时先显示倒计时，等待结束后再按设置隐藏。
+    // 返回 false 表示等待期间被停止；停止时会同时清理计时器并唤醒 Promise。
+    function waitForStartDelay(ms, token) {
+        return new Promise((resolve) => {
+            if (!current || current.token !== token) return resolve(false);
+            if (ms <= 0) {
+                onCountdownChanged(null);
+                return resolve(true);
+            }
+            const deadline = Date.now() + ms;
+            const tick = () => {
+                if (!current || current.token !== token) return resolve(false);
+                const remainingMs = Math.max(0, deadline - Date.now());
+                onCountdownChanged({ remainingMs, totalMs: ms });
+                if (remainingMs <= 0) {
+                    current.countdownTimer = null;
+                    current.delayResolve = null;
+                    onCountdownChanged(null);
+                    return resolve(true);
+                }
+                current.countdownTimer = setTimeout(tick, Math.min(100, remainingMs));
+            };
+            current.delayResolve = resolve;
+            tick();
+        });
     }
 
     // 只改选中项，不停止正在运行的脚本：清空与停止是两件事。
@@ -170,6 +202,8 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
             token,
             timer: null,
             durationTimer: null,
+            countdownTimer: null,
+            delayResolve: null,
             abortController: null,
         };
         onRunningChanged(true);
@@ -190,12 +224,15 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
             current.timer = setTimeout(tick, config.intervalMs);
         };
 
-        current.timer = setTimeout(tick, config.delayMs);
-        if (config.durationMs > 0) {
-            current.durationTimer = setTimeout(() => {
-                if (current && current.token === token) stopCurrent('success');
-            }, config.delayMs + config.durationMs);
-        }
+        waitForStartDelay(config.delayMs, token).then((ready) => {
+            if (!ready || !current || current.token !== token) return;
+            tick();
+            if (config.durationMs > 0) {
+                current.durationTimer = setTimeout(() => {
+                    if (current && current.token === token) stopCurrent('success');
+                }, config.durationMs);
+            }
+        });
 
         return { started: true, kind, ...config };
     }
@@ -665,8 +702,8 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
 
     async function runCustomScript(record, signal, token) {
         const settings = customScripts.normalizeSettings(record.settings);
-        await waitMs(settings.delayMs, signal);
-        if (signal.aborted) return { status: 'cancelled' };
+        const ready = await waitForStartDelay(settings.delayMs, token);
+        if (!ready || signal.aborted) return { status: 'cancelled' };
         // 变量表与 lastResult 每次运行重置一次；脚本级循环内共享同一份。
         const context = {
             lastResult: null,
@@ -701,7 +738,7 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
         const token = {};
         const abortController = new AbortController();
         const kind = `custom:${record.source}:${record.id}`;
-        current = { kind, token, timer: null, durationTimer: null, abortController };
+        current = { kind, token, timer: null, durationTimer: null, countdownTimer: null, delayResolve: null, abortController };
         onRunningChanged(true);
 
         runCustomScript(record, abortController.signal, token)
@@ -726,7 +763,7 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
                 }
             });
 
-        return { started: true, kind, scriptId: record.id, source: record.source, name: record.name };
+        return { started: true, kind, scriptId: record.id, source: record.source, name: record.name, delayMs: customScripts.normalizeSettings(record.settings).delayMs };
     }
 
     function startSelected() {

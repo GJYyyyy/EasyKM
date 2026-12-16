@@ -38,6 +38,7 @@ const settingsOpen = ref(false)
 const recordOpen = ref(false)
 const recordModalRef = ref(null)
 let unsubRecordingHotkey = null
+let unsubRecordingStarted = null
 let unsubRecordingFinished = null
 const editingCommand = ref(null)
 const editingExisting = ref(false)
@@ -203,11 +204,23 @@ function openRecordModal() {
   recordOpen.value = true
 }
 
-async function handleRecordStart(name) {
+async function handleRecordStart(payload) {
+  const name = typeof payload === 'string' ? payload : payload?.name
+  const mode = typeof payload === 'string' ? 'all' : payload?.mode
+  const delayMs = typeof payload === 'string' ? 3000 : payload?.delayMs
   try {
-    const result = await window.easykm.startRecording(name)
+    const result = await window.easykm.prepareRecording(name, mode, delayMs)
     if (!result || result.ok === false) throw new Error(result?.error || '开始录制失败')
-    recordOpen.value = false
+    if (result.started) recordOpen.value = false
+  } catch (err) {
+    message.error(err.message || String(err))
+  }
+}
+
+async function stopRecording() {
+  try {
+    const result = await window.easykm.stopRecording()
+    if (!result || result.ok === false) throw new Error(result?.error || '停止录制失败')
   } catch (err) {
     message.error(err.message || String(err))
   }
@@ -225,6 +238,10 @@ async function handleRecordingFinished(payload) {
   }
   if (payload.reason === 'empty') {
     message.warning('未录制到操作，未生成脚本')
+    return
+  }
+  if (payload.reason === 'cancelled') {
+    message.info('已取消录制')
     return
   }
   if (payload.error) message.error(payload.error)
@@ -417,6 +434,9 @@ onMounted(async () => {
   unsubRecordingHotkey = window.easykm.onRecordingStartHotkey(() => {
     if (recordOpen.value) recordModalRef.value?.beginCountdown()
   })
+  unsubRecordingStarted = window.easykm.onRecordingStarted(() => {
+    recordOpen.value = false
+  })
   unsubRecordingFinished = window.easykm.onRecordingFinished(handleRecordingFinished)
   window.addEventListener('resize', onWindowResize)
   await updateCommandScrollMaxHeight()
@@ -424,6 +444,7 @@ onMounted(async () => {
 
 onUnmounted(() => {
   if (unsubRecordingHotkey) unsubRecordingHotkey()
+  if (unsubRecordingStarted) unsubRecordingStarted()
   if (unsubRecordingFinished) unsubRecordingFinished()
   window.easykm.setRecordingModalActive(false).catch(() => {})
   window.removeEventListener('resize', onWindowResize)
@@ -550,6 +571,7 @@ onUnmounted(() => {
       :existing-names="records.map((item) => item.name)"
       @close="recordOpen = false"
       @start="handleRecordStart"
+      @stop="stopRecording"
     />
     <CommandParamsModal
       :open="commandOpen"

@@ -27,6 +27,7 @@ export const lastError = ref('')
 // 并通过 script-running-changed 事件实时更新。
 export const hotkeys = reactive({ recordStart: 'F5', recordStop: 'F6', start: 'F7', stop: 'F8' })
 export const scriptRunning = ref(false)
+export const scriptCountdown = ref(null)
 export const settingsInfo = reactive({
   settings: {
     recordStartHotkey: 'F5',

@@ -1,6 +1,15 @@
 // 将 native 上报的全局键鼠事件转换为自定义脚本 AST。
 // 录制结果只使用按下/释放、等待、滚轮和绝对定位命令，不生成“点击”类命令。
 
+const RECORDING_MODES = new Set(['all', 'keyboard', 'mouse']);
+
+function eventMatchesMode(event, mode) {
+    if (mode === 'all') return true;
+    if (mode === 'keyboard') return event.kind === 'keyDown' || event.kind === 'keyUp';
+    if (mode === 'mouse') return typeof event.kind === 'string' && event.kind.startsWith('mouse');
+    return false;
+}
+
 // 低级钩子上报的是左右键专用 VK（如 162=左 Ctrl），后端 byValue 接口
 // 接受通用 VK（17=Ctrl）。录制时统一归一化，避免回放无效。
 function normalizeVk(vk) {
@@ -10,16 +19,20 @@ function normalizeVk(vk) {
 function createRecorder() {
     let active = false;
     let name = '';
+    let mode = 'all';
     let events = [];
 
-    function begin(scriptName) {
+    function begin(scriptName, recordingMode = 'all') {
+        if (!RECORDING_MODES.has(recordingMode)) throw new Error(`未知录制命令分类: ${recordingMode}`);
         active = true;
         name = scriptName;
+        mode = recordingMode;
         events = [];
     }
 
     function push(event) {
         if (!active || !event || typeof event !== 'object') return;
+        if (!eventMatchesMode(event, mode)) return;
         events.push(event);
     }
 
@@ -109,6 +122,7 @@ function createRecorder() {
     function cancel() {
         active = false;
         name = '';
+        mode = 'all';
         events = [];
     }
 
@@ -119,4 +133,4 @@ function createRecorder() {
     return { begin, push, finish, cancel, isActive };
 }
 
-module.exports = { createRecorder };
+module.exports = { createRecorder, RECORDING_MODES };

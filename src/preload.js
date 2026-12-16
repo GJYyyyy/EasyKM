@@ -10,7 +10,8 @@ contextBridge.exposeInMainWorld('easykm', {
 
     // 录制
     setRecordingModalActive: (active) => ipcRenderer.invoke('recording:setModalActive', active),
-    startRecording: (name) => ipcRenderer.invoke('recording:start', name),
+    prepareRecording: (name, mode, delayMs) => ipcRenderer.invoke('recording:prepare', name, mode, delayMs),
+    startRecording: (name, mode) => ipcRenderer.invoke('recording:start', name, mode),
     stopRecording: () => ipcRenderer.invoke('recording:stop'),
 
     // 自定义脚本
@@ -67,10 +68,20 @@ contextBridge.exposeInMainWorld('easykm', {
         ipcRenderer.on('script-running-changed', listener);
         return () => ipcRenderer.removeListener('script-running-changed', listener);
     },
+    onScriptCountdown: (callback) => {
+        const listener = (_event, payload) => callback(payload);
+        ipcRenderer.on('script:countdown', listener);
+        return () => ipcRenderer.removeListener('script:countdown', listener);
+    },
     onRecordingStartHotkey: (callback) => {
         const listener = () => callback();
         ipcRenderer.on('recording:start-hotkey', listener);
         return () => ipcRenderer.removeListener('recording:start-hotkey', listener);
+    },
+    onRecordingCountdown: (callback) => {
+        const listener = (_event, payload) => callback(payload);
+        ipcRenderer.on('recording:countdown', listener);
+        return () => ipcRenderer.removeListener('recording:countdown', listener);
     },
     onRecordingStarted: (callback) => {
         const listener = (_event, payload) => callback(payload);
