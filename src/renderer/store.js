@@ -46,6 +46,7 @@ export const settingsInfo = reactive({
     ready: false,
   },
   hotkeyOptions: [],
+  isAdmin: false,
 })
 
 function applySettingsPayload(payload) {
@@ -53,6 +54,7 @@ function applySettingsPayload(payload) {
   settingsInfo.settings = payload.settings || settingsInfo.settings
   settingsInfo.hotkeyOptions = payload.hotkeyOptions || settingsInfo.hotkeyOptions
   settingsInfo.backend = payload.backend || settingsInfo.backend
+  settingsInfo.isAdmin = !!payload.isAdmin
   if (payload.hotkeys) {
     hotkeys.recordStart = payload.hotkeys.recordStart
     hotkeys.recordStop = payload.hotkeys.recordStop

@@ -6,6 +6,7 @@ const { createSettings } = require('./main/settings')
 const { createCustomScripts } = require('./main/customScripts')
 const { createRecorder, RECORDING_MODES } = require('./main/recorder')
 const { createCommandDialog } = require('./main/commandDialog')
+const { isAdmin } = require('./main/adminStatus')
 
 // 判断是否是 Squirrel 安装器的启动事件，如果是，则退出应用程序
 if (require('electron-squirrel-startup')) {
@@ -48,6 +49,7 @@ if (require('electron-squirrel-startup')) {
             backend: easykm.getBackendInfo(),
             scriptRunning: scripts.isRunning(),
             hotkeyOptions: settings.HOTKEY_OPTIONS,
+            isAdmin: isAdmin(),
         };
     }
 
@@ -57,6 +59,7 @@ if (require('electron-squirrel-startup')) {
             hotkeys: { ...hotkeys },
             backend: easykm.getBackendInfo(),
             scriptRunning: scripts.isRunning(),
+            isAdmin: isAdmin(),
         });
     }
 

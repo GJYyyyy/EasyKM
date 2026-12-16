@@ -16,6 +16,7 @@ import {
   clearError,
   hotkeys,
   scriptRunning,
+  settingsInfo,
   selectScript,
   startScript,
   stopScript,
@@ -568,6 +569,7 @@ onUnmounted(() => {
       :open="recordOpen"
       :start-hotkey="hotkeys.recordStart"
       :stop-hotkey="hotkeys.recordStop"
+      :is-admin="settingsInfo.isAdmin"
       :existing-names="records.map((item) => item.name)"
       @close="recordOpen = false"
       @start="handleRecordStart"

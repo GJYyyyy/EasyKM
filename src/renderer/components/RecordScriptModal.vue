@@ -9,6 +9,7 @@ const props = defineProps({
   open: { type: Boolean, default: false },
   startHotkey: { type: String, default: 'F5' },
   stopHotkey: { type: String, default: 'F6' },
+  isAdmin: { type: Boolean, default: false },
   existingNames: { type: Array, default: () => [] },
 })
 const emit = defineEmits(['close', 'start', 'stop'])
@@ -131,10 +132,16 @@ onBeforeUnmount(() => {
         :stop-hotkey="stopHotkey"
       />
       <a-alert
-        v-else
+        v-else-if="isAdmin"
         type="info"
         show-icon
-        message="开始后窗口会自动隐藏，录制期间可使用停止快捷键结束录制。若目标程序以管理员身份运行，EasyKM 也需以管理员身份运行，否则无法录制该窗口。"
+        message="开始后窗口会自动隐藏，录制期间可使用停止快捷键结束录制。"
+      />
+      <a-alert
+        v-else
+        type="warning"
+        show-icon
+        message="当前以普通权限运行，无法录制以管理员身份运行的窗口，相关热键也可能失效。如需录制这类窗口，请退出后以管理员身份重新启动 EasyKM。"
       />
 
       <a-form-item style="margin-top: 16px; margin-bottom: 0">
