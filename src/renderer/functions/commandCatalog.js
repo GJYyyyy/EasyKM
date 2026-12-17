@@ -151,6 +151,44 @@ function buildConditionFields(isLoop) {
 const conditionFields = buildConditionFields(false)
 const loopConditionFields = buildConditionFields(true)
 
+// switch 的匹配表达式：复用条件单侧操作数的来源（上一条结果/固定值/变量/即时查询），
+// 字段名统一用 expression 前缀，与执行器 operandValue(p, 'expression', ...) 对应。
+const expressionFields = [
+  { key: 'expressionSource', label: '匹配值来源', type: 'select', options: conditionValueSourceOptions, required: true },
+  { key: 'expressionLiteral', label: '匹配值', type: 'text', visibleWhenAll: [{ key: 'expressionSource', value: 'literal' }], required: true },
+  {
+    key: 'expressionVariable',
+    label: '匹配值变量名',
+    type: 'text',
+    pattern: variableNamePattern,
+    patternMessage: variableNameMessage,
+    visibleWhenAll: [{ key: 'expressionSource', value: 'variable' }],
+    required: true,
+  },
+  {
+    key: 'expressionCommand',
+    label: '匹配值查询命令',
+    type: 'select',
+    options: conditionQueryOptions,
+    visibleWhenAll: [{ key: 'expressionSource', value: 'command' }],
+    required: true,
+  },
+  {
+    key: 'expressionKey',
+    label: '查询按键',
+    type: 'key',
+    visibleWhenAll: [{ key: 'expressionSource', value: 'command' }, { key: 'expressionCommand', in: ['isKeyPressed'] }],
+    required: true,
+  },
+  {
+    key: 'expressionMbtn',
+    label: '查询鼠标键',
+    type: 'mouseButton',
+    visibleWhenAll: [{ key: 'expressionSource', value: 'command' }, { key: 'expressionCommand', in: ['isMouseButtonPressed'] }],
+    required: true,
+  },
+]
+
 // 三个移动命令共用一个插入入口和参数弹窗，但保存时仍使用各自的 AST 类型。
 export const MOUSE_MOVE_TYPES = new Set(['moveMouseTo', 'setMousePosition', 'moveMouseRelative'])
 
@@ -288,6 +326,12 @@ export const COMMAND_GROUPS = [
         fields: [...conditionFields],
       },
       {
+        type: 'switch',
+        label: 'switch',
+        hint: '计算“匹配值”，从上到下按宽松相等匹配各分支，命中后执行该分支命令块并跳出 switch（不穿透）；都不匹配时执行默认分支。分支可增删，子命令块显示在主界面该命令下方，可继续嵌套。',
+        fields: [...expressionFields],
+      },
+      {
         type: 'while',
         label: 'while',
         hint: '每轮先判断条件，成立时执行“循环体”。需要实时查询请用“即时命令结果”；可用“跳出循环”和“继续下一轮”控制流程。',
@@ -312,7 +356,7 @@ export const COMMAND_GROUPS = [
           { key: 'step', label: '步长', type: 'number', notZero: true, required: true },
         ],
       },
-      { type: 'break', label: 'break', hint: '结束当前所在的最内层循环，只能在循环的命令块中使用。', fields: [] },
+      { type: 'break', label: 'break', hint: '结束当前所在的最内层循环；在 switch 分支内则只跳出 switch 本身。', fields: [] },
       { type: 'continue', label: 'continue', hint: '跳过本轮剩余命令，立即进入下一次循环，只能在循环的命令块中使用。', fields: [] },
       {
         type: 'showInfo',
@@ -383,6 +427,9 @@ export function defaultParams(type) {
     params.end = 10
     params.step = 1
   }
+  if (type === 'switch') {
+    params.expressionSource = 'lastResult'
+  }
   return params
 }
 
@@ -427,6 +474,19 @@ function conditionOperandText(params, side) {
   return `固定值 ${shortText(params[`${side}Literal`] || '')}`
 }
 
+function expressionOperandText(params) {
+  const source = params.expressionSource
+  if (source === 'variable') return `变量 ${params.expressionVariable || '?'}`
+  if (source === 'command') {
+    return queryCommandLabel(params.expressionCommand, {
+      key: params.expressionKey,
+      mbtn: params.expressionMbtn,
+    })
+  }
+  if (source === 'literal') return `固定值 ${shortText(params.expressionLiteral || '')}`
+  return '上一条结果'
+}
+
 function conditionSummary(params) {
   const operator = params.operator || '=='
   if (operator === 'isTrue') return `${conditionOperandText(params, 'left')} 为真`
@@ -466,6 +526,12 @@ export function commandSummary(command) {
     case 'if': return `如果 ${conditionSummary(p)}`
     case 'ifElse': return `如果 ${conditionSummary(p)}`
     case 'while': return `当 ${conditionSummary(p)} 时循环`
+    case 'switch': {
+      const cases = Array.isArray(command.cases) ? command.cases : []
+      const parts = cases.map((item) => `当 ${shortText(item?.value ?? '')}`)
+      const defaultText = Array.isArray(command.defaultCommands) && command.defaultCommands.length ? ' / 默认' : ''
+      return `switch 匹配 ${expressionOperandText(p)}：${parts.join(' / ') || '空分支'}${defaultText}`
+    }
     case 'for': {
       const name = p.name || '?'
       const start = p.start ?? 0

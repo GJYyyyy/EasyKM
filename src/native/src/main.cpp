@@ -416,6 +416,13 @@ int main(int argc, char** argv) {
         std::string recorderError;
         recorder::stop(recorderError);
     }
+    // 兜底释放脚本残留的按键/鼠标键：正常停止路径由主进程发 releaseall 命令完成，
+    // 这里防御 JS 命令未送达（如 native 先收到 shutdown）的情况，必须在 closedevice
+    // 之前执行，因为 gbil 后端的释放依赖设备仍处于连接状态。
+    if (g_backend) {
+        g_backend->releaseallkey();
+        g_backend->releaseallmousebutton();
+    }
     if (g_usingGbil) {
         if (gbilApi().closedevice) gbilApi().closedevice();
         unloadGbilDll();

@@ -41,6 +41,18 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
         return n;
     }
 
+    // 释放脚本运行期间残留的按下状态（keyDown / mouseDown 未在脚本内配对释放）。
+    // 用 native 的 releaseall 命令一次性清空按键与鼠标键。这里不等待结果：
+    // 停止流程不能被 IPC 阻塞，且命令按顺序写入 native stdin，会在 shutdown 之前执行。
+    function releaseHeldInputs() {
+        for (const method of ['releaseallkey', 'releaseallmousebutton']) {
+            try {
+                const ret = easykm.invokeNative(method);
+                if (ret && typeof ret.catch === 'function') ret.catch(() => {});
+            } catch (_) { /* native 不可用时忽略：退出清理仍有兜底 */ }
+        }
+    }
+
     // finishStatus: 'stopped' 手动停止（默认）、'success' 正常结束、'error' 失败、'silent' 不提示。
     function stopCurrent(finishStatus = 'stopped', error = '') {
         if (!current) return false;
@@ -54,6 +66,8 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
         onCountdownChanged(null);
         onRunningChanged(false);
         if (controller) controller.abort();
+        // 释放脚本可能残留的按键 / 鼠标键按下状态。
+        releaseHeldInputs();
         // 脚本停止时，正在等待的弹窗必须立刻返回，否则 Promise 永远挂起。
         try { cancelDialog(); } catch (err) { console.error('[script] cancel dialog failed:', err); }
         if (finishStatus !== 'silent') {
@@ -399,25 +413,31 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
         return await executeCommand({ type, params: queryParams }, signal, context);
     }
 
-    async function conditionOperand(params, side, context, signal) {
-        const source = params[`${side}Source`] || 'literal';
+    // 通用操作数解析：condition 的左右值与 switch 的匹配表达式共用。
+    // prefix 为字段名前缀（left / right / expression），label 用于报错文案。
+    async function operandValue(params, prefix, context, signal, label) {
+        const source = params[`${prefix}Source`] || 'literal';
         if (source === 'lastResult') return ok(context.lastResult);
-        if (source === 'literal') return ok(parseLiteral(params[`${side}Literal`]));
+        if (source === 'literal') return ok(parseLiteral(params[`${prefix}Literal`]));
         if (source === 'variable') {
-            const name = String(params[`${side}Variable`] ?? '').trim();
-            if (!isValidVariableName(name)) return fail(`条件${side === 'left' ? '左' : '右'}变量名不合法`);
+            const name = String(params[`${prefix}Variable`] ?? '').trim();
+            if (!isValidVariableName(name)) return fail(`${label}变量名不合法`);
             if (!Object.prototype.hasOwnProperty.call(context.variables, name)) {
-                return fail(`条件变量 ${name} 未定义`);
+                return fail(`${label}变量 ${name} 未定义`);
             }
             return ok(context.variables[name]);
         }
         if (source === 'command') {
-            return await executeQueryCommand(params[`${side}Command`], {
-                key: params[`${side}Key`],
-                mbtn: params[`${side}Mbtn`],
+            return await executeQueryCommand(params[`${prefix}Command`], {
+                key: params[`${prefix}Key`],
+                mbtn: params[`${prefix}Mbtn`],
             }, signal, context);
         }
-        return fail(`未知条件来源: ${source}`);
+        return fail(`未知${label}来源: ${source}`);
+    }
+
+    async function conditionOperand(params, side, context, signal) {
+        return operandValue(params, side, context, signal, `条件${side === 'left' ? '左' : '右'}`);
     }
 
     async function evaluateCondition(params, context, signal) {
@@ -494,6 +514,34 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
             current = next;
         }
         return signal.aborted ? { status: 'cancelled' } : { status: 'normal' };
+    }
+
+    // switch：解析匹配表达式，用与条件相同的温和相等匹配 case。
+    // - 命中后执行该 case 的 commands，然后跳出 switch（默认不穿透）。
+    // - case 内的 break 只跳出 switch 本身，不透传到外层循环；continue 向上传递。
+    // - 无匹配时执行 defaultCommands。lastResult 更新为匹配表达式的值。
+    async function executeSwitch(command, signal, context) {
+        const p = command.params || {};
+        const expr = await operandValue(p, 'expression', context, signal, '匹配值');
+        if (!expr.ok) return { status: 'error', error: expr.error };
+        context.lastResult = expr.value ?? null;
+
+        const cases = Array.isArray(command.cases) ? command.cases : [];
+        for (const item of cases) {
+            if (!item || typeof item !== 'object') continue;
+            const caseValue = parseLiteral(item.value);
+            if (!looseEqualValue(expr.value, caseValue)) continue;
+            const outcome = await executeCommandList(item.commands, signal, context);
+            // break 已在命令块执行时转化为 'break' 状态，这里消费掉，避免穿透外层循环。
+            if (outcome.status === 'break') return { status: 'normal' };
+            return outcome;
+        }
+        if (Array.isArray(command.defaultCommands)) {
+            const outcome = await executeCommandList(command.defaultCommands, signal, context);
+            if (outcome.status === 'break') return { status: 'normal' };
+            return outcome;
+        }
+        return { status: 'normal' };
     }
 
     async function executeCommand(command, signal, context) {
@@ -675,6 +723,12 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
                 continue;
             }
 
+            if (command.type === 'switch') {
+                const outcome = await executeSwitch(command, signal, context);
+                if (outcome.status !== 'normal') return outcome;
+                continue;
+            }
+
             if (command.type === 'while') {
                 while (!signal.aborted) {
                     const condition = await evaluateCondition(command.params || {}, context, signal);
@@ -760,6 +814,8 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
                 if (current && current.token === token) {
                     current = null;
                     onRunningChanged(false);
+                    // 自然结束（success/error）不经过 stopCurrent，需在此释放残留的按键/鼠标键。
+                    releaseHeldInputs();
                 }
             });
 

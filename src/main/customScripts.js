@@ -31,12 +31,12 @@ const VALID_COMMAND_TYPES = new Set([
     'wait', 'isKeyPressed', 'isMouseButtonPressed', 'getMouseX', 'getMouseY',
     'getCapsLock', 'getNumLock', 'setCaseSensitive', 'setKeyDelay',
     'setInputStringInterval', 'setMouseButtonDelay', 'setMouseMovementDelay', 'setMouseMovementSpeed',
-    // 编程命令：变量、判断、循环与输出弹窗
-    'if', 'ifElse', 'while', 'for', 'break', 'continue', 'setVariable', 'showInfo', 'showConfirm', 'showInput',
+    // 编程命令：变量、判断、循环、分支与输出弹窗
+    'if', 'ifElse', 'switch', 'while', 'for', 'break', 'continue', 'setVariable', 'showInfo', 'showConfirm', 'showInput',
 ]);
 
-// 判断/循环命令会带嵌套命令块；保存时递归校验白名单，避免非法类型进入脚本文件。
-const NESTED_COMMAND_FIELDS = ['thenCommands', 'elseCommands', 'bodyCommands', 'commands'];
+// 判断/循环/分支命令会带嵌套命令块；保存时递归校验白名单，避免非法类型进入脚本文件。
+const NESTED_COMMAND_FIELDS = ['thenCommands', 'elseCommands', 'bodyCommands', 'defaultCommands', 'commands'];
 
 const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
 
@@ -177,6 +177,21 @@ function createCustomScripts() {
             const normalized = { id, type: command.type, params };
             for (const field of NESTED_COMMAND_FIELDS) {
                 if (command[field] !== undefined) normalized[field] = normalizeCommands(command[field]);
+            }
+            // switch 的匹配表达式字段与其它命令一样放在 params 里，无需额外处理。
+            // cases 是 [{ value, commands }]：校验每个分支的值与嵌套命令块。
+            if (command.type === 'switch') {
+                if (Array.isArray(command.cases)) {
+                    normalized.cases = command.cases.map((item) => {
+                        const entry = item && typeof item === 'object' ? item : {};
+                        return {
+                            value: entry.value === undefined || entry.value === null ? '' : String(entry.value),
+                            commands: normalizeCommands(entry.commands),
+                        };
+                    });
+                } else {
+                    normalized.cases = [];
+                }
             }
             return normalized;
         });

@@ -9,6 +9,19 @@ export function ensureNestedBlock(command, key) {
   return command[key]
 }
 
+// switch 默认带一个可编辑分支（值为空表示匹配空字符串，可随时增删）。
+export function ensureSwitchBranches(command) {
+  if (!Array.isArray(command.cases) || command.cases.length === 0) {
+    command.cases = [{ value: '', commands: [] }]
+  }
+  for (const branch of command.cases) {
+    if (!branch || typeof branch !== 'object') continue
+    if (!Array.isArray(branch.commands)) branch.commands = []
+  }
+  if (!Array.isArray(command.defaultCommands)) command.defaultCommands = []
+  return command.cases
+}
+
 // 收集当前命令之前可用的变量名：内置 lastResult + 外部传入 + 前面的 setVariable。
 export function collectVariablesBefore(commands, index, availableVariables = []) {
   const names = [...availableVariables]
@@ -28,7 +41,7 @@ export function cloneCommand(command) {
   }
 }
 
-const NESTED_FIELDS = ['thenCommands', 'elseCommands', 'bodyCommands', 'commands']
+const NESTED_FIELDS = ['thenCommands', 'elseCommands', 'bodyCommands', 'defaultCommands', 'commands']
 
 export function replaceCommandInList(commands, command) {
   const index = commands.findIndex((item) => item.id === command.id)
@@ -39,6 +52,12 @@ export function replaceCommandInList(commands, command) {
   for (const item of commands) {
     for (const key of NESTED_FIELDS) {
       if (Array.isArray(item?.[key]) && replaceCommandInList(item[key], command)) return true
+    }
+    // switch 的分支命令块藏在 cases[].commands 里。
+    if (Array.isArray(item?.cases)) {
+      for (const branch of item.cases) {
+        if (Array.isArray(branch?.commands) && replaceCommandInList(branch.commands, command)) return true
+      }
     }
   }
   return false

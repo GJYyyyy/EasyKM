@@ -42,6 +42,27 @@ function variablesForLoop(element, index) {
 
 const ensureBlock = ensureNestedBlock
 
+function switchCases(element) {
+  if (!Array.isArray(element.cases)) element.cases = []
+  if (!Array.isArray(element.defaultCommands)) element.defaultCommands = []
+  return element.cases
+}
+
+function addSwitchCase(element) {
+  if (props.disabled) return
+  const cases = switchCases(element)
+  cases.push({ value: '', commands: [] })
+  emit('change')
+}
+
+function removeSwitchCase(element, index) {
+  if (props.disabled) return
+  const cases = switchCases(element)
+  if (index < 0 || index >= cases.length) return
+  cases.splice(index, 1)
+  emit('change')
+}
+
 function requestEdit(command, index) {
   if (props.disabled) return
   emit('edit', {
@@ -142,6 +163,58 @@ function onDragEnd() {
             @edit="emit('edit', $event)"
             @request-insert="emit('request-insert', $event)"
           />
+          <div v-else-if="element.type === 'switch'" class="switch-blocks">
+            <div
+              v-for="(branch, branchIndex) in switchCases(element)"
+              :key="branchIndex"
+              class="switch-case"
+            >
+              <div class="switch-case-header">
+                <span class="block-title">分支 {{ branchIndex + 1 }}</span>
+                <a-input
+                  v-model:value="branch.value"
+                  class="switch-case-value"
+                  placeholder="匹配值，如 1 / true / 文本"
+                  :disabled="disabled"
+                  @change="emit('change')"
+                />
+                <a-button
+                  type="link"
+                  size="small"
+                  danger
+                  :disabled="disabled"
+                  @click="removeSwitchCase(element, branchIndex)"
+                >删除分支</a-button>
+              </div>
+              <CommandList
+                :commands="ensureBlock(branch, 'commands')"
+                title="命中时执行"
+                :available-variables="variablesBefore(index)"
+                :disabled="disabled"
+                :depth="depth + 1"
+                @change="emit('change')"
+                @edit="emit('edit', $event)"
+                @request-insert="emit('request-insert', $event)"
+              />
+            </div>
+            <a-button
+              type="dashed"
+              size="small"
+              class="switch-add-case"
+              :disabled="disabled"
+              @click="addSwitchCase(element)"
+            >+ 添加分支</a-button>
+            <CommandList
+              :commands="ensureBlock(element, 'defaultCommands')"
+              title="默认分支（都不匹配时执行）"
+              :available-variables="variablesBefore(index)"
+              :disabled="disabled"
+              :depth="depth + 1"
+              @change="emit('change')"
+              @edit="emit('edit', $event)"
+              @request-insert="emit('request-insert', $event)"
+            />
+          </div>
         </div>
       </template>
     </draggable>
@@ -275,5 +348,38 @@ function onDragEnd() {
 
 .command-chosen {
   border-color: #1677ff;
+}
+
+.switch-blocks {
+  margin: 6px 0 6px 18px;
+}
+
+.switch-case {
+  margin-bottom: 10px;
+  padding: 8px;
+  border: 1px solid #f0f0f0;
+  border-radius: 6px;
+  background: #fafafa;
+}
+
+.switch-case-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.switch-case-header .block-title {
+  margin-bottom: 0;
+  flex-shrink: 0;
+}
+
+.switch-case-value {
+  max-width: 240px;
+  flex: 1;
+}
+
+.switch-add-case {
+  margin-bottom: 8px;
 }
 </style>

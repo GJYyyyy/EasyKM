@@ -50,6 +50,7 @@ const COMMAND_ICONS = {
 
   if: 'if',
   ifElse: 'if',
+  switch: 'if',
   while: 'while',
   for: 'while',
   break: 'break',
