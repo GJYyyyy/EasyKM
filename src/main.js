@@ -645,12 +645,15 @@ if (require('electron-squirrel-startup')) {
             minHeight: 360,
             resizable: true,
             icon: iconPath(),
-            title: '设置',
+            title: `设置 · EasyKM ${app.getVersion()}`,
             webPreferences: {
                 preload: path.join(__dirname, 'preload.cjs')
             }
         });
         settingsWindow = win;
+
+        // 阻止页面 <title> 覆盖窗口标题，保留带版本号的标题。
+        win.on('page-title-updated', (event) => event.preventDefault());
 
         win.on('closed', () => {
             if (settingsWindow === win) settingsWindow = null;
@@ -749,11 +752,15 @@ if (require('electron-squirrel-startup')) {
             height: 320,
             resizable: true,
             icon: iconPath(),
+            title: `EasyKM ${app.getVersion()}`,
             webPreferences: {
                 preload: path.join(__dirname, 'preload.cjs')
             }
         })
         mainWindow = win;
+
+        // 阻止页面 <title> 覆盖窗口标题，保留带版本号的标题。
+        win.on('page-title-updated', (event) => event.preventDefault());
 
         // 点 X 不退出应用，隐藏到托盘；真正退出只走托盘菜单的「退出」
         win.on('close', (e) => {
