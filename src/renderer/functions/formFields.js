@@ -44,7 +44,7 @@ export function validateField(field, params) {
   if (field.type === 'select' && !field.options?.some((option) => option.value === value)) {
     throw new Error(`请选择有效的${field.label}`)
   }
-  if (field.type === 'text') {
+  if (field.type === 'text' || field.type === 'variable') {
     const text = String(value ?? '')
     if (field.pattern && !new RegExp(field.pattern).test(text.trim())) {
       throw new Error(field.patternMessage || `${field.label}格式不正确`)

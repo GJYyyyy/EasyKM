@@ -10,6 +10,7 @@ import {
 } from '../functions/commandCatalog'
 import { cloneCommand } from '../functions/commandTree'
 import { getVisibleFields, validateField } from '../functions/formFields'
+import { classifyLiteralType } from '../functions/literalType'
 
 const props = defineProps({
   open: { type: Boolean, default: false },
@@ -39,14 +40,41 @@ const alertMessage = computed(() => {
 })
 
 const hasTemplateHint = computed(() => definition.value?.templateHint === true)
+const literalTypeText = computed(() => classifyLiteralType(params.value.literal))
 const templateTokens = computed(() => {
   const names = ['lastResult', ...props.availableVariables.filter((name) => name !== 'lastResult')]
   return [...new Set(names)]
 })
+const variableOptions = computed(() => {
+  const names = Array.from(new Set((props.availableVariables || [])
+    .map((name) => String(name ?? '').trim())
+    .filter((name) => name && name !== 'lastResult')))
+  names.sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }))
+  return names.map((name) => ({ value: name, label: name }))
+})
+
+function filterVariableOption(input, option) {
+  const keyword = String(input ?? '').trim().toLowerCase()
+  if (!keyword) return true
+  return String(option?.value ?? option?.label ?? '').toLowerCase().includes(keyword)
+}
 
 const visibleFields = computed(() => getVisibleFields(definition.value?.fields, params.value))
 const inputFields = computed(() => visibleFields.value.filter((field) => field.type !== 'warning'))
 const warningFields = computed(() => visibleFields.value.filter((field) => field.type === 'warning'))
+// 条件命令（if/ifElse/while）的字段带 column 标记，弹窗用左/中/右三栏 + divider 展示。
+const conditionLayout = computed(() => (definition.value?.fields || []).some((field) => field.column))
+const modalWidth = computed(() => (conditionLayout.value ? 800 : 520))
+const formSections = computed(() => {
+  if (!conditionLayout.value) {
+    return [{ key: 'default', title: '', fields: inputFields.value, emptyText: '' }]
+  }
+  return [
+    { key: 'left', title: '左值', fields: inputFields.value.filter((field) => field.column === 'left') },
+    { key: 'operator', title: '比较', fields: inputFields.value.filter((field) => field.column === 'operator') },
+    { key: 'right', title: '右值', fields: inputFields.value.filter((field) => field.column === 'right'), emptyText: '当前比较方式不需要右值' },
+  ]
+})
 
 function appendTemplateToken(key, name) {
   if (!name) return
@@ -106,6 +134,7 @@ function submit() {
   <a-modal
     :open="open"
     :title="modalTitle"
+    :width="modalWidth"
     ok-text="确定"
     cancel-text="取消"
     @ok="submit"
@@ -123,7 +152,7 @@ function submit() {
           </a-select-option>
         </a-select>
       </a-form-item>
-      <a-alert v-if="alertMessage" type="info" :message="alertMessage" show-icon />
+      <a-alert v-if="alertMessage" type="info" :message="alertMessage" show-icon class="params-hint-alert" />
       <div v-if="hasTemplateHint" class="template-helper">
         <a-alert
           type="info"
@@ -151,59 +180,95 @@ function submit() {
         show-icon
         style="margin-bottom: 12px"
       />
-      <a-form-item
-        v-for="field in inputFields"
-        :key="field.key"
-        :label="field.label"
-        :required="field.required"
-      >
-        <a-input-number
-          v-if="field.type === 'number'"
-          v-model:value="params[field.key]"
-          :min="field.min"
-          :max="field.max"
-          :precision="field.precision"
-          style="width: 100%"
-        />
-        <a-select v-else-if="field.type === 'caseSensitive'" v-model:value="params[field.key]" style="width: 100%">
-          <a-select-option :value="1">开启</a-select-option>
-          <a-select-option :value="0">关闭</a-select-option>
-        </a-select>
-        <a-select v-else-if="field.type === 'select'" v-model:value="params[field.key]" style="width: 100%">
-          <a-select-option
-            v-for="option in field.options || []"
-            :key="option.value"
-            :value="option.value"
-          >
-            {{ option.label }}
-          </a-select-option>
-        </a-select>
-        <a-select v-else-if="field.type === 'mouseButton'" v-model:value="params[field.key]" style="width: 100%">
-          <a-select-option :value="1">左键</a-select-option>
-          <a-select-option :value="2">右键</a-select-option>
-          <a-select-option :value="3">中键</a-select-option>
-          <a-select-option :value="4">滚轮上</a-select-option>
-          <a-select-option :value="5">滚轮下</a-select-option>
-        </a-select>
-        <KeyCaptureField
-          v-else-if="field.type === 'key'"
-          :model-value="params[field.key]"
-          @update:model-value="params[field.key] = $event"
-        />
-        <a-input
-          v-else-if="field.type === 'text'"
-          v-model:value="params[field.key]"
-          :placeholder="field.placeholder || '请输入内容'"
-          @focus="onTemplateFocus(field.key)"
-        />
-        <a-textarea
-          v-else-if="field.type === 'textarea'"
-          v-model:value="params[field.key]"
-          :auto-size="{ minRows: 3, maxRows: 6 }"
-          :placeholder="field.placeholder || '请输入内容'"
-          @focus="onTemplateFocus(field.key)"
-        />
-      </a-form-item>
+      <div :class="conditionLayout ? 'condition-grid' : ''">
+        <template v-for="(section, index) in formSections" :key="section.key">
+          <a-divider
+            v-if="conditionLayout && index > 0"
+            type="vertical"
+            class="condition-divider"
+          />
+          <div :class="conditionLayout ? 'condition-col' : ''">
+            <div v-if="section.title" class="condition-col-title">{{ section.title }}</div>
+            <a-form-item
+              v-for="field in section.fields"
+              :key="field.key"
+              :label="field.label"
+              :required="field.required"
+            >
+              <a-input-number
+                v-if="field.type === 'number'"
+                v-model:value="params[field.key]"
+                :min="field.min"
+                :max="field.max"
+                :precision="field.precision"
+                style="width: 100%"
+              />
+              <a-select v-else-if="field.type === 'caseSensitive'" v-model:value="params[field.key]" style="width: 100%">
+                <a-select-option :value="1">开启</a-select-option>
+                <a-select-option :value="0">关闭</a-select-option>
+              </a-select>
+              <a-select v-else-if="field.type === 'select'" v-model:value="params[field.key]" style="width: 100%">
+                <a-select-option
+                  v-for="option in field.options || []"
+                  :key="option.value"
+                  :value="option.value"
+                >
+                  {{ option.label }}
+                </a-select-option>
+              </a-select>
+              <a-select
+                v-else-if="field.type === 'variable' && !field.allowCreate"
+                v-model:value="params[field.key]"
+                show-search
+                :options="variableOptions"
+                :filter-option="filterVariableOption"
+                placeholder="搜索或选择变量名"
+                style="width: 100%"
+              />
+              <a-auto-complete
+                v-else-if="field.type === 'variable'"
+                v-model:value="params[field.key]"
+                :options="variableOptions"
+                :filter-option="filterVariableOption"
+                :placeholder="field.placeholder || '输入或选择变量名'"
+                style="width: 100%"
+              />
+              <a-select v-else-if="field.type === 'mouseButton'" v-model:value="params[field.key]" style="width: 100%">
+                <a-select-option :value="1">左键</a-select-option>
+                <a-select-option :value="2">右键</a-select-option>
+                <a-select-option :value="3">中键</a-select-option>
+                <a-select-option :value="4">滚轮上</a-select-option>
+                <a-select-option :value="5">滚轮下</a-select-option>
+              </a-select>
+              <KeyCaptureField
+                v-else-if="field.type === 'key'"
+                :model-value="params[field.key]"
+                @update:model-value="params[field.key] = $event"
+              />
+              <a-input
+                v-else-if="field.type === 'text'"
+                v-model:value="params[field.key]"
+                :placeholder="field.placeholder || '请输入内容'"
+                @focus="onTemplateFocus(field.key)"
+              >
+                <template v-if="field.showLiteralType" #suffix>
+                  <span class="literal-type">{{ literalTypeText }}</span>
+                </template>
+              </a-input>
+              <a-textarea
+                v-else-if="field.type === 'textarea'"
+                v-model:value="params[field.key]"
+                :auto-size="{ minRows: 3, maxRows: 6 }"
+                :placeholder="field.placeholder || '请输入内容'"
+                @focus="onTemplateFocus(field.key)"
+              />
+            </a-form-item>
+            <div v-if="section.emptyText && !section.fields.length" class="condition-empty">
+              {{ section.emptyText }}
+            </div>
+          </div>
+        </template>
+      </div>
     </a-form>
     <template #footer>
       <a-space>
@@ -230,5 +295,57 @@ function submit() {
   margin-top: 8px;
   color: #8c8c8c;
   font-size: 12px;
+}
+
+.literal-type {
+  color: var(--ant-color-text-tertiary);
+  font-size: 12px;
+  user-select: none;
+  pointer-events: none;
+}
+
+.params-hint-alert {
+  margin-bottom: 16px;
+}
+
+.condition-grid {
+  display: flex;
+  align-items: stretch;
+}
+
+.condition-col {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.condition-grid :deep(.condition-divider.ant-divider-vertical) {
+  height: auto;
+  align-self: stretch;
+  margin: 0 14px;
+}
+
+.condition-col-title {
+  margin-bottom: 10px;
+  color: var(--ant-color-text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.condition-col :deep(.ant-form-item) {
+  margin-bottom: 14px;
+}
+
+.condition-col :deep(.ant-form-item:last-child) {
+  margin-bottom: 0;
+}
+
+.condition-empty {
+  padding: 24px 8px;
+  border: 1px dashed var(--ant-color-border);
+  border-radius: 6px;
+  color: var(--ant-color-text-tertiary);
+  font-size: 12px;
+  text-align: center;
 }
 </style>

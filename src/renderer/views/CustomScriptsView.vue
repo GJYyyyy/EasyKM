@@ -7,7 +7,7 @@ import CommandParamsModal from '../components/CommandParamsModal.vue'
 import CommandList from '../components/CommandList.vue'
 import ScriptSettingsModal from '../components/ScriptSettingsModal.vue'
 import RecordScriptModal from '../components/RecordScriptModal.vue'
-import { defaultParams } from '../functions/commandCatalog'
+import { defaultParams, getCommandDefinition } from '../functions/commandCatalog'
 import { commandId, ensureNestedBlock, ensureSwitchBranches, replaceCommandInList } from '../functions/commandTree'
 import { buildCommandCascaderOptions } from '../functions/commandOptions'
 import { recordKey, sourceLabel, recalculateNameConflicts, sortRecords, upsertRecord } from '../functions/scriptRecord'
@@ -47,6 +47,38 @@ const saveStatus = ref('')
 const savingKeys = reactive(new Set())
 const saveQueues = new Map()
 
+// 撤回/重做历史：按命令树 JSON 快照记录，仅响应命令内容变化；设置/重命名不进入历史。
+const HISTORY_LIMIT = 50
+const undoStack = ref([])
+const redoStack = ref([])
+const lastCommandsSnapshot = ref('')
+let restoringHistory = false
+let historyApplying = false
+
+function snapshotCommands(record) {
+  return JSON.stringify(record?.commands || [])
+}
+
+function resetHistory() {
+  undoStack.value = []
+  redoStack.value = []
+  lastCommandsSnapshot.value = selected.value ? snapshotCommands(selected.value) : ''
+}
+
+function recordHistoryIfChanged(record) {
+  if (restoringHistory) return
+  const snapshot = snapshotCommands(record)
+  if (!lastCommandsSnapshot.value) {
+    lastCommandsSnapshot.value = snapshot
+    return
+  }
+  if (snapshot === lastCommandsSnapshot.value) return
+  undoStack.value.push(lastCommandsSnapshot.value)
+  if (undoStack.value.length > HISTORY_LIMIT) undoStack.value.shift()
+  redoStack.value = []
+  lastCommandsSnapshot.value = snapshot
+}
+
 const rootRef = ref(null)
 const breadcrumbRef = ref(null)
 const emptyAlertRef = ref(null)
@@ -62,6 +94,8 @@ const running = computed(() => !!scriptRunning.value)
 const selectedSaving = computed(() => !!selectedKey.value && savingKeys.has(selectedKey.value))
 const editingDisabled = computed(() => running.value || selectedSaving.value)
 const canStart = computed(() => !!selected.value?.commands.length && !running.value)
+const canUndo = computed(() => !!selected.value && !editingDisabled.value && undoStack.value.length > 0)
+const canRedo = computed(() => !!selected.value && !editingDisabled.value && redoStack.value.length > 0)
 const existingNamesForSelected = computed(() => {
   if (!selected.value) return []
   return records.value
@@ -110,6 +144,7 @@ async function loadRecords() {
     if (selectedKey.value && !records.value.some((record) => recordKey(record) === selectedKey.value)) {
       selectedKey.value = ''
     }
+    resetHistory()
   } catch (err) {
     message.error(err.message || String(err))
   } finally {
@@ -176,6 +211,7 @@ async function persistRecord(record) {
 async function mutateSelected(mutator) {
   if (!selected.value || editingDisabled.value) return
   mutator(selected.value)
+  recordHistoryIfChanged(selected.value)
   markChanged(selected.value)
   if (selectedKey.value) saveStatus.value = '保存中…'
   try {
@@ -183,6 +219,64 @@ async function mutateSelected(mutator) {
   } catch (err) {
     message.error(err.message || String(err))
   }
+}
+
+async function applyHistorySnapshot(target) {
+  restoringHistory = true
+  try {
+    await mutateSelected((record) => {
+      record.commands = JSON.parse(target)
+    })
+  } finally {
+    restoringHistory = false
+  }
+}
+
+async function undo() {
+  if (historyApplying || !selected.value || editingDisabled.value || !undoStack.value.length) return
+  historyApplying = true
+  try {
+    const current = snapshotCommands(selected.value)
+    const target = undoStack.value[undoStack.value.length - 1]
+    undoStack.value.pop()
+    redoStack.value.push(current)
+    lastCommandsSnapshot.value = target
+    await applyHistorySnapshot(target)
+  } finally {
+    historyApplying = false
+  }
+}
+
+async function redo() {
+  if (historyApplying || !selected.value || editingDisabled.value || !redoStack.value.length) return
+  historyApplying = true
+  try {
+    const current = snapshotCommands(selected.value)
+    const target = redoStack.value[redoStack.value.length - 1]
+    redoStack.value.pop()
+    undoStack.value.push(current)
+    lastCommandsSnapshot.value = target
+    await applyHistorySnapshot(target)
+  } finally {
+    historyApplying = false
+  }
+}
+
+function isEditableTarget(target) {
+  if (!target || !(target instanceof Element)) return false
+  const tag = target.tagName
+  return tag === 'INPUT' || tag === 'TEXTAREA' || target.isContentEditable
+}
+
+function onHistoryKeydown(event) {
+  if (!selected.value || editingDisabled.value) return
+  if (commandOpen.value || settingsOpen.value || createOpen.value || recordOpen.value || insertCascaderOpen.value) return
+  if (isEditableTarget(event.target)) return
+  if (!(event.ctrlKey || event.metaKey) || event.altKey) return
+  if (String(event.key || '').toLowerCase() !== 'z') return
+  event.preventDefault()
+  if (event.shiftKey) redo()
+  else undo()
 }
 
 async function createScript(name) {
@@ -278,11 +372,29 @@ async function removeSelected() {
   })
 }
 
-function insertCommand(path) {
+function notifyDirectInsert(definition, type) {
+  const label = definition?.label || type
+  if (definition?.hint) {
+    message.info({
+      content: `已插入「${label}」：${definition.hint}`,
+      key: 'command-inserted',
+      duration: 5,
+    })
+  } else {
+    message.success({
+      content: `已插入「${label}」`,
+      key: 'command-inserted',
+      duration: 2,
+    })
+  }
+}
+
+async function insertCommand(path) {
   if (!Array.isArray(path) || path.length !== 2) return
   const context = insertContext.value
   if (!context || !selected.value || editingDisabled.value) return
   const type = path[1]
+  const definition = getCommandDefinition(type)
   const command = { id: commandId(), type, params: defaultParams(type) }
   if (type === 'if') ensureNestedBlock(command, 'thenCommands')
   if (type === 'ifElse') {
@@ -293,6 +405,17 @@ function insertCommand(path) {
   if (type === 'switch') ensureSwitchBranches(command)
   const commands = Array.isArray(context.commands) ? context.commands : selected.value.commands
   const index = Math.max(0, Math.min(context.index, commands.length))
+  // 无参数命令直接插入，不再弹参数弹窗；命令自带的 hint 用轻提示展示，
+  // 同时命令列表的摘要 hover 仍可随时查看。
+  const hasInputFields = (definition?.fields || []).some((field) => field.type !== 'warning')
+  if (!hasInputFields) {
+    closeInsertCascader()
+    await mutateSelected(() => {
+      commands.splice(index, 0, command)
+    })
+    notifyDirectInsert(definition, type)
+    return
+  }
   newCommandTarget.value = { commands, index }
   modalAvailableVariables.value = context.availableVariables || []
   closeInsertCascader()
@@ -435,9 +558,12 @@ watch(recordOpen, async (open) => {
 // 在组件 setup 阶段就监听，避免托盘跳转后 onMounted 仍在异步加载脚本列表时丢事件。
 window.addEventListener('easykm:open-record-modal', openRecordModal)
 
+watch(selectedKey, () => resetHistory(), { flush: 'sync' })
+
 onMounted(async () => {
   clearError()
   await loadRecords()
+  window.addEventListener('keydown', onHistoryKeydown)
   // 自定义脚本页采用固定视口布局，不再按内容高度调整窗口。
   try {
     const result = await window.easykm.resizeWindow(1040, 620)
@@ -462,6 +588,7 @@ onUnmounted(() => {
   if (unsubRecordingFinished) unsubRecordingFinished()
   window.easykm.setRecordingModalActive(false).catch(() => {})
   window.removeEventListener('resize', onWindowResize)
+  window.removeEventListener('keydown', onHistoryKeydown)
   window.removeEventListener('easykm:open-record-modal', openRecordModal)
   message.destroy(RUNNING_MESSAGE_KEY)
   // 与连点页一致：离开时只清空选中，不停止后台脚本。
@@ -531,6 +658,16 @@ onUnmounted(() => {
               </div>
             </div>
             <a-space>
+              <a-tooltip title="撤回（Ctrl+Z）">
+                <a-button :disabled="!canUndo" aria-label="撤回" @click="undo">
+                  <AppIcon name="undo" />
+                </a-button>
+              </a-tooltip>
+              <a-tooltip title="重做（Ctrl+Shift+Z）">
+                <a-button :disabled="!canRedo" aria-label="重做" @click="redo">
+                  <AppIcon name="redo" />
+                </a-button>
+              </a-tooltip>
               <a-button :disabled="editingDisabled" @click="openSettings"><AppIcon name="settings" />脚本设置</a-button>
             </a-space>
           </div>

@@ -43,22 +43,46 @@ onBeforeUnmount(stopCapture)
 </script>
 
 <template>
-  <a-space>
-    <a-spin :spinning="capturing" size="small">
+  <div class="key-capture-row">
+    <a-spin :spinning="capturing" size="small" class="key-capture-spin">
       <a-input :value="display" readonly :placeholder="placeholder" class="key-capture-input" />
     </a-spin>
     <a-button
+      class="key-capture-btn"
       :type="capturing ? 'primary' : 'default'"
       :disabled="disabled || capturing"
       @click="startCapture"
     >
       <AppIcon name="capture" />{{ capturing ? '请按下按键' : '点击选择按键' }}
     </a-button>
-  </a-space>
+  </div>
 </template>
 
 <style scoped>
+.key-capture-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.key-capture-spin {
+  flex: 1 1 0;
+  min-width: 0;
+  display: block;
+}
+
+.key-capture-spin :deep(.ant-spin-container) {
+  width: 100%;
+}
+
 .key-capture-input {
-  width: 160px;
+  width: 100%;
+  min-width: 0;
+}
+
+.key-capture-btn {
+  flex: 0 0 auto;
 }
 </style>

@@ -1,7 +1,7 @@
 <script setup>
 import draggable from 'vuedraggable'
 import AppIcon from './AppIcon.vue'
-import { commandSummarySegments } from '../functions/commandCatalog'
+import { commandSummarySegments, getCommandDefinition } from '../functions/commandCatalog'
 import { commandIconName } from '../functions/iconCatalog'
 import { collectVariablesBefore, ensureNestedBlock } from '../functions/commandTree'
 
@@ -73,6 +73,10 @@ function requestEdit(command, index) {
   })
 }
 
+function commandHint(command) {
+  return getCommandDefinition(command.type)?.hint || ''
+}
+
 function removeCommand(command) {
   if (props.disabled) return
   const index = props.commands.findIndex((item) => item.id === command.id)
@@ -114,11 +118,13 @@ function onDragEnd() {
             <span class="drag-handle" title="拖拽排序">⋮⋮</span>
             <span class="command-index">{{ index + 1 }}</span>
             <AppIcon class="command-icon" :name="commandIconName(element.type)" />
-            <div class="command-summary"><span
-              v-for="(seg, i) in commandSummarySegments(element)"
-              :key="i"
-              :class="{ 'summary-value': seg.kind === 'value' }"
-            >{{ seg.text }}</span></div>
+            <a-tooltip :title="commandHint(element)" placement="topLeft">
+              <div class="command-summary"><span
+                v-for="(seg, i) in commandSummarySegments(element)"
+                :key="i"
+                :class="{ 'summary-value': seg.kind === 'value' }"
+              >{{ seg.text }}</span></div>
+            </a-tooltip>
             <a-button type="link" size="small" :disabled="disabled" @click="requestEdit(element, index)">编辑</a-button>
             <a-button type="link" size="small" danger :disabled="disabled" @click="removeCommand(element)">删除</a-button>
           </div>

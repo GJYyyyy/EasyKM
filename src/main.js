@@ -449,6 +449,8 @@ if (require('electron-squirrel-startup')) {
             const w = Math.round(width)
             const h = Math.round(height)
             win.setContentSize(w, h);
+            // 主窗口按页面内容自适应尺寸后重新居中；设置/取色等独立窗口保持原位。
+            if (win === mainWindow) centerMainWindow();
             return { ok: true };
         } catch (err) {
             return { ok: false, error: err.message };
@@ -795,9 +797,27 @@ if (require('electron-squirrel-startup')) {
         return path.join(app.getAppPath(), 'assets', 'icon.png');
     }
 
+    // 主窗口居中到主显示器工作区（多屏固定主屏，避开任务栏）。
+    // 最大化/全屏/最小化时不移动，避免破坏系统窗口状态。
+    function centerMainWindow() {
+        if (!mainWindow || mainWindow.isDestroyed()) return;
+        if (mainWindow.isMinimized() || mainWindow.isMaximized() || mainWindow.isFullScreen()) return;
+        const area = screen.getPrimaryDisplay().workArea;
+        const bounds = mainWindow.getBounds();
+        const x = Math.round(area.x + (area.width - bounds.width) / 2);
+        const y = Math.round(area.y + (area.height - bounds.height) / 2);
+        if (bounds.x !== x || bounds.y !== y) {
+            mainWindow.setPosition(x, y, false);
+        }
+    }
+
     function showMainWindow() {
         if (!mainWindow || mainWindow.isDestroyed()) return;
-        if (mainWindow.isMinimized()) mainWindow.restore();
+        const wasHidden = !mainWindow.isVisible();
+        const wasMinimized = mainWindow.isMinimized();
+        if (wasMinimized) mainWindow.restore();
+        // 重新打开（隐藏/最小化后恢复）时回到主屏正中；窗口本来就可见则不打断用户位置。
+        if (wasHidden || wasMinimized) centerMainWindow();
         mainWindow.show();
         mainWindow.focus();
     }
@@ -985,6 +1005,7 @@ if (require('electron-squirrel-startup')) {
             width: 420,
             height: 320,
             resizable: true,
+            center: true,
             icon: iconPath(),
             title: `EasyKM ${app.getVersion()}`,
             webPreferences: {
@@ -992,9 +1013,15 @@ if (require('electron-squirrel-startup')) {
             }
         })
         mainWindow = win;
+        centerMainWindow();
 
         // 阻止页面 <title> 覆盖窗口标题，保留带版本号的标题。
         win.on('page-title-updated', (event) => event.preventDefault());
+
+        // 手动拖拽改变窗口大小后（拖拽结束时触发一次）重新居中。
+        win.on('resized', () => {
+            if (win === mainWindow) centerMainWindow();
+        });
 
         // 点 X 不退出应用，隐藏到托盘；真正退出只走托盘菜单的「退出」
         win.on('close', (e) => {

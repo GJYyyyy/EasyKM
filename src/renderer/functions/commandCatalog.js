@@ -9,11 +9,13 @@ const delayRangeFields = [
   { key: 'maxd', label: '最大延迟（毫秒）', type: 'number', min: 0, required: true },
 ]
 
-const variableSourceOptions = [
-  { value: 'lastResult', label: '上一条命令结果' },
+// “来源 / 左值来源 / 右值来源 / 匹配值来源”统一使用同一组选项与顺序。
+// while 选用“上一条命令结果”的风险提示由单独 warning 字段在弹窗顶部展示，不再改选项文案。
+const valueSourceOptions = [
   { value: 'literal', label: '固定值' },
-  { value: 'variable', label: '其它变量' },
   { value: 'command', label: '即时命令结果' },
+  { value: 'variable', label: '其它变量' },
+  { value: 'lastResult', label: '上一条命令结果' },
 ]
 const variableNamePattern = '^[A-Za-z_][A-Za-z0-9_]*$'
 const variableNameMessage = '变量名只能包含字母、数字和下划线，且不能以数字开头'
@@ -21,19 +23,6 @@ const variableNameMessage = '变量名只能包含字母、数字和下划线，
 // 三个输出弹窗统一使用模板插值：${lastResult} 与 ${变量名}。
 // 参数弹窗只提供可点击插入的变量按钮，不再保存额外的“来源”字段。
 
-const conditionValueSourceOptions = [
-  { value: 'lastResult', label: '上一条命令结果' },
-  { value: 'literal', label: '固定值' },
-  { value: 'variable', label: '变量' },
-  { value: 'command', label: '即时命令结果' },
-]
-// 循环条件里 lastResult 每轮都会被循环体改写，放到最后并加 warning。
-const loopConditionValueSourceOptions = [
-  { value: 'literal', label: '固定值' },
-  { value: 'variable', label: '变量' },
-  { value: 'command', label: '即时命令结果' },
-  { value: 'lastResult', label: '上一条命令结果（谨慎使用）' },
-]
 // 取色坐标来源：固定 x/y 或坐标对象变量（如 {x,y}），供 getPixelColor 使用。
 const coordSourceOptions = [
   { value: 'literal', label: '固定坐标' },
@@ -55,8 +44,8 @@ function coordFields(prefix, gate) {
     {
       key: k('CoordVariable'),
       label: '坐标变量名',
-      type: 'text',
-      placeholder: '例如 base',
+      type: 'variable',
+      placeholder: '搜索或选择变量名',
       pattern: variableNamePattern,
       patternMessage: variableNameMessage,
       visibleWhenAll: [...gate, { key: sourceKey, value: 'variable' }],
@@ -99,15 +88,15 @@ const conditionOperatorOptions = [
 const LOOP_LAST_RESULT_WARNING = '循环中谨慎使用“上一条命令结果”：每轮判断读取的是循环体最后一条命令的结果，而不是进入循环前那条命令的结果，容易误判或死循环。需要每次重新获取鼠标位置、按键状态时，请改用“即时命令结果”。'
 
 function buildConditionFields(isLoop) {
-  const sourceOptions = isLoop ? loopConditionValueSourceOptions : conditionValueSourceOptions
   const noUnaryOperator = { key: 'operator', not: ['isTrue', 'isFalse'] }
-  return [
-    { key: 'leftSource', label: '左值来源', type: 'select', options: sourceOptions, required: true },
+  const tagColumn = (fields, column) => fields.map((field) => ({ ...field, column }))
+  const leftFields = [
+    { key: 'leftSource', label: '左值来源', type: 'select', options: valueSourceOptions, required: true },
     { key: 'leftLiteral', label: '左值', type: 'text', visibleWhenAll: [{ key: 'leftSource', value: 'literal' }], required: true },
     {
       key: 'leftVariable',
       label: '左值变量名',
-      type: 'text',
+      type: 'variable',
       pattern: variableNamePattern,
       patternMessage: variableNameMessage,
       visibleWhenAll: [{ key: 'leftSource', value: 'variable' }],
@@ -136,6 +125,8 @@ function buildConditionFields(isLoop) {
       required: true,
     },
     ...coordFields('left', [{ key: 'leftSource', value: 'command' }, { key: 'leftCommand', in: ['getPixelColor'] }]),
+  ]
+  const operatorFields = [
     { key: 'operator', label: '比较方式', type: 'select', options: conditionOperatorOptions, required: true },
     {
       key: 'tolerance',
@@ -144,7 +135,9 @@ function buildConditionFields(isLoop) {
       visibleWhenAll: [{ key: 'operator', in: ['colorSimilar', 'colorNotSimilar'] }],
       required: true,
     },
-    { key: 'rightSource', label: '右值来源', type: 'select', options: sourceOptions, visibleWhenAll: [noUnaryOperator], required: true },
+  ]
+  const rightFields = [
+    { key: 'rightSource', label: '右值来源', type: 'select', options: valueSourceOptions, visibleWhenAll: [noUnaryOperator], required: true },
     {
       key: 'rightLiteral',
       label: '右值',
@@ -155,7 +148,7 @@ function buildConditionFields(isLoop) {
     {
       key: 'rightVariable',
       label: '右值变量名',
-      type: 'text',
+      type: 'variable',
       pattern: variableNamePattern,
       patternMessage: variableNameMessage,
       visibleWhenAll: [{ key: 'rightSource', value: 'variable' }, noUnaryOperator],
@@ -184,6 +177,11 @@ function buildConditionFields(isLoop) {
       required: true,
     },
     ...coordFields('right', [{ key: 'rightSource', value: 'command' }, { key: 'rightCommand', in: ['getPixelColor'] }, noUnaryOperator]),
+  ]
+  return [
+    ...tagColumn(leftFields, 'left'),
+    ...tagColumn(operatorFields, 'operator'),
+    ...tagColumn(rightFields, 'right'),
     ...(isLoop ? [{
       key: 'loopLastResultWarning',
       type: 'warning',
@@ -200,15 +198,15 @@ function buildConditionFields(isLoop) {
 const conditionFields = buildConditionFields(false)
 const loopConditionFields = buildConditionFields(true)
 
-// switch 的匹配表达式：复用条件单侧操作数的来源（上一条结果/固定值/变量/即时查询），
+// switch 的匹配表达式：复用条件单侧操作数的来源（固定值/即时命令/其它变量/上一条结果），
 // 字段名统一用 expression 前缀，与执行器 operandValue(p, 'expression', ...) 对应。
 const expressionFields = [
-  { key: 'expressionSource', label: '匹配值来源', type: 'select', options: conditionValueSourceOptions, required: true },
+  { key: 'expressionSource', label: '匹配值来源', type: 'select', options: valueSourceOptions, required: true },
   { key: 'expressionLiteral', label: '匹配值', type: 'text', visibleWhenAll: [{ key: 'expressionSource', value: 'literal' }], required: true },
   {
     key: 'expressionVariable',
     label: '匹配值变量名',
-    type: 'text',
+    type: 'variable',
     pattern: variableNamePattern,
     patternMessage: variableNameMessage,
     visibleWhenAll: [{ key: 'expressionSource', value: 'variable' }],
@@ -312,12 +310,13 @@ export const COMMAND_GROUPS = [
         type: 'setVariable',
         label: '设置变量',
         fields: [
-          { key: 'source', label: '来源', type: 'select', options: variableSourceOptions, required: true },
+          { key: 'source', label: '来源', type: 'select', options: valueSourceOptions, required: true },
           {
             key: 'name',
             label: '变量名',
-            type: 'text',
-            placeholder: '例如 xPos',
+            type: 'variable',
+            allowCreate: true,
+            placeholder: '输入或选择变量名，例如 xPos',
             pattern: variableNamePattern,
             patternMessage: variableNameMessage,
             required: true,
@@ -327,14 +326,15 @@ export const COMMAND_GROUPS = [
             label: '固定值',
             type: 'text',
             placeholder: '支持 123、true、false 或普通文本',
+            showLiteralType: true,
             visibleWhen: { key: 'source', value: 'literal' },
             required: true,
           },
           {
             key: 'variable',
             label: '来源变量名',
-            type: 'text',
-            placeholder: '例如 lastX',
+            type: 'variable',
+            placeholder: '搜索或选择变量名',
             pattern: variableNamePattern,
             patternMessage: variableNameMessage,
             visibleWhen: { key: 'source', value: 'variable' },
@@ -397,8 +397,9 @@ export const COMMAND_GROUPS = [
           {
             key: 'name',
             label: '计数变量名',
-            type: 'text',
-            placeholder: '例如 i',
+            type: 'variable',
+            allowCreate: true,
+            placeholder: '输入或选择变量名，例如 i',
             pattern: variableNamePattern,
             patternMessage: variableNameMessage,
             required: true,
@@ -459,7 +460,7 @@ export function defaultParams(type) {
     else if (field.type === 'mouseButton') params[field.key] = 1
     else if (field.type === 'caseSensitive') params[field.key] = 1
     else if (field.type === 'select') params[field.key] = field.options?.[0]?.value ?? ''
-    else if (field.type === 'textarea' || field.type === 'text') params[field.key] = ''
+    else if (field.type === 'textarea' || field.type === 'text' || field.type === 'variable') params[field.key] = ''
     else params[field.key] = field.min !== undefined ? field.min : 0
   }
   if (type === 'if' || type === 'ifElse') {
