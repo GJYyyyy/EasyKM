@@ -22,6 +22,7 @@ const form = reactive({
   recordStopHotkey: 'F6',
   startHotkey: 'F7',
   stopHotkey: 'F8',
+  pickerToggleHotkey: 'F9',
   backend: 'gbil',
   hideWindowOnRun: false,
 })
@@ -38,6 +39,7 @@ async function load() {
     form.recordStopHotkey = r.settings.recordStopHotkey
     form.startHotkey = r.settings.startHotkey
     form.stopHotkey = r.settings.stopHotkey
+    form.pickerToggleHotkey = r.settings.pickerToggleHotkey
     form.backend = r.backend.backend || r.settings.backend
     form.hideWindowOnRun = !!r.settings.hideWindowOnRun
   }
@@ -51,7 +53,8 @@ async function saveHotkeys() {
       form.recordStartHotkey,
       form.recordStopHotkey,
       form.startHotkey,
-      form.stopHotkey
+      form.stopHotkey,
+      form.pickerToggleHotkey
     )
     if (!r || !r.ok) {
       message.error((r && r.error) || '快捷键设置失败')
@@ -60,10 +63,12 @@ async function saveHotkeys() {
       form.recordStopHotkey = 'F6'
       form.startHotkey = 'F7'
       form.stopHotkey = 'F8'
+      form.pickerToggleHotkey = 'F9'
     } else {
       message.success(
         `快捷键已生效：${r.hotkeys.recordStart} 录制 / ${r.hotkeys.recordStop} 停止录制 / ` +
-        `${r.hotkeys.start} 启动 / ${r.hotkeys.stop} 停止`
+        `${r.hotkeys.start} 启动 / ${r.hotkeys.stop} 停止 / ` +
+        `${r.hotkeys.pickerToggle} 取点取色截屏（仅取色窗口打开时生效）`
       )
     }
     await loadSettingsInfo()
@@ -144,6 +149,13 @@ onMounted(load)
         <a-select v-model:value="form.stopHotkey" :disabled="disabled">
           <a-select-option v-for="key in options" :key="key" :value="key">{{ key }}</a-select-option>
         </a-select>
+      </a-form-item>
+
+      <a-form-item label="取点取色截屏快捷键">
+        <a-select v-model:value="form.pickerToggleHotkey" :disabled="disabled">
+          <a-select-option v-for="key in options" :key="key" :value="key">{{ key }}</a-select-option>
+        </a-select>
+        <div class="setting-hint">仅在「取点取色」窗口打开时生效：按一下截屏一次、覆盖上一张，可用方向键、方向按钮或点击整体视图移动准星。窗口关闭后该键不生效。</div>
       </a-form-item>
 
       <a-form-item>

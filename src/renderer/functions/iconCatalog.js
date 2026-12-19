@@ -38,6 +38,7 @@ const COMMAND_ICONS = {
   isMouseButtonPressed: 'search',
   getMouseX: 'search',
   getMouseY: 'search',
+  getPixelColor: 'search',
   getCapsLock: 'search',
   getNumLock: 'search',
   setCaseSensitive: 'sliders',

@@ -68,6 +68,10 @@ function onTemplateFocus(key) {
 watch(() => props.open, async (open) => {
   if (!open) return
   params.value = props.command ? cloneCommand(props.command).params : {}
+  // 兼容旧脚本：颜色相似条件早期没有容差字段，补默认值与执行器保持一致。
+  if (params.value.tolerance === undefined && ['colorSimilar', 'colorNotSimilar'].includes(params.value.operator)) {
+    params.value.tolerance = 10
+  }
   activeTemplateField.value = 'message'
   // 兼容旧脚本：删除曾经用于快捷插入的废弃字段，消息文本本身就是唯一来源。
   if (hasTemplateHint.value) {

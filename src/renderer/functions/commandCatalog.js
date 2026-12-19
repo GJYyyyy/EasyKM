@@ -34,6 +34,39 @@ const loopConditionValueSourceOptions = [
   { value: 'command', label: '即时命令结果' },
   { value: 'lastResult', label: '上一条命令结果（谨慎使用）' },
 ]
+// 取色坐标来源：固定 x/y 或坐标对象变量（如 {x,y}），供 getPixelColor 使用。
+const coordSourceOptions = [
+  { value: 'literal', label: '固定坐标' },
+  { value: 'variable', label: '坐标变量' },
+]
+
+// 按 prefix 生成一套取色坐标字段，供独立取色命令、condition 左右值、switch 匹配值共用。
+// prefix 为空 => coordSource/coordX/...；left => leftCoordSource/...；expression => expressionCoordSource/...
+// gate 是控制显隐的额外条件（如 source=command 且 command=getPixelColor）。
+function coordFields(prefix, gate) {
+  // 空 prefix（独立取色命令）需与初始化/摘要/执行器一致用小写的 coordX/coordY/coordSource；
+  // 带 prefix（left/right/expression）则保留原名拼成 leftCoordX 等，与执行器读取处一致。
+  const k = (name) => prefix ? `${prefix}${name}` : name.charAt(0).toLowerCase() + name.slice(1)
+  const sourceKey = k('CoordSource')
+  return [
+    { key: sourceKey, label: '取色坐标来源', type: 'select', options: coordSourceOptions, visibleWhenAll: gate, required: true },
+    { key: k('CoordX'), label: 'X 坐标', type: 'number', visibleWhenAll: [...gate, { key: sourceKey, value: 'literal' }], required: true },
+    { key: k('CoordY'), label: 'Y 坐标', type: 'number', visibleWhenAll: [...gate, { key: sourceKey, value: 'literal' }], required: true },
+    {
+      key: k('CoordVariable'),
+      label: '坐标变量名',
+      type: 'text',
+      placeholder: '例如 base',
+      pattern: variableNamePattern,
+      patternMessage: variableNameMessage,
+      visibleWhenAll: [...gate, { key: sourceKey, value: 'variable' }],
+      required: true,
+    },
+  ]
+}
+
+const pixelColorFields = coordFields('', [])
+
 // condition 只允许调用无副作用查询命令，避免判断时弹窗或移动鼠标。
 const conditionQueryOptions = [
   { value: 'getMouseX', label: '获取鼠标 X 坐标' },
@@ -42,12 +75,19 @@ const conditionQueryOptions = [
   { value: 'getNumLock', label: '查询 NumLock 状态' },
   { value: 'isKeyPressed', label: '查询按键是否按下' },
   { value: 'isMouseButtonPressed', label: '查询鼠标键是否按下' },
+  { value: 'getPixelColor', label: '取点颜色' },
 ]
 const conditionOperatorOptions = [
-  { value: '==', label: '等于（宽松）' },
-  { value: '!=', label: '不等于（宽松）' },
-  { value: '===', label: '严格等于' },
-  { value: '!==', label: '严格不等于' },
+  { value: '==', label: '等于(==)' },
+  { value: '!=', label: '不等于(!=)' },
+  { value: '===', label: '等于(===)' },
+  { value: '!==', label: '不等于(!==)' },
+  { value: 'colorEquals', label: '颜色相等' },
+  { value: 'colorNotEquals', label: '颜色不等' },
+  { value: 'colorSimilar', label: '颜色相似' },
+  { value: 'colorNotSimilar', label: '颜色不似' },
+  { value: 'pointEquals', label: '坐标相等' },
+  { value: 'pointNotEquals', label: '坐标不等' },
   { value: '>', label: '大于' },
   { value: '>=', label: '大于等于' },
   { value: '<', label: '小于' },
@@ -95,8 +135,16 @@ function buildConditionFields(isLoop) {
       visibleWhenAll: [{ key: 'leftSource', value: 'command' }, { key: 'leftCommand', in: ['isMouseButtonPressed'] }],
       required: true,
     },
+    ...coordFields('left', [{ key: 'leftSource', value: 'command' }, { key: 'leftCommand', in: ['getPixelColor'] }]),
     { key: 'operator', label: '比较方式', type: 'select', options: conditionOperatorOptions, required: true },
-    { key: 'rightSource', label: '右值来源', type: 'select', options: sourceOptions, required: true },
+    {
+      key: 'tolerance',
+      label: '颜色容差',
+      type: 'number',
+      visibleWhenAll: [{ key: 'operator', in: ['colorSimilar', 'colorNotSimilar'] }],
+      required: true,
+    },
+    { key: 'rightSource', label: '右值来源', type: 'select', options: sourceOptions, visibleWhenAll: [noUnaryOperator], required: true },
     {
       key: 'rightLiteral',
       label: '右值',
@@ -135,6 +183,7 @@ function buildConditionFields(isLoop) {
       visibleWhenAll: [{ key: 'rightSource', value: 'command' }, { key: 'rightCommand', in: ['isMouseButtonPressed'] }, noUnaryOperator],
       required: true,
     },
+    ...coordFields('right', [{ key: 'rightSource', value: 'command' }, { key: 'rightCommand', in: ['getPixelColor'] }, noUnaryOperator]),
     ...(isLoop ? [{
       key: 'loopLastResultWarning',
       type: 'warning',
@@ -187,6 +236,7 @@ const expressionFields = [
     visibleWhenAll: [{ key: 'expressionSource', value: 'command' }, { key: 'expressionCommand', in: ['isMouseButtonPressed'] }],
     required: true,
   },
+  ...coordFields('expression', [{ key: 'expressionSource', value: 'command' }, { key: 'expressionCommand', in: ['getPixelColor'] }]),
 ]
 
 // 三个移动命令共用一个插入入口和参数弹窗，但保存时仍使用各自的 AST 类型。
@@ -248,6 +298,7 @@ export const COMMAND_GROUPS = [
       { type: 'isMouseButtonPressed', label: '查询鼠标键是否按下', fields: [mouseButtonField] },
       { type: 'getMouseX', label: '获取鼠标 X 坐标', fields: [] },
       { type: 'getMouseY', label: '获取鼠标 Y 坐标', fields: [] },
+      { type: 'getPixelColor', label: '取点颜色', fields: pixelColorFields },
       { type: 'setMouseButtonDelay', label: '设置鼠标按键延迟', fields: delayRangeFields },
       { type: 'setMouseMovementDelay', label: '设置鼠标移动延迟', fields: delayRangeFields },
       { type: 'setMouseMovementSpeed', label: '设置鼠标移动速度', fields: [{ key: 'speedvalue', label: '速度等级（1-10）', type: 'number', min: 1, max: 10, required: true }] },
@@ -311,6 +362,7 @@ export const COMMAND_GROUPS = [
             visibleWhenAll: [{ key: 'source', value: 'command' }, { key: 'command', in: ['isMouseButtonPressed'] }],
             required: true,
           },
+          ...coordFields('', [{ key: 'source', value: 'command' }, { key: 'command', in: ['getPixelColor'] }]),
         ],
       },
       {
@@ -402,7 +454,8 @@ export function defaultParams(type) {
   const params = {}
   if (!definition) return params
   for (const field of definition.fields) {
-    if (field.type === 'key') params[field.key] = 65 // A
+    if (field.key === 'tolerance') params[field.key] = 10 // 颜色相似默认容差
+    else if (field.type === 'key') params[field.key] = 65 // A
     else if (field.type === 'mouseButton') params[field.key] = 1
     else if (field.type === 'caseSensitive') params[field.key] = 1
     else if (field.type === 'select') params[field.key] = field.options?.[0]?.value ?? ''
@@ -430,6 +483,11 @@ export function defaultParams(type) {
   if (type === 'switch') {
     params.expressionSource = 'lastResult'
   }
+  if (type === 'getPixelColor') {
+    params.coordSource = 'literal'
+    params.coordX = 0
+    params.coordY = 0
+  }
   return params
 }
 
@@ -442,6 +500,14 @@ function shortText(value, max = 24) {
   return text.length > max ? `${text.slice(0, max)}…` : text
 }
 
+// ── 结构化摘要片段 ─────────────────────────────────────────
+// 每个片段 { text, kind }，kind='value' 表示具体值（渲染成淡蓝），'text' 为普通说明文字。
+// 这样命令行的描述与值能分色显示，且哪里是值由代码精确指定，不会被正则误判。
+const t = (text) => ({ text: String(text ?? ''), kind: 'text' })
+const v = (value) => ({ text: String(value ?? ''), kind: 'value' })
+const concat = (...groups) => groups.flat()
+const textOf = (segments) => segments.map((s) => s.text).join('')
+
 function variableSourceLabel(source) {
   return ({
     lastResult: '上一条命令结果',
@@ -451,86 +517,94 @@ function variableSourceLabel(source) {
   })[source] || source || '未知来源'
 }
 
-function queryCommandLabel(type, params = {}) {
+function pixelCoordSegments(params, prefix = '') {
+  // 与 coordFields 的字段命名一致：空 prefix 用小写 coordX，带 prefix 用 leftCoordX 等。
+  const k = (name) => prefix ? `${prefix}${name}` : name.charAt(0).toLowerCase() + name.slice(1)
+  const source = params[k('CoordSource')] || 'literal'
+  if (source === 'variable') return [t('变量 '), v(params[k('CoordVariable')] || '?')]
+  return [v(`${params[k('CoordX')] ?? 0},${params[k('CoordY')] ?? 0}`)]
+}
+
+function queryCommandSegments(type, params = {}, prefix = '') {
   const option = conditionQueryOptions.find((item) => item.value === type)
   const base = option?.label || type || '未知命令'
-  if (type === 'isKeyPressed') return `${base} ${vkDisplayName(params.key)}`
-  if (type === 'isMouseButtonPressed') return `${base}${mouseButtonName(params.mbtn)}`
-  return base
+  if (type === 'isKeyPressed') return [t(`${base} `), v(vkDisplayName(params.key))]
+  if (type === 'isMouseButtonPressed') return [t(base), v(mouseButtonName(params.mbtn))]
+  if (type === 'getPixelColor') return [t(`${base} `), ...pixelCoordSegments(params, prefix)]
+  return [t(base)]
 }
 
-function conditionQueryLabel(params, side) {
-  return queryCommandLabel(params[`${side}Command`], {
-    key: params[`${side}Key`],
-    mbtn: params[`${side}Mbtn`],
-  })
+function conditionQueryLabelSegments(params, side) {
+  return queryCommandSegments(params[`${side}Command`], params, side)
 }
 
-function conditionOperandText(params, side) {
+function conditionOperandSegments(params, side) {
   const source = params[`${side}Source`]
-  if (source === 'lastResult') return '上一条结果'
-  if (source === 'variable') return `变量 ${params[`${side}Variable`] || '?'}`
-  if (source === 'command') return conditionQueryLabel(params, side)
-  return `固定值 ${shortText(params[`${side}Literal`] || '')}`
+  if (source === 'lastResult') return [t('上一条结果')]
+  if (source === 'variable') return [t('变量 '), v(params[`${side}Variable`] || '?')]
+  if (source === 'command') return conditionQueryLabelSegments(params, side)
+  return [t('固定值 '), v(shortText(params[`${side}Literal`] || ''))]
 }
 
-function expressionOperandText(params) {
+function expressionOperandSegments(params) {
   const source = params.expressionSource
-  if (source === 'variable') return `变量 ${params.expressionVariable || '?'}`
-  if (source === 'command') {
-    return queryCommandLabel(params.expressionCommand, {
-      key: params.expressionKey,
-      mbtn: params.expressionMbtn,
-    })
-  }
-  if (source === 'literal') return `固定值 ${shortText(params.expressionLiteral || '')}`
-  return '上一条结果'
+  if (source === 'variable') return [t('变量 '), v(params.expressionVariable || '?')]
+  if (source === 'command') return queryCommandSegments(params.expressionCommand, params, 'expression')
+  if (source === 'literal') return [t('固定值 '), v(shortText(params.expressionLiteral || ''))]
+  return [t('上一条结果')]
 }
 
-function conditionSummary(params) {
+function operatorLabel(operator) {
+  return conditionOperatorOptions.find((item) => item.value === operator)?.label || operator || '等于'
+}
+
+function conditionSummarySegments(params) {
   const operator = params.operator || '=='
-  if (operator === 'isTrue') return `${conditionOperandText(params, 'left')} 为真`
-  if (operator === 'isFalse') return `${conditionOperandText(params, 'left')} 为假`
-  return `${conditionOperandText(params, 'left')} ${operator} ${conditionOperandText(params, 'right')}`
+  const left = conditionOperandSegments(params, 'left')
+  if (operator === 'isTrue') return concat(left, [t(' 为真')])
+  if (operator === 'isFalse') return concat(left, [t(' 为假')])
+  return concat(left, [t(` ${operatorLabel(operator)} `)], conditionOperandSegments(params, 'right'))
 }
 
-export function commandSummary(command) {
+export function commandSummarySegments(command) {
   const p = command.params || {}
   switch (command.type) {
-    case 'keyPress': return `点击按键 ${vkDisplayName(p.key)}`
-    case 'keyDown': return `按下按键 ${vkDisplayName(p.key)}`
-    case 'keyUp': return `释放按键 ${vkDisplayName(p.key)}`
-    case 'isKeyPressed': return `查询按键 ${vkDisplayName(p.key)} 是否按下`
-    case 'inputString': return `输入字符串 "${p.str ?? ''}"`
-    case 'releaseAllKeys': return '释放所有按键'
-    case 'mouseClick': return `点击鼠标${mouseButtonName(p.mbtn)}`
-    case 'mouseDown': return `按下鼠标${mouseButtonName(p.mbtn)}`
-    case 'mouseUp': return `释放鼠标${mouseButtonName(p.mbtn)}`
-    case 'isMouseButtonPressed': return `查询鼠标${mouseButtonName(p.mbtn)} 是否按下`
-    case 'releaseAllMouseButtons': return '释放所有鼠标键'
-    case 'moveMouseTo': return `移动鼠标到 ${p.x},${p.y}`
-    case 'moveMouseRelative': return `相对移动鼠标 ${p.x},${p.y}`
-    case 'setMousePosition': return `设置鼠标位置 ${p.x},${p.y}`
-    case 'getMouseX': return '获取鼠标 X 坐标'
-    case 'getMouseY': return '获取鼠标 Y 坐标'
-    case 'mouseWheel': return `滚轮${Number(p.z) < 0 ? '向下' : '向上'} ${Math.abs(Number(p.z) || 0)} 格`
-    case 'wait': return `等待 ${p.durationMs} 毫秒`
-    case 'getCapsLock': return '查询 CapsLock 状态'
-    case 'getNumLock': return '查询 NumLock 状态'
-    case 'setCaseSensitive': return `设置大小写敏感：${Number(p.cs) ? '开启' : '关闭'}`
-    case 'setKeyDelay': return `设置按键延迟 ${p.mind}~${p.maxd} 毫秒`
-    case 'setInputStringInterval': return `设置输入字符串间隔 ${p.mind}~${p.maxd} 毫秒`
-    case 'setMouseButtonDelay': return `设置鼠标按键延迟 ${p.mind}~${p.maxd} 毫秒`
-    case 'setMouseMovementDelay': return `设置鼠标移动延迟 ${p.mind}~${p.maxd} 毫秒`
-    case 'setMouseMovementSpeed': return `设置鼠标移动速度 ${p.speedvalue}`
-    case 'if': return `如果 ${conditionSummary(p)}`
-    case 'ifElse': return `如果 ${conditionSummary(p)}`
-    case 'while': return `当 ${conditionSummary(p)} 时循环`
+    case 'keyPress': return [t('点击按键 '), v(vkDisplayName(p.key))]
+    case 'keyDown': return [t('按下按键 '), v(vkDisplayName(p.key))]
+    case 'keyUp': return [t('释放按键 '), v(vkDisplayName(p.key))]
+    case 'isKeyPressed': return [t('查询按键 '), v(vkDisplayName(p.key)), t(' 是否按下')]
+    case 'inputString': return [t('输入字符串 '), v(`"${p.str ?? ''}"`)]
+    case 'releaseAllKeys': return [t('释放所有按键')]
+    case 'mouseClick': return [t('点击鼠标'), v(mouseButtonName(p.mbtn))]
+    case 'mouseDown': return [t('按下鼠标'), v(mouseButtonName(p.mbtn))]
+    case 'mouseUp': return [t('释放鼠标'), v(mouseButtonName(p.mbtn))]
+    case 'isMouseButtonPressed': return [t('查询鼠标'), v(mouseButtonName(p.mbtn)), t(' 是否按下')]
+    case 'releaseAllMouseButtons': return [t('释放所有鼠标键')]
+    case 'moveMouseTo': return [t('移动鼠标到 '), v(`${p.x ?? 0},${p.y ?? 0}`)]
+    case 'moveMouseRelative': return [t('相对移动鼠标 '), v(`${p.x ?? 0},${p.y ?? 0}`)]
+    case 'setMousePosition': return [t('设置鼠标位置 '), v(`${p.x ?? 0},${p.y ?? 0}`)]
+    case 'getMouseX': return [t('获取鼠标 X 坐标')]
+    case 'getMouseY': return [t('获取鼠标 Y 坐标')]
+    case 'getPixelColor': return concat([t('取点颜色 ')], pixelCoordSegments(p, ''))
+    case 'mouseWheel': return [t('滚轮'), v(Number(p.z) < 0 ? '向下' : '向上'), t(' '), v(Math.abs(Number(p.z) || 0)), t(' 格')]
+    case 'wait': return [t('等待 '), v(p.durationMs), t(' 毫秒')]
+    case 'getCapsLock': return [t('查询 CapsLock 状态')]
+    case 'getNumLock': return [t('查询 NumLock 状态')]
+    case 'setCaseSensitive': return [t('设置大小写敏感：'), v(Number(p.cs) ? '开启' : '关闭')]
+    case 'setKeyDelay': return [t('设置按键延迟 '), v(`${p.mind}~${p.maxd}`), t(' 毫秒')]
+    case 'setInputStringInterval': return [t('设置输入字符串间隔 '), v(`${p.mind}~${p.maxd}`), t(' 毫秒')]
+    case 'setMouseButtonDelay': return [t('设置鼠标按键延迟 '), v(`${p.mind}~${p.maxd}`), t(' 毫秒')]
+    case 'setMouseMovementDelay': return [t('设置鼠标移动延迟 '), v(`${p.mind}~${p.maxd}`), t(' 毫秒')]
+    case 'setMouseMovementSpeed': return [t('设置鼠标移动速度 '), v(p.speedvalue)]
+    case 'if': return concat([t('如果 ')], conditionSummarySegments(p))
+    case 'ifElse': return concat([t('如果 ')], conditionSummarySegments(p))
+    case 'while': return concat([t('当 ')], conditionSummarySegments(p), [t(' 时循环')])
     case 'switch': {
       const cases = Array.isArray(command.cases) ? command.cases : []
-      const parts = cases.map((item) => `当 ${shortText(item?.value ?? '')}`)
-      const defaultText = Array.isArray(command.defaultCommands) && command.defaultCommands.length ? ' / 默认' : ''
-      return `switch 匹配 ${expressionOperandText(p)}：${parts.join(' / ') || '空分支'}${defaultText}`
+      const parts = cases.flatMap((item) => [t('当 '), v(shortText(item?.value ?? ''))])
+      const defaultSegs = Array.isArray(command.defaultCommands) && command.defaultCommands.length ? [t(' / 默认')] : []
+      return concat([t('switch 匹配 ')], expressionOperandSegments(p), [t('：')],
+        parts.length ? parts : [t('空分支')], defaultSegs)
     }
     case 'for': {
       const name = p.name || '?'
@@ -538,19 +612,30 @@ export function commandSummary(command) {
       const end = p.end ?? 0
       const stepValue = Number(p.step)
       const step = Number.isFinite(stepValue) ? stepValue : 1
-      return `for ${name}：从 ${start} 到 ${end}（不含 ${end}），步长 ${step}`
+      return concat([t('for '), v(name), t('：从 '), v(start), t(' 到 '), v(end), t('（不含 '), v(end), t('），步长 '), v(step)])
     }
-    case 'break': return '跳出循环'
-    case 'continue': return '继续下一轮'
+    case 'break': return [t('跳出循环')]
+    case 'continue': return [t('继续下一轮')]
     case 'setVariable': {
-      if (p.source === 'literal') return `设置变量 ${p.name} = ${shortText(p.literal)}`
-      if (p.source === 'variable') return `设置变量 ${p.name} = 变量 ${p.variable}`
-      if (p.source === 'command') return `设置变量 ${p.name} = ${queryCommandLabel(p.command, p)}`
-      return `设置变量 ${p.name} = 上一条命令结果`
+      const head = [t('设置变量 '), v(p.name), t(' = ')]
+      if (p.source === 'literal') return concat(head, [v(shortText(p.literal))])
+      if (p.source === 'variable') return concat(head, [t('变量 '), v(p.variable)])
+      if (p.source === 'command') return concat(head, queryCommandSegments(p.command, p, ''))
+      return concat(head, [t('上一条命令结果')])
     }
-    case 'showInfo': return `信息框：${shortText(p.message)}`
-    case 'showConfirm': return `确认框：${shortText(p.message)}`
-    case 'showInput': return `输入框：${shortText(p.message)}`
-    default: return command.type
+    case 'showInfo': return [t('信息框：'), v(shortText(p.message))]
+    case 'showConfirm': return [t('确认框：'), v(shortText(p.message))]
+    case 'showInput': return [t('输入框：'), v(shortText(p.message))]
+    default: return [t(command.type)]
   }
+}
+
+// 纯文本版本（供需要字符串的场景复用），语义与片段拼接一致。
+export function commandSummaryText(command) {
+  return textOf(commandSummarySegments(command))
+}
+
+// 兼容旧调用：仍返回纯文本字符串。
+export function commandSummary(command) {
+  return commandSummaryText(command)
 }

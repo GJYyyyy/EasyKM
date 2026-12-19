@@ -25,7 +25,7 @@ export const lastError = ref('')
 
 // 运行时设置：快捷键、后端、脚本运行态。由主进程 settings:get 初始化，
 // 并通过 script-running-changed 事件实时更新。
-export const hotkeys = reactive({ recordStart: 'F5', recordStop: 'F6', start: 'F7', stop: 'F8' })
+export const hotkeys = reactive({ recordStart: 'F5', recordStop: 'F6', start: 'F7', stop: 'F8', pickerToggle: 'F9' })
 export const scriptRunning = ref(false)
 export const scriptCountdown = ref(null)
 export const settingsInfo = reactive({
@@ -34,6 +34,7 @@ export const settingsInfo = reactive({
     recordStopHotkey: 'F6',
     startHotkey: 'F7',
     stopHotkey: 'F8',
+    pickerToggleHotkey: 'F9',
     backend: 'gbil',
     hideWindowOnRun: false,
   },
@@ -60,6 +61,7 @@ function applySettingsPayload(payload) {
     hotkeys.recordStop = payload.hotkeys.recordStop
     hotkeys.start = payload.hotkeys.start
     hotkeys.stop = payload.hotkeys.stop
+    if (payload.hotkeys.pickerToggle) hotkeys.pickerToggle = payload.hotkeys.pickerToggle
   }
   scriptRunning.value = !!payload.scriptRunning
 }

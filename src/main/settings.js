@@ -10,6 +10,8 @@ const DEFAULTS = {
     recordStopHotkey: 'F6',
     startHotkey: 'F7',
     stopHotkey: 'F8',
+    // 取点取色窗口的截屏键。仅在窗口打开时注册，不冲突时才会生效。
+    pickerToggleHotkey: 'F9',
     backend: 'gbil',
     hideWindowOnRun: false,
 };
@@ -32,6 +34,7 @@ function createSettings() {
                     recordStopHotkey: HOTKEY_OPTIONS.includes(raw.recordStopHotkey) ? raw.recordStopHotkey : DEFAULTS.recordStopHotkey,
                     startHotkey: HOTKEY_OPTIONS.includes(raw.startHotkey) ? raw.startHotkey : DEFAULTS.startHotkey,
                     stopHotkey: HOTKEY_OPTIONS.includes(raw.stopHotkey) ? raw.stopHotkey : DEFAULTS.stopHotkey,
+                    pickerToggleHotkey: HOTKEY_OPTIONS.includes(raw.pickerToggleHotkey) ? raw.pickerToggleHotkey : DEFAULTS.pickerToggleHotkey,
                     // backend 的合法性还要看运行时是否有硬件，这里只做字符串白名单。
                     backend: ['gbil', 'win32'].includes(raw.backend) ? raw.backend : DEFAULTS.backend,
                     hideWindowOnRun: raw.hideWindowOnRun === true,

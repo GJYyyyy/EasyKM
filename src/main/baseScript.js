@@ -339,6 +339,30 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
         try { return JSON.parse(text); } catch (_) { return raw; }
     }
 
+    // 结构化对象校验：变量里的颜色/坐标对象必须字段齐全且类型正确。
+    // parseLiteral 对拼错的 JSON 会静默降级成字符串，颜色比较场景下会让判断永远为假，故赋值时尽早失败。
+    function isColorObject(value) {
+        if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+        return [value.r, value.g, value.b, value.a].every(
+            (n) => Number.isInteger(n) && n >= 0 && n <= 255,
+        );
+    }
+
+    function isCoordObject(value) {
+        if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+        return Number.isInteger(value.x) && Number.isInteger(value.y);
+    }
+
+    // setVariable 固定值来源专用：标量原样放行，对象必须是颜色或坐标结构，否则尽早报错。
+    function parseVariableLiteral(raw, label) {
+        const value = parseLiteral(raw);
+        if (value && typeof value === 'object' && !Array.isArray(value)) {
+            if (isColorObject(value) || isCoordObject(value)) return ok(value);
+            return fail(`${label}对象格式不合法：颜色需 {r,g,b,a}（0-255 整数），坐标需 {x,y}（整数）`);
+        }
+        return ok(value);
+    }
+
     function formatTemplateValue(value) {
         if (value === undefined) return '<未定义>';
         if (value === null) return 'null';
@@ -387,7 +411,17 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
         if (left === null || left === undefined || right === null || right === undefined) {
             return left === right;
         }
-        if (typeof left === 'object' || typeof right === 'object') return left === right;
+        if (typeof left === 'object' || typeof right === 'object') {
+            // 合法的颜色/坐标对象按字段比较，让 == 与 switch case 也能匹配取色结果。
+            // 旧脚本里本没有这类对象，不影响既有引用相等语义。
+            if (isColorObject(left) && isColorObject(right)) {
+                return ['r', 'g', 'b', 'a'].every((field) => left[field] === right[field]);
+            }
+            if (isCoordObject(left) && isCoordObject(right)) {
+                return ['x', 'y'].every((field) => left[field] === right[field]);
+            }
+            return left === right;
+        }
         return left === right;
     }
 
@@ -398,10 +432,47 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
         return compare(leftNumber, rightNumber);
     }
 
+    // 颜色/坐标对象的精确相等：逐字段深比较，不做容差/色差（第一版语义）。
+    // 操作数不是合法对象时明确报错，避免引用相等造成「永远不相等」的静默误判。
+    function objectEqual(left, right, kind, fields) {
+        const valid = kind === 'color' ? isColorObject : isCoordObject;
+        if (!valid(left) || !valid(right)) {
+            return fail(`${kind === 'color' ? '颜色' : '坐标'}比较要求两侧都是合法${kind === 'color' ? '颜色' : '坐标'}对象（${fields.join('、')}）`);
+        }
+        return ok(fields.every((field) => left[field] === right[field]));
+    }
+
+    function colorEqual(left, right) {
+        return objectEqual(left, right, 'color', ['r', 'g', 'b', 'a']);
+    }
+
+    function pointEqual(left, right) {
+        return objectEqual(left, right, 'point', ['x', 'y']);
+    }
+
+    // 颜色相似：RGB 各通道绝对差值 <= 容差，alpha 要求精确相等。
+    // 容差来自 condition 参数 tolerance，缺省 10；非整数/越界明确报错，不静默降级。
+    function colorSimilar(left, right, params) {
+        if (!isColorObject(left) || !isColorObject(right)) {
+            return fail('颜色相似比较要求两侧都是合法颜色对象（r、g、b、a）');
+        }
+        let tolerance = 10;
+        if (params.tolerance !== undefined && params.tolerance !== null && params.tolerance !== '') {
+            const n = Number(params.tolerance);
+            if (!Number.isInteger(n) || n < 0 || n > 255) {
+                return fail('颜色相似的容差必须是 0 到 255 的整数');
+            }
+            tolerance = n;
+        }
+        const similar = ['r', 'g', 'b'].every((field) => Math.abs(left[field] - right[field]) <= tolerance)
+            && left.a === right.a;
+        return ok(similar);
+    }
+
     // condition 里允许直接运行的命令必须无副作用，否则判断会弹窗、移动鼠标或写入状态。
     const CONDITION_QUERY_TYPES = new Set([
         'getMouseX', 'getMouseY', 'getCapsLock', 'getNumLock',
-        'isKeyPressed', 'isMouseButtonPressed',
+        'isKeyPressed', 'isMouseButtonPressed', 'getPixelColor',
     ]);
 
     async function executeQueryCommand(type, params, signal, context) {
@@ -409,6 +480,12 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
         const queryParams = {};
         if (type === 'isKeyPressed') queryParams.key = params.key;
         if (type === 'isMouseButtonPressed') queryParams.mbtn = params.mbtn;
+        if (type === 'getPixelColor') {
+            queryParams.coordSource = params.coordSource;
+            queryParams.coordX = params.coordX;
+            queryParams.coordY = params.coordY;
+            queryParams.coordVariable = params.coordVariable;
+        }
         // 直接调用 executeCommand，不写 lastResult，保持查询为纯读取。
         return await executeCommand({ type, params: queryParams }, signal, context);
     }
@@ -431,6 +508,10 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
             return await executeQueryCommand(params[`${prefix}Command`], {
                 key: params[`${prefix}Key`],
                 mbtn: params[`${prefix}Mbtn`],
+                coordSource: params[`${prefix}CoordSource`],
+                coordX: params[`${prefix}CoordX`],
+                coordY: params[`${prefix}CoordY`],
+                coordVariable: params[`${prefix}CoordVariable`],
             }, signal, context);
         }
         return fail(`未知${label}来源: ${source}`);
@@ -458,6 +539,21 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
             case '!=': return ok(!looseEqualValue(left, right));
             case '===': return ok(left === right);
             case '!==': return ok(left !== right);
+            case 'colorEquals': return colorEqual(left, right);
+            case 'colorNotEquals': {
+                const ret = colorEqual(left, right);
+                return ret.ok ? ok(!ret.value) : ret;
+            }
+            case 'colorSimilar': return colorSimilar(left, right, params);
+            case 'colorNotSimilar': {
+                const ret = colorSimilar(left, right, params);
+                return ret.ok ? ok(!ret.value) : ret;
+            }
+            case 'pointEquals': return pointEqual(left, right);
+            case 'pointNotEquals': {
+                const ret = pointEqual(left, right);
+                return ret.ok ? ok(!ret.value) : ret;
+            }
             case '>': return ok(compareNumeric(left, right, (a, b) => a > b));
             case '>=': return ok(compareNumeric(left, right, (a, b) => a >= b));
             case '<': return ok(compareNumeric(left, right, (a, b) => a < b));
@@ -609,6 +705,32 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
                     return await callNative('getcapslock');
                 case 'getNumLock':
                     return await callNative('getnumlock');
+                case 'getPixelColor': {
+                    let x;
+                    let y;
+                    const coordSource = p.coordSource || 'literal';
+                    if (coordSource === 'variable') {
+                        const name = String(p.coordVariable ?? '').trim();
+                        if (!isValidVariableName(name)) return fail('取色坐标变量名不合法');
+                        if (!Object.prototype.hasOwnProperty.call(context.variables, name)) {
+                            return fail(`取色坐标变量 ${name} 未定义`);
+                        }
+                        const coord = context.variables[name];
+                        if (!coord || typeof coord !== 'object'
+                            || typeof coord.x !== 'number' || typeof coord.y !== 'number') {
+                            return fail(`取色坐标变量 ${name} 不是有效坐标对象（需含数值 x、y）`);
+                        }
+                        x = coord.x;
+                        y = coord.y;
+                    } else {
+                        x = requireNumber(p.coordX, 'coordX');
+                        y = requireNumber(p.coordY, 'coordY');
+                        if (!Number.isInteger(x) || !Number.isInteger(y)) {
+                            return fail('取色坐标必须是整数');
+                        }
+                    }
+                    return await callNative('getpixel', { x, y });
+                }
                 case 'setCaseSensitive':
                     return await callNative('setcasesensitive', { cs: requireNumber(p.cs, 'cs') });
                 case 'setKeyDelay':
@@ -643,7 +765,9 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
                     if (p.source === 'lastResult') {
                         value = context.lastResult;
                     } else if (p.source === 'literal') {
-                        value = parseLiteral(p.literal);
+                        const parsed = parseVariableLiteral(p.literal, '固定值');
+                        if (!parsed.ok) return parsed;
+                        value = parsed.value;
                     } else if (p.source === 'variable') {
                         const sourceName = String(p.variable ?? '').trim();
                         if (!isValidVariableName(sourceName)) return fail('来源变量名不合法');

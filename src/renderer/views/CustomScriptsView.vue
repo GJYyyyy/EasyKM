@@ -49,12 +49,10 @@ const saveQueues = new Map()
 
 const rootRef = ref(null)
 const breadcrumbRef = ref(null)
-const runningAlertRef = ref(null)
 const emptyAlertRef = ref(null)
 const editorPanelRef = ref(null)
 const headingRef = ref(null)
 const toolbarRef = ref(null)
-const actionsRef = ref(null)
 const commandScrollMaxHeight = ref(180)
 
 const COMMAND_CASCADER_OPTIONS = buildCommandCascaderOptions()
@@ -203,6 +201,10 @@ async function createScript(name) {
 
 function openRecordModal() {
   recordOpen.value = true
+}
+
+function openColorPicker() {
+  window.easykm.openColorPicker()
 }
 
 async function handleRecordStart(payload) {
@@ -381,17 +383,12 @@ async function updateCommandScrollMaxHeight() {
     occupied -= verticalBoxSize(root)
     occupied -= outerHeight(breadcrumbRef.value)
     occupied -= rootGap
-    if (runningAlertRef.value) {
-      occupied -= outerHeight(runningAlertRef.value)
-      occupied -= rootGap
-    }
   }
 
   occupied -= verticalBoxSize(panel)
   occupied -= outerHeight(emptyAlertRef.value)
   occupied -= outerHeight(headingRef.value)
   occupied -= outerHeight(toolbarRef.value)
-  occupied -= outerHeight(actionsRef.value)
 
   commandScrollMaxHeight.value = Math.max(180, Math.floor(occupied))
 }
@@ -403,6 +400,20 @@ watch(selectedKey, () => {
 watch(editingDisabled, (disabled) => {
   if (disabled) closeInsertCascader()
 })
+
+// 运行中的限制提示用常驻 Message，不占页面布局；运行结束后立即移除。
+const RUNNING_MESSAGE_KEY = 'custom-script-running'
+watch(running, (value) => {
+  if (value) {
+    message.loading({
+      content: '脚本运行中，暂不能新增、删除、编辑或调整脚本。',
+      key: RUNNING_MESSAGE_KEY,
+      duration: 0,
+    })
+  } else {
+    message.destroy(RUNNING_MESSAGE_KEY)
+  }
+}, { immediate: true })
 
 watch([running, () => selected.value?.commands.length, () => !!selected.value], () => {
   updateCommandScrollMaxHeight()
@@ -429,7 +440,7 @@ onMounted(async () => {
   await loadRecords()
   // 自定义脚本页采用固定视口布局，不再按内容高度调整窗口。
   try {
-    const result = await window.easykm.resizeWindow(900, 620)
+    const result = await window.easykm.resizeWindow(1040, 620)
     if (!result?.ok) throw new Error(result?.error || '调整窗口尺寸失败')
   } catch (err) {
     message.error(err.message || String(err))
@@ -452,6 +463,7 @@ onUnmounted(() => {
   window.easykm.setRecordingModalActive(false).catch(() => {})
   window.removeEventListener('resize', onWindowResize)
   window.removeEventListener('easykm:open-record-modal', openRecordModal)
+  message.destroy(RUNNING_MESSAGE_KEY)
   // 与连点页一致：离开时只清空选中，不停止后台脚本。
   selectScript(null)
 })
@@ -468,14 +480,6 @@ onUnmounted(() => {
         <a-breadcrumb-item><router-link to="/" @click="clearError">EasyKM</router-link></a-breadcrumb-item>
         <a-breadcrumb-item>自定义脚本</a-breadcrumb-item>
       </a-breadcrumb>
-    </div>
-
-    <div v-if="running" ref="runningAlertRef">
-      <a-alert
-        type="warning"
-        message="脚本运行中，暂不能新增、删除、编辑或调整脚本。"
-        show-icon
-      />
     </div>
 
     <div class="workspace">
@@ -553,16 +557,24 @@ onUnmounted(() => {
             />
           </div>
 
-          <div ref="actionsRef" class="editor-actions">
-            <a-space>
-              <a-button type="primary" :disabled="!canStart" @click="startScript"><AppIcon name="play" />启动({{ hotkeys.start }})</a-button>
-              <a-button :disabled="!running" @click="stopScript"><AppIcon name="stop" />停止({{ hotkeys.stop }})</a-button>
-              <a-button danger :disabled="editingDisabled" @click="removeSelected"><AppIcon name="delete" />删除脚本</a-button>
-            </a-space>
-          </div>
         </template>
         <a-empty v-else description="请选择左侧脚本，或新增一个脚本" />
       </section>
+
+      <aside class="action-panel">
+        <div class="action-title">工具</div>
+        <div class="action-tools">
+          <a-button block @click="openColorPicker"><AppIcon name="capture" />取点取色</a-button>
+        </div>
+        <div class="action-spacer"></div>
+        <div class="action-delete">
+          <a-button danger block :disabled="editingDisabled || !selected" @click="removeSelected"><AppIcon name="delete" />删除脚本</a-button>
+        </div>
+        <div class="action-buttons">
+          <a-button type="primary" block :disabled="!canStart" @click="startScript"><AppIcon name="play" />启动({{ hotkeys.start }})</a-button>
+          <a-button block :disabled="!running" @click="stopScript"><AppIcon name="stop" />停止({{ hotkeys.stop }})</a-button>
+        </div>
+      </aside>
     </div>
 
     <CreateScriptModal :open="createOpen" @close="createOpen = false" @created="createScript" />
@@ -628,14 +640,15 @@ onUnmounted(() => {
 
 .workspace {
   display: grid;
-  grid-template-columns: 240px minmax(0, 1fr);
-  gap: 16px;
+  grid-template-columns: 220px minmax(0, 1fr) 180px;
+  gap: 12px;
   flex: 1;
   min-height: 0;
 }
 
 .script-sidebar,
-.editor-panel {
+.editor-panel,
+.action-panel {
   display: flex;
   flex-direction: column;
   border: 1px solid #f0f0f0;
@@ -649,6 +662,42 @@ onUnmounted(() => {
   padding: 12px;
 }
 
+.action-panel {
+  padding: 12px;
+}
+
+.action-title {
+  flex-shrink: 0;
+  margin-bottom: 10px;
+  font-weight: 600;
+}
+
+.action-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.action-spacer {
+  flex: 1;
+  min-height: 0;
+}
+
+.action-delete {
+  flex-shrink: 0;
+  margin-bottom: 8px;
+}
+
+.action-buttons {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex-shrink: 0;
+  padding-top: 12px;
+  border-top: 1px solid #f0f0f0;
+}
+
 .script-scroll {
   flex: 1;
   min-height: 0;
@@ -657,8 +706,7 @@ onUnmounted(() => {
 
 .sidebar-heading,
 .editor-heading,
-.command-toolbar,
-.editor-actions {
+.command-toolbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -848,13 +896,6 @@ onUnmounted(() => {
 
 .command-chosen {
   border-color: #1677ff;
-}
-
-.editor-actions {
-  flex-shrink: 0;
-  justify-content: flex-start;
-  padding-top: 4px;
-  border-top: 1px solid #f0f0f0;
 }
 
 .floating-cascader-host {

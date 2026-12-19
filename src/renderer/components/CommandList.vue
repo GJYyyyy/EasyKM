@@ -1,7 +1,7 @@
 <script setup>
 import draggable from 'vuedraggable'
 import AppIcon from './AppIcon.vue'
-import { commandSummary } from '../functions/commandCatalog'
+import { commandSummarySegments } from '../functions/commandCatalog'
 import { commandIconName } from '../functions/iconCatalog'
 import { collectVariablesBefore, ensureNestedBlock } from '../functions/commandTree'
 
@@ -114,7 +114,11 @@ function onDragEnd() {
             <span class="drag-handle" title="拖拽排序">⋮⋮</span>
             <span class="command-index">{{ index + 1 }}</span>
             <AppIcon class="command-icon" :name="commandIconName(element.type)" />
-            <div class="command-summary">{{ commandSummary(element) }}</div>
+            <div class="command-summary"><span
+              v-for="(seg, i) in commandSummarySegments(element)"
+              :key="i"
+              :class="{ 'summary-value': seg.kind === 'value' }"
+            >{{ seg.text }}</span></div>
             <a-button type="link" size="small" :disabled="disabled" @click="requestEdit(element, index)">编辑</a-button>
             <a-button type="link" size="small" danger :disabled="disabled" @click="removeCommand(element)">删除</a-button>
           </div>
@@ -340,6 +344,11 @@ function onDragEnd() {
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.command-summary .summary-value {
+  color: #1677ff;
+  font-weight: 500;
 }
 
 .command-ghost {

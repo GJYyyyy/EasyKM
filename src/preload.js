@@ -33,13 +33,17 @@ contextBridge.exposeInMainWorld('easykm', {
         return () => ipcRenderer.removeListener('command-dialog:cancel', listener);
     },
 
+    // 手动取色窗口
+    openColorPicker: () => ipcRenderer.invoke('picker:open'),
+    sampleColor: () => ipcRenderer.invoke('picker:sample'),
+
     // 窗口尺寸自适应：渲染层测量内容后请求主进程调整窗口
     resizeWindow: (width, height) => ipcRenderer.invoke('window:resize', width, height),
 
     // 设置页
     getSettings: () => ipcRenderer.invoke('settings:get'),
-    setHotkeys: (recordStartHotkey, recordStopHotkey, startHotkey, stopHotkey) =>
-        ipcRenderer.invoke('settings:setHotkeys', recordStartHotkey, recordStopHotkey, startHotkey, stopHotkey),
+    setHotkeys: (recordStartHotkey, recordStopHotkey, startHotkey, stopHotkey, pickerToggleHotkey) =>
+        ipcRenderer.invoke('settings:setHotkeys', recordStartHotkey, recordStopHotkey, startHotkey, stopHotkey, pickerToggleHotkey),
     setBackend: (backend) => ipcRenderer.invoke('settings:setBackend', backend),
     setHideWindowOnRun: (value) => ipcRenderer.invoke('settings:setHideWindowOnRun', !!value),
     onSettingsChanged: (callback) => {
@@ -98,5 +102,19 @@ contextBridge.exposeInMainWorld('easykm', {
         const listener = (_event, message) => callback(message);
         ipcRenderer.on('start-rejected', listener);
         return () => ipcRenderer.removeListener('start-rejected', listener);
+    },
+    // 取色窗口：虚拟桌面尺寸（未截屏时整体视图占位比例）
+    getPickerScreenInfo: () => ipcRenderer.invoke('picker:screenInfo'),
+    // 取色窗口：截屏（每次调用都重新抓屏，覆盖上一次快照）
+    capturePickerScreen: () => ipcRenderer.invoke('picker:capture'),
+    // 取色窗口：在截屏快照上移动准星（渲染层方向键 / 方向按钮调用）
+    nudgePicker: (dx, dy) => ipcRenderer.invoke('picker:nudge', dx, dy),
+    // 取色窗口：点击整体视图把准星定位到对应屏幕坐标
+    movePickerTo: (x, y) => ipcRenderer.invoke('picker:moveTo', x, y),
+    // 取色窗口：主进程推送截屏态采样结果（含坐标/颜色/放大镜像素矩阵/整体视图）
+    onPickerState: (callback) => {
+        const listener = (_event, payload) => callback(payload);
+        ipcRenderer.on('picker:state', listener);
+        return () => ipcRenderer.removeListener('picker:state', listener);
     },
 })

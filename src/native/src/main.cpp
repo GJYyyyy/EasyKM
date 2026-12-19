@@ -15,6 +15,7 @@
 #include "backend.h"
 #include "gbil_api.h"
 #include "recorder.h"
+#include "screenColor.h"
 
 #include <fmt/core.h>
 #include <nlohmann/json.hpp>
@@ -283,6 +284,36 @@ bool dispatch(const std::string& method, const json& params, json& result) {
         std::string error;
         const bool ok = recorder::stop(error);
         result = ok ? json{{"ok", true}} : json{{"ok", false}, {"error", error}};
+        return true;
+    }
+
+    // ── 屏幕取色（读屏幕像素，与当前后端无关） ─────────────
+    if (method == "getpixel") {
+        result = screenColor::getPixel(requireInt(params, "x"), requireInt(params, "y"));
+        return true;
+    }
+    // 定格位图：一次抓全屏，之后取色/放大镜都读快照，避免鼠标 hover 改变颜色。
+    if (method == "freezescreen") {
+        result = screenColor::freezeScreen();
+        return true;
+    }
+    if (method == "getfrozenpixel") {
+        result = screenColor::getFrozenPixel(requireInt(params, "x"), requireInt(params, "y"));
+        return true;
+    }
+    if (method == "getfrozenregion") {
+        result = screenColor::getFrozenRegion(
+            requireInt(params, "x"), requireInt(params, "y"), requireInt(params, "radius"));
+        return true;
+    }
+    // 整体视图：把定格全屏位图缩略后回传，供渲染层展示准星位置并点击定位。
+    if (method == "getfrozenoverview") {
+        result = screenColor::getFrozenOverview(
+            requireInt(params, "maxWidth"), requireInt(params, "maxHeight"));
+        return true;
+    }
+    if (method == "unfreezescreen") {
+        result = screenColor::unfreezeScreen();
         return true;
     }
 

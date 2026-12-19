@@ -195,6 +195,13 @@ function createEasyKM() {
         };
     }
 
+    // 读取屏幕坐标处的像素颜色。取色走 native 独立模块（GDI GetPixel），与键鼠后端无关。
+    // 脚本取色命令与未来的手动取色窗口共用此封装，避免两处各写取色逻辑。
+    // 成功返回 { r, g, b, a }（a 固定 255），失败时 native 返回 { ok:false, error }。
+    async function getPixelColor(x, y) {
+        return await invokeNative('getpixel', { x, y });
+    }
+
     return {
         startNative,
         invokeNative,
@@ -204,6 +211,7 @@ function createEasyKM() {
         getBackendInfo,
         refreshBackendInfo,
         setBackend,
+        getPixelColor,
     };
 }
 

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, Menu, Tray, nativeImage, globalShortcut } = require('electron/main')
+const { app, BrowserWindow, ipcMain, Menu, Tray, nativeImage, globalShortcut, screen } = require('electron/main')
 const path = require('node:path')
 const { createEasyKM } = require('./main/initEasyKM')
 const { createBaseScripts } = require('./main/baseScript')
@@ -161,6 +161,68 @@ if (require('electron-squirrel-startup')) {
         } catch (err) {
             return { ok: false, error: err.message };
         }
+    });
+
+    // ── 手动取色窗口 IPC ────────────────────────────────
+    // 坐标与颜色在同一次采样里读取，保证指向同一时刻的同一像素。
+    // 坐标走 native getmousex/getmousey，与 getpixel 的坐标系统一（不混用 Electron 的 DPI 虚拟化坐标）。
+    // 截屏由设置页配置的全局快捷键驱动，不再依赖鼠标按键轮询。
+    ipcMain.handle('picker:sample', async () => {
+        try {
+            const [x, y] = await Promise.all([
+                easykm.invokeNative('getmousex'),
+                easykm.invokeNative('getmousey'),
+            ]);
+            const raw = await easykm.getPixelColor(x, y);
+            if (raw && raw.ok === false) {
+                return { ok: false, error: raw.error || '取色失败', x, y };
+            }
+            const color = raw && typeof raw.r === 'number'
+                ? { r: raw.r, g: raw.g, b: raw.b, a: Number.isInteger(raw.a) ? raw.a : 255 }
+                : null;
+            if (!color) return { ok: false, error: '取色结果格式异常', x, y };
+            return { ok: true, x, y, color };
+        } catch (err) {
+            return { ok: false, error: err.message || String(err) };
+        }
+    });
+
+    ipcMain.handle('picker:open', async () => {
+        showColorPickerWindow();
+        return { ok: true };
+    });
+
+    // 未截屏时整体视图的占位区域需要按真实屏幕比例撑开，避免打开窗口时
+    // 下方大片空白、截屏后布局再跳动。这里返回所有显示器并集的尺寸。
+    ipcMain.handle('picker:screenInfo', () => {
+        try {
+            const displays = screen.getAllDisplays();
+            if (!displays.length) return { ok: false, error: '未检测到显示器' };
+            const left = Math.min(...displays.map((d) => d.bounds.x));
+            const top = Math.min(...displays.map((d) => d.bounds.y));
+            const right = Math.max(...displays.map((d) => d.bounds.x + d.bounds.width));
+            const bottom = Math.max(...displays.map((d) => d.bounds.y + d.bounds.height));
+            return { ok: true, width: right - left, height: bottom - top };
+        } catch (err) {
+            return { ok: false, error: err.message || String(err) };
+        }
+    });
+
+    // 截屏：每次调用都重新抓一次全屏到内存，不保留上一次的快照。
+    ipcMain.handle('picker:capture', async () => {
+        await capturePickerScreen();
+        return { ok: true };
+    });
+    // 截屏态下移动虚拟准星（不移动真实鼠标，避免触发 hover）。
+    // 方向键由取色窗口自身 keydown 触发（失焦即失效），这里只负责执行移动。
+    ipcMain.handle('picker:nudge', async (_event, dx, dy) => {
+        pickerNudgeAction(Number(dx) || 0, Number(dy) || 0);
+        return { ok: true };
+    });
+    // 点击整体视图直接把准星定位到对应屏幕坐标。
+    ipcMain.handle('picker:moveTo', async (_event, x, y) => {
+        pickerMoveTo(Number(x), Number(y));
+        return { ok: true };
     });
 
     // ── 自定义脚本 IPC ──────────────────────────────────
@@ -402,6 +464,7 @@ if (require('electron-squirrel-startup')) {
         recordStop: initialSettings.recordStopHotkey,
         start: initialSettings.startHotkey,
         stop: initialSettings.stopHotkey,
+        pickerToggle: initialSettings.pickerToggleHotkey,
     };
 
     function recordingStartAction() {
@@ -438,6 +501,109 @@ if (require('electron-squirrel-startup')) {
         console.log(`[hotkey] ${hotkeys.stop} stop:`, stopped);
     }
 
+    // 取点取色窗口的截屏快捷键，和其余热键一样可在设置页配置。
+    // 只在取色窗口打开时注册，窗口关闭即注销，平时不占用全局热键。
+    // 每次按快捷键/点按钮都重新抓一次全屏位图（覆盖旧快照），虚拟准星
+    // 初始落在当前鼠标位置；之后取色/放大镜都读快照，hover 无法改变结果。
+    // 方向键不注册全局快捷键：由取色窗口自身 keydown 处理，失焦即失效。
+    let pickerCaptured = false;
+    let pickerOverview = null;
+    let pickerOverviewVersion = 0;
+    const pickerCursor = { x: 0, y: 0 };
+    const PICKER_REGION_RADIUS = 8;
+    const PICKER_OVERVIEW_MAX_W = 480;
+    const PICKER_OVERVIEW_MAX_H = 300;
+
+    function pickerBroadcast(state) {
+        if (colorPickerWindow && !colorPickerWindow.isDestroyed()) {
+            colorPickerWindow.webContents.send('picker:state', state);
+        }
+    }
+
+    async function pickerSampleCaptured(errorText) {
+        try {
+            const [raw, region] = await Promise.all([
+                easykm.invokeNative('getfrozenpixel', { x: pickerCursor.x, y: pickerCursor.y }),
+                easykm.invokeNative('getfrozenregion', {
+                    x: pickerCursor.x, y: pickerCursor.y, radius: PICKER_REGION_RADIUS,
+                }),
+            ]);
+            if (raw && raw.ok === false) throw new Error(raw.error || '截屏取色失败');
+            if (!raw || typeof raw.r !== 'number') throw new Error('截屏取色格式异常');
+            if (region && region.ok === false) throw new Error(region.error || '放大镜取色失败');
+            if (!region || !Array.isArray(region.data)) throw new Error('放大镜数据格式异常');
+            const state = {
+                ok: true,
+                captured: true,
+                x: pickerCursor.x,
+                y: pickerCursor.y,
+                color: { r: raw.r, g: raw.g, b: raw.b, a: Number.isInteger(raw.a) ? raw.a : 255 },
+                region: { width: region.width, height: region.height, data: region.data },
+            };
+            // 整体视图只在截屏时刷新，nudge/定位沿用缓存；版本号避免渲染层重复重绘。
+            if (pickerOverview) {
+                state.overview = pickerOverview;
+                state.overviewVersion = pickerOverviewVersion;
+            }
+            pickerBroadcast(state);
+        } catch (err) {
+            pickerBroadcast({ ok: false, captured: true, error: errorText || err.message || String(err) });
+        }
+    }
+
+    async function capturePickerScreen() {
+        if (!colorPickerWindow || colorPickerWindow.isDestroyed()) return;
+        try {
+            // freezescreen 内部会先释放上一张快照，因此每次调用都是「重新截屏」。
+            const freeze = await easykm.invokeNative('freezescreen');
+            if (freeze && freeze.ok === false) throw new Error(freeze.error || '截屏失败');
+            const [x, y] = await Promise.all([
+                easykm.invokeNative('getmousex'),
+                easykm.invokeNative('getmousey'),
+            ]);
+            pickerCursor.x = x;
+            pickerCursor.y = y;
+            pickerCaptured = true;
+            // 整体视图随每次截屏刷新；失败不影响主取色流程。
+            try {
+                const ov = await easykm.invokeNative('getfrozenoverview', {
+                    maxWidth: PICKER_OVERVIEW_MAX_W,
+                    maxHeight: PICKER_OVERVIEW_MAX_H,
+                });
+                pickerOverview = ov && ov.ok !== false && Array.isArray(ov.data) ? ov : null;
+                if (pickerOverview) pickerOverviewVersion++;
+            } catch {
+                pickerOverview = null;
+            }
+            await pickerSampleCaptured();
+        } catch (err) {
+            // 抓屏失败时回到实时态，避免卡在半截屏状态。
+            await easykm.invokeNative('unfreezescreen').catch(() => {});
+            pickerCaptured = false;
+            pickerOverview = null;
+            pickerBroadcast({ ok: false, captured: false, error: err.message || String(err) });
+        }
+    }
+
+    function pickerNudgeAction(dx, dy) {
+        if (!pickerCaptured || !colorPickerWindow || colorPickerWindow.isDestroyed()) return;
+        pickerCursor.x += dx;
+        pickerCursor.y += dy;
+        pickerSampleCaptured();
+    }
+
+    function pickerMoveTo(x, y) {
+        if (!pickerCaptured || !colorPickerWindow || colorPickerWindow.isDestroyed()) return;
+        if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+        pickerCursor.x = Math.round(x);
+        pickerCursor.y = Math.round(y);
+        pickerSampleCaptured();
+    }
+
+    function pickerToggleAction() {
+        capturePickerScreen();
+    }
+
     // 录制启动键始终注册：弹窗未打开时用于唤起录制弹窗，弹窗打开时用于
     // 触发倒计时；录制停止键在倒计时或录制过程中注册，确保等待期间也能停止。
     function registerHotkeys() {
@@ -450,20 +616,31 @@ if (require('electron-squirrel-startup')) {
         if (recordingActive || recordingPending) {
             globalShortcut.register(hotkeys.recordStop, recordingStopAction);
         }
+        // 仅取色窗口存在时注册截屏键；设置页已对五个键做去重校验，
+        // 这里仍保留占用检查作为兜底，避免重复注册导致其中一个失效。
+        // 方向键不在这里注册：始终交给取色窗口 keydown，失焦后自然失效，
+        // 不会在其它程序里抢走方向键。
+        if (colorPickerWindow && !colorPickerWindow.isDestroyed()) {
+            const occupied = [hotkeys.start, hotkeys.stop, hotkeys.recordStart, hotkeys.recordStop];
+            if (!occupied.includes(hotkeys.pickerToggle)) {
+                globalShortcut.register(hotkeys.pickerToggle, pickerToggleAction);
+            }
+        }
     }
 
-    function validateHotkeys(recordStartKey, recordStopKey, startKey, stopKey) {
+    function validateHotkeys(recordStartKey, recordStopKey, startKey, stopKey, pickerToggleKey) {
         const keys = [
             ['录制启动', recordStartKey],
             ['录制停止', recordStopKey],
             ['脚本启动', startKey],
             ['脚本停止', stopKey],
+            ['取点取色截屏', pickerToggleKey],
         ];
         if (keys.some(([, key]) => !settings.HOTKEY_OPTIONS.includes(key))) {
             return { ok: false, reason: '快捷键只能是 F1 到 F12 中的单个按键' };
         }
         if (new Set(keys.map(([, key]) => key)).size !== keys.length) {
-            return { ok: false, reason: '四个快捷键不能重复' };
+            return { ok: false, reason: '五个快捷键不能重复' };
         }
 
         // 探测前先释放本应用已有的注册，避免 F7/F8 等原有快捷键
@@ -480,9 +657,9 @@ if (require('electron-squirrel-startup')) {
         return { ok: true };
     }
 
-    function applyHotkeys(recordStartKey, recordStopKey, startKey, stopKey) {
+    function applyHotkeys(recordStartKey, recordStopKey, startKey, stopKey, pickerToggleKey) {
         const previousHotkeys = { ...hotkeys };
-        const validation = validateHotkeys(recordStartKey, recordStopKey, startKey, stopKey);
+        const validation = validateHotkeys(recordStartKey, recordStopKey, startKey, stopKey, pickerToggleKey);
         if (!validation.ok) {
             // 校验失败时恢复进入本次修改前的快捷键集合。
             hotkeys = previousHotkeys;
@@ -494,21 +671,23 @@ if (require('electron-squirrel-startup')) {
             recordStop: recordStopKey,
             start: startKey,
             stop: stopKey,
+            pickerToggle: pickerToggleKey,
         };
         registerHotkeys();
-        console.log(`[hotkey] ${hotkeys.recordStart}=录制启动, ${hotkeys.recordStop}=录制停止, ${hotkeys.start}=脚本启动, ${hotkeys.stop}=脚本停止`);
+        console.log(`[hotkey] ${hotkeys.recordStart}=录制启动, ${hotkeys.recordStop}=录制停止, ${hotkeys.start}=脚本启动, ${hotkeys.stop}=脚本停止, ${hotkeys.pickerToggle}=取点取色截屏（仅取色窗口打开时）`);
         return { ok: true, hotkeys: { ...hotkeys } };
     }
 
     function restoreDefaultHotkeys() {
         const d = settings.DEFAULTS;
-        const ret = applyHotkeys(d.recordStartHotkey, d.recordStopHotkey, d.startHotkey, d.stopHotkey);
+        const ret = applyHotkeys(d.recordStartHotkey, d.recordStopHotkey, d.startHotkey, d.stopHotkey, d.pickerToggleHotkey);
         if (ret.ok) {
             settings.save({
                 recordStartHotkey: d.recordStartHotkey,
                 recordStopHotkey: d.recordStopHotkey,
                 startHotkey: d.startHotkey,
                 stopHotkey: d.stopHotkey,
+                pickerToggleHotkey: d.pickerToggleHotkey,
             });
             broadcastSettingsChanged();
         }
@@ -526,14 +705,14 @@ if (require('electron-squirrel-startup')) {
     });
 
     // 修改快捷键：verification 靠真实 register；失败则回退默认键。
-    ipcMain.handle('settings:setHotkeys', async (_event, recordStartKey, recordStopKey, startKey, stopKey) => {
+    ipcMain.handle('settings:setHotkeys', async (_event, recordStartKey, recordStopKey, startKey, stopKey, pickerToggleKey) => {
         if (scripts.isRunning()) {
             return { ok: false, error: '脚本运行中不能修改设置', settings: settings.get() };
         }
         if (recordingActive || recordingPending) {
             return { ok: false, error: '录制中不能修改设置', settings: settings.get() };
         }
-        const ret = applyHotkeys(recordStartKey, recordStopKey, startKey, stopKey);
+        const ret = applyHotkeys(recordStartKey, recordStopKey, startKey, stopKey, pickerToggleKey);
         if (!ret.ok) {
             const fallback = restoreDefaultHotkeys();
             refreshTrayMenu();
@@ -549,6 +728,7 @@ if (require('electron-squirrel-startup')) {
             recordStopHotkey: recordStopKey,
             startHotkey: startKey,
             stopHotkey: stopKey,
+            pickerToggleHotkey: pickerToggleKey,
         });
         refreshTrayMenu();
         broadcastSettingsChanged();
@@ -600,6 +780,7 @@ if (require('electron-squirrel-startup')) {
     // 左键单击托盘恢复窗口，右键菜单可打开窗口 / 停止脚本 / 退出。
     let mainWindow = null;
     let settingsWindow = null;
+    let colorPickerWindow = null;
     let tray = null;
     let isQuitting = false;
 
@@ -669,6 +850,58 @@ if (require('electron-squirrel-startup')) {
         }
     }
 
+    // 手动取色窗口：实时显示光标坐标与该点颜色，供脚本设置预期点位/颜色。
+    function showColorPickerWindow() {
+        if (!colorPickerWindow || colorPickerWindow.isDestroyed()) {
+            createColorPickerWindow();
+            return;
+        }
+        if (colorPickerWindow.isMinimized()) colorPickerWindow.restore();
+        colorPickerWindow.show();
+        colorPickerWindow.focus();
+    }
+
+    function createColorPickerWindow() {
+        const win = new BrowserWindow({
+            width: 420,
+            height: 780,
+            minWidth: 380,
+            minHeight: 600,
+            resizable: true,
+            alwaysOnTop: true,
+            icon: iconPath(),
+            title: `取点取色 · EasyKM ${app.getVersion()}`,
+            webPreferences: {
+                preload: path.join(__dirname, 'preload.cjs')
+            }
+        });
+        colorPickerWindow = win;
+        // 取色窗口出现后补注册截屏键（registerHotkeys 按窗口是否存在决定是否注册）。
+        registerHotkeys();
+
+        win.on('page-title-updated', (event) => event.preventDefault());
+
+        win.on('closed', () => {
+            if (colorPickerWindow === win) colorPickerWindow = null;
+            // 窗口关闭必须释放截屏位图，避免占用内存。
+            if (pickerCaptured) {
+                easykm.invokeNative('unfreezescreen').catch(() => {});
+                pickerCaptured = false;
+                pickerOverview = null;
+            }
+            registerHotkeys();
+        });
+
+        if (devServerUrl) {
+            win.loadURL(`${devServerUrl}#/picker`);
+        } else {
+            win.loadFile(
+                path.join(__dirname, `../renderer/${rendererName}/index.html`),
+                { hash: '/picker' }
+            );
+        }
+    }
+
     function openRecordModal() {
         showMainWindow();
         broadcastToMainWindow('navigate:record');
@@ -714,6 +947,7 @@ if (require('electron-squirrel-startup')) {
 
         return Menu.buildFromTemplate([
             { label: '打开窗口', click: showMainWindow },
+            { label: '取点取色', click: showColorPickerWindow },
             { label: '设置', click: showSettingsWindow },
             { type: 'separator' },
             {
@@ -784,7 +1018,8 @@ if (require('electron-squirrel-startup')) {
             saved.recordStartHotkey,
             saved.recordStopHotkey,
             saved.startHotkey,
-            saved.stopHotkey
+            saved.stopHotkey,
+            saved.pickerToggleHotkey
         );
         if (!hotkeyResult.ok) restoreDefaultHotkeys();
         createWindow()

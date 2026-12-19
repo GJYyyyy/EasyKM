@@ -21,6 +21,7 @@ import {
   LockOutlined,
   PlayCircleOutlined,
   PlusOutlined,
+  QuestionCircleOutlined,
   SearchOutlined,
   SettingOutlined,
   StopOutlined,
@@ -45,6 +46,7 @@ const antIcons = {
   cancel: CloseOutlined,
   confirm: CheckOutlined,
   info: InfoCircleOutlined,
+  help: QuestionCircleOutlined,
   'dialog-confirm': CheckCircleOutlined,
   'dialog-input': FormOutlined,
   while: ReloadOutlined,
@@ -168,8 +170,15 @@ const textIcons = {
 </style>
 
 <style>
-.ant-btn > .anticon:first-child,
-.ant-btn > .app-icon-svg:first-child {
-  margin-right: 6px;
+/* 点击时 Ant Design 会往按钮首位插入一个 wave 临时节点，
+   若用 :first-child 判断图标位置，间距会在点击期间消失、动画结束后恢复。
+   改用 flex gap，与按钮内部临时节点的插入无关。 */
+.ant-btn:has(> .anticon),
+.ant-btn:has(> .app-icon-svg) {
+  gap: 6px;
+}
+.ant-btn > .anticon,
+.ant-btn > .app-icon-svg {
+  margin-right: 0;
 }
 </style>
