@@ -24,11 +24,13 @@ const form = reactive({
   pickerToggleHotkey: 'F9',
   backend: 'gbil',
   hideWindowOnRun: false,
+  autoStart: false,
 })
 
 // 只有探针确认硬件存在时才显示后端切换项；脚本运行时整张表单只读。
 const hasHardware = computed(() => !!settingsInfo.backend.hardware)
 const disabled = computed(() => !!scriptRunning.value)
+const scriptsDirInfo = computed(() => settingsInfo.scriptsDir || { currentDir: '', defaultDir: '', isCustom: false })
 
 // 设置页使用独立滚动容器：内容小于屏幕高度时窗口贴合内容，超过时窗口限高并内部滚动。
 const pageRef = ref(null)
@@ -81,7 +83,62 @@ async function load() {
     form.pickerToggleHotkey = r.settings.pickerToggleHotkey
     form.backend = r.backend.backend || r.settings.backend
     form.hideWindowOnRun = !!r.settings.hideWindowOnRun
+    form.autoStart = !!r.settings.autoStart
   }
+  fitSettingsWindow()
+}
+
+async function changeAutoStart(checked) {
+  if (disabled.value || !settingsInfo.isPackaged) return
+  try {
+    const r = await window.easykm.setAutoStart(!!checked)
+    if (!r || !r.ok) {
+      message.error((r && r.error) || '设置跟随系统启动失败')
+    } else {
+      message.success(checked ? '已开启跟随系统启动' : '已关闭跟随系统启动')
+    }
+  } catch (err) {
+    message.error(err.message || String(err))
+  }
+  await loadSettingsInfo()
+  form.autoStart = !!settingsInfo.settings.autoStart
+  fitSettingsWindow()
+}
+
+async function chooseScriptsDir() {
+  if (disabled.value) return
+  try {
+    const r = await window.easykm.chooseScriptsDir()
+    if (!r || !r.ok) {
+      message.error((r && r.error) || '更改脚本存放目录失败')
+    } else if (!r.canceled) {
+      if (r.changed) {
+        const kept = r.kept ? `，${r.kept} 个同 ID 较新脚本已保留` : ''
+        message.success(`脚本存放目录已更新，已迁移 ${r.migrated} 个脚本${kept}`)
+      } else {
+        message.info('脚本存放目录未变化')
+      }
+    }
+  } catch (err) {
+    message.error(err.message || String(err))
+  }
+  await loadSettingsInfo()
+  fitSettingsWindow()
+}
+
+async function resetScriptsDir() {
+  if (disabled.value || !scriptsDirInfo.value.isCustom) return
+  try {
+    const r = await window.easykm.resetScriptsDir()
+    if (!r || !r.ok) {
+      message.error((r && r.error) || '恢复默认脚本存放目录失败')
+    } else if (r.changed) {
+      message.success(`已恢复默认目录，已迁移 ${r.migrated} 个脚本`)
+    }
+  } catch (err) {
+    message.error(err.message || String(err))
+  }
+  await loadSettingsInfo()
   fitSettingsWindow()
 }
 
@@ -220,6 +277,30 @@ onUnmounted(() => {
         <a-button :disabled="disabled" @click="saveBehavior"><AppIcon name="confirm" />保存运行设置</a-button>
       </a-form-item>
 
+      <a-form-item label="跟随系统启动">
+        <a-switch
+          v-model:checked="form.autoStart"
+          :disabled="disabled || !settingsInfo.isPackaged"
+          @change="changeAutoStart"
+        />
+        <div class="setting-hint narrow-hint">
+          默认关闭。开启后登录系统时在后台自动启动并驻留托盘，不显示主窗口；
+          仅打包版生效，开发模式不可用。
+        </div>
+      </a-form-item>
+
+      <a-form-item label="脚本存放目录">
+        <div class="dir-path" :title="scriptsDirInfo.currentDir">{{ scriptsDirInfo.currentDir }}</div>
+        <div class="dir-actions">
+          <a-button :disabled="disabled" @click="chooseScriptsDir">选择目录</a-button>
+          <a-button :disabled="disabled || !scriptsDirInfo.isCustom" @click="resetScriptsDir">恢复默认</a-button>
+        </div>
+        <div class="setting-hint narrow-hint">
+          默认目录：{{ scriptsDirInfo.defaultDir }}。更改后会立即把当前脚本迁移到新目录；
+          目标目录已有同 ID 脚本时保留较新的一份。脚本运行或录制期间不能更改。
+        </div>
+      </a-form-item>
+
       <a-form-item v-if="hasHardware" label="运行后端">
         <a-select v-model:value="form.backend" :disabled="disabled" @change="changeBackend">
           <a-select-option value="gbil">专用硬件</a-select-option>
@@ -252,5 +333,27 @@ onUnmounted(() => {
   margin-top: 6px;
   color: #8c8c8c;
   font-size: 12px;
+}
+.narrow-hint {
+  max-width: 420px;
+  line-height: 1.5;
+}
+.dir-path {
+  box-sizing: border-box;
+  max-width: 420px;
+  padding: 4px 8px;
+  border: 1px solid #d9d9d9;
+  border-radius: 6px;
+  background: #fafafa;
+  font-family: Consolas, 'Courier New', monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  word-break: break-all;
+  user-select: text;
+}
+.dir-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
 }
 </style>

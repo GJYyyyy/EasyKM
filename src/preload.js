@@ -1,4 +1,4 @@
-const { contextBridge, ipcRenderer } = require('electron')
+const { contextBridge, ipcRenderer, webUtils } = require('electron')
 
 // 键鼠控制 API：渲染进程 → 主进程 → C++ 子进程
 // 无论底层是专用硬件还是 Win32 模拟，调用方式完全一致。
@@ -19,6 +19,13 @@ contextBridge.exposeInMainWorld('easykm', {
     createCustomScript: (name) => ipcRenderer.invoke('customScripts:create', name),
     updateCustomScript: (id, patch) => ipcRenderer.invoke('customScripts:update', id, patch),
     removeCustomScript: (id) => ipcRenderer.invoke('customScripts:remove', id),
+
+    // 脚本导入 / 导出
+    exportScripts: (ids) => ipcRenderer.invoke('scripts:export-selected', ids),
+    pickImportScripts: () => ipcRenderer.invoke('scripts:pick-import'),
+    importScriptPaths: (paths) => ipcRenderer.invoke('scripts:import-paths', paths),
+    commitScriptImport: (importId, decision) => ipcRenderer.invoke('scripts:commit-import', importId, decision),
+    getPathForFile: (file) => webUtils.getPathForFile(file),
 
     // 脚本弹窗命令：渲染层显示 Modal 后把用户选择回传主进程
     respondCommandDialog: (id, payload) => ipcRenderer.invoke('command-dialog:respond', id, payload),
@@ -50,6 +57,14 @@ contextBridge.exposeInMainWorld('easykm', {
         ipcRenderer.invoke('settings:setHotkeys', recordStartHotkey, recordStopHotkey, startHotkey, stopHotkey, pickerToggleHotkey),
     setBackend: (backend) => ipcRenderer.invoke('settings:setBackend', backend),
     setHideWindowOnRun: (value) => ipcRenderer.invoke('settings:setHideWindowOnRun', !!value),
+    setAutoStart: (value) => ipcRenderer.invoke('settings:setAutoStart', !!value),
+    chooseScriptsDir: () => ipcRenderer.invoke('scriptsDir:choose'),
+    resetScriptsDir: () => ipcRenderer.invoke('scriptsDir:resetDefault'),
+    onScriptsDirChanged: (callback) => {
+        const listener = (_event, payload) => callback(payload);
+        ipcRenderer.on('scriptsDir:changed', listener);
+        return () => ipcRenderer.removeListener('scriptsDir:changed', listener);
+    },
     onSettingsChanged: (callback) => {
         const listener = (_event, payload) => callback(payload);
         ipcRenderer.on('settings:changed', listener);

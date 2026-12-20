@@ -14,7 +14,19 @@ const DEFAULTS = {
     pickerToggleHotkey: 'F9',
     backend: 'gbil',
     hideWindowOnRun: false,
+    // 跟随系统启动（Windows 登录启动项）。仅打包版写入系统；默认关闭。
+    autoStart: false,
+    // 自定义脚本存放目录；空字符串表示使用默认目录（userData/scripts）。
+    scriptsDir: '',
 };
+
+// 老配置缺失或写入非法值时按默认值处理。
+function normalizeScriptsDir(value) {
+    if (typeof value !== 'string') return '';
+    const trimmed = value.trim();
+    if (!trimmed || !path.isAbsolute(trimmed)) return '';
+    return path.resolve(trimmed);
+}
 
 // 全局快捷键预设：只收 F1~F12 单键。
 // 字母/数字单键作为全局热键会拦截所有应用里的正常输入，不适合做启动/停止键；
@@ -38,6 +50,8 @@ function createSettings() {
                     // backend 的合法性还要看运行时是否有硬件，这里只做字符串白名单。
                     backend: ['gbil', 'win32'].includes(raw.backend) ? raw.backend : DEFAULTS.backend,
                     hideWindowOnRun: raw.hideWindowOnRun === true,
+                    autoStart: raw.autoStart === true,
+                    scriptsDir: normalizeScriptsDir(raw.scriptsDir),
                 };
             }
         }

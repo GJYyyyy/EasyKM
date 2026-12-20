@@ -18,8 +18,11 @@ if (require('electron-squirrel-startup')) {
 
     const easykm = createEasyKM();
     const settings = createSettings();
-    const customScripts = createCustomScripts();
+    const customScripts = createCustomScripts({ getConfiguredDir: () => settings.get().scriptsDir });
     const recorder = createRecorder();
+    // 登录启动项带 --hidden 参数启动时静默驻留托盘，不显示主窗口也不弹启动提示。
+    const AUTOSTART_HIDDEN_ARG = '--hidden';
+    const launchedHidden = process.argv.includes(AUTOSTART_HIDDEN_ARG);
     let recordingActive = false;
     let recordingPending = null;
     let recordingModalActive = false;
@@ -86,6 +89,8 @@ if (require('electron-squirrel-startup')) {
             scriptRunning: scripts.isRunning(),
             hotkeyOptions: settings.HOTKEY_OPTIONS,
             isAdmin: isAdmin(),
+            isPackaged: app.isPackaged,
+            scriptsDir: customScripts.getDirInfo(),
         };
     }
 
@@ -96,6 +101,8 @@ if (require('electron-squirrel-startup')) {
             backend: easykm.getBackendInfo(),
             scriptRunning: scripts.isRunning(),
             isAdmin: isAdmin(),
+            isPackaged: app.isPackaged,
+            scriptsDir: customScripts.getDirInfo(),
         });
     }
 
@@ -314,16 +321,114 @@ if (require('electron-squirrel-startup')) {
         }
     });
 
+    // ── 脚本导入 / 导出 ──────────────────────────────────
+    function dialogWindowFor(event) {
+        return BrowserWindow.fromWebContents(event.sender) || mainWindow || null;
+    }
+
+    function ensureFileExtension(filePath, ext) {
+        return filePath.toLowerCase().endsWith(ext) ? filePath : `${filePath}${ext}`;
+    }
+
+    function exportTimestamp(date = new Date()) {
+        const pad = (value) => String(value).padStart(2, '0');
+        return [
+            date.getFullYear(),
+            pad(date.getMonth() + 1),
+            pad(date.getDate()),
+            '-',
+            pad(date.getHours()),
+            pad(date.getMinutes()),
+            pad(date.getSeconds()),
+        ].join('');
+    }
+
+    ipcMain.handle('scripts:export-selected', async (event, ids) => {
+        try {
+            if (!Array.isArray(ids) || !ids.length) return { ok: false, error: '请选择要导出的脚本' };
+            const uniqueIds = [];
+            const seen = new Set();
+            for (const id of ids) {
+                if (typeof id !== 'string' || !id || seen.has(id)) continue;
+                seen.add(id);
+                uniqueIds.push(id);
+            }
+            if (!uniqueIds.length) return { ok: false, error: '请选择要导出的脚本' };
+            const targets = [];
+            for (const id of uniqueIds) {
+                const record = customScripts.get(id);
+                if (!record) return { ok: false, error: '所选脚本不存在，请刷新脚本列表后重试' };
+                targets.push(record);
+            }
+            const multiple = targets.length > 1;
+            const win = dialogWindowFor(event);
+            const options = multiple
+                ? {
+                    title: '导出所选脚本',
+                    defaultPath: path.join(app.getPath('documents'), `EasyKM-scripts-${exportTimestamp()}.zip`),
+                    filters: [{ name: 'EasyKM 备份 (*.zip)', extensions: ['zip'] }],
+                }
+                : {
+                    title: '导出脚本',
+                    defaultPath: path.join(app.getPath('documents'), `${targets[0].name}.json`),
+                    filters: [{ name: 'EasyKM 脚本 (*.json)', extensions: ['json'] }],
+                };
+            const result = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options);
+            if (result.canceled || !result.filePath) return { ok: true, canceled: true };
+            if (multiple) {
+                const filePath = ensureFileExtension(result.filePath, '.zip');
+                const exported = customScripts.exportScriptsToZip(uniqueIds, filePath);
+                return { ok: true, ...exported };
+            }
+            const filePath = ensureFileExtension(result.filePath, '.json');
+            const exported = customScripts.exportScriptToFile(uniqueIds[0], filePath);
+            return { ok: true, ...exported, count: 1 };
+        } catch (err) {
+            return { ok: false, error: `导出脚本失败：${err.message || err}` };
+        }
+    });
+
+    ipcMain.handle('scripts:pick-import', async (event) => {
+        if (scripts.isRunning()) return { ok: false, error: '脚本运行中不能导入脚本' };
+        try {
+            const win = dialogWindowFor(event);
+            const options = {
+                title: '导入脚本',
+                properties: ['openFile', 'multiSelections'],
+                filters: [{ name: 'EasyKM 脚本或备份', extensions: ['json', 'zip'] }],
+            };
+            const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
+            if (result.canceled || !result.filePaths?.length) return { ok: true, canceled: true };
+            return customScripts.prepareImport(result.filePaths);
+        } catch (err) {
+            return { ok: false, error: `导入脚本失败：${err.message || err}` };
+        }
+    });
+
+    ipcMain.handle('scripts:import-paths', async (_event, paths) => {
+        if (scripts.isRunning()) return { ok: false, error: '脚本运行中不能导入脚本' };
+        return customScripts.prepareImport(paths);
+    });
+
+    ipcMain.handle('scripts:commit-import', async (_event, importId, decision) => {
+        if (scripts.isRunning()) return { ok: false, error: '脚本运行中不能导入脚本' };
+        return customScripts.commitImport(importId, decision);
+    });
+
     // 非管理员启动提示只在主窗口首次加载时消费一次（每次进程启动提示一次）。
+    // 随系统登录静默启动（--hidden）时不弹提示，避免后台启动时打扰用户。
+    // 开发模式不弹提示：默认保持 VSCode/终端赋予的权限，避免提权重启导致调试器断链。
     ipcMain.handle('app:startup-notice', async () => {
         if (startupNoticeDelivered) return { ok: true, notAdmin: false };
         startupNoticeDelivered = true;
+        if (launchedHidden || !app.isPackaged) return { ok: true, notAdmin: false };
         return { ok: true, notAdmin: !isAdmin() };
     });
 
     // 以管理员模式重启：UAC 通过后新实例会通过单实例协调接管并关闭当前实例；
     // 取消 UAC 或启动失败时当前实例继续运行，由渲染层提示失败原因。
     ipcMain.handle('app:restart-as-admin', async () => {
+        if (!app.isPackaged) return { ok: false, error: '开发模式不支持以管理员模式重启' };
         if (isAdmin()) return { ok: true, alreadyAdmin: true };
         const ok = singleInstance.launchElevatedInstance({
             isPackaged: app.isPackaged,
@@ -844,6 +949,105 @@ if (require('electron-squirrel-startup')) {
         return { ok: true, settings: settings.get() };
     });
 
+    // 跟随系统启动：仅打包版写入 Windows 登录启动项，登录启动时静默驻留托盘。
+    function loginItemOptions(openAtLogin) {
+        return {
+            openAtLogin: !!openAtLogin,
+            path: process.execPath,
+            args: [AUTOSTART_HIDDEN_ARG],
+        };
+    }
+
+    function applyAutoStartRegistration(enabled) {
+        if (!app.isPackaged) throw new Error('仅打包版支持跟随系统启动');
+        app.setLoginItemSettings(loginItemOptions(enabled));
+        const status = app.getLoginItemSettings({
+            path: process.execPath,
+            args: [AUTOSTART_HIDDEN_ARG],
+        });
+        if (!!status.openAtLogin !== !!enabled) {
+            throw new Error(enabled ? '写入系统启动项失败' : '移除系统启动项失败');
+        }
+    }
+
+    // 每次启动按配置同步一次：Squirrel 升级后启动目录会变成新的 app-<版本>，
+    // 需要把登录启动项路径刷新到当前 exe，避免仍指向已被清理的旧版本目录。
+    function syncAutoStartRegistration() {
+        if (!app.isPackaged) return;
+        try {
+            applyAutoStartRegistration(settings.get().autoStart === true);
+        } catch (err) {
+            console.error('[autostart] sync failed:', err);
+        }
+    }
+
+    ipcMain.handle('settings:setAutoStart', async (_event, value) => {
+        if (scripts.isRunning()) {
+            return { ok: false, error: '脚本运行中不能修改设置', settings: settings.get() };
+        }
+        if (!app.isPackaged) {
+            return { ok: false, error: '仅打包版支持跟随系统启动', settings: settings.get() };
+        }
+        try {
+            applyAutoStartRegistration(!!value);
+        } catch (err) {
+            console.error('[autostart] apply failed:', err);
+            return { ok: false, error: err.message || '设置跟随系统启动失败', settings: settings.get() };
+        }
+        settings.save({ autoStart: !!value });
+        broadcastSettingsChanged();
+        return { ok: true, settings: settings.get() };
+    });
+
+    // ── 脚本存放目录 ────────────────────────────────────
+    function changeScriptsDir(targetDir) {
+        if (scripts.isRunning()) return { ok: false, error: '脚本运行中不能修改脚本存放目录' };
+        if (recordingActive || recordingPending) return { ok: false, error: '录制中不能修改脚本存放目录' };
+        const target = path.resolve(targetDir);
+        const defaultDir = customScripts.getDirInfo().defaultDir;
+        const isDefault = process.platform === 'win32'
+            ? target.toLowerCase() === path.resolve(defaultDir).toLowerCase()
+            : target === path.resolve(defaultDir);
+        const result = customScripts.migrateToDir(target);
+        if (!result.ok) return result;
+        settings.save({ scriptsDir: isDefault ? '' : target });
+        const info = customScripts.getDirInfo();
+        // 脚本目录切换后主窗口若正停在自定义脚本页需要重新读取列表。
+        // 目录迁移保留脚本 ID，当前选中项无需清空。
+        broadcastToMainWindow('scriptsDir:changed', info);
+        broadcastSettingsChanged();
+        return { ok: true, ...result, info, settings: settings.get() };
+    }
+
+    ipcMain.handle('scriptsDir:choose', async (event) => {
+        if (scripts.isRunning()) return { ok: false, error: '脚本运行中不能修改脚本存放目录' };
+        if (recordingActive || recordingPending) return { ok: false, error: '录制中不能修改脚本存放目录' };
+        const info = customScripts.getDirInfo();
+        const owner = BrowserWindow.fromWebContents(event.sender) || settingsWindow || mainWindow;
+        const options = {
+            title: '选择脚本存放目录',
+            defaultPath: info.currentDir,
+            properties: ['openDirectory', 'createDirectory'],
+        };
+        try {
+            const picked = owner && !owner.isDestroyed()
+                ? await dialog.showOpenDialog(owner, options)
+                : await dialog.showOpenDialog(options);
+            if (picked.canceled || !picked.filePaths?.length) {
+                return { ok: true, canceled: true, info };
+            }
+            return changeScriptsDir(picked.filePaths[0]);
+        } catch (err) {
+            return { ok: false, error: err.message || '选择脚本存放目录失败' };
+        }
+    });
+
+    ipcMain.handle('scriptsDir:resetDefault', async () => {
+        const info = customScripts.getDirInfo();
+        if (!info.isCustom) return { ok: true, changed: false, ...info, info, settings: settings.get() };
+        return changeScriptsDir(info.defaultDir);
+    });
+
     ipcMain.handle('settings:setBackend', async (_event, backend) => {
         if (scripts.isRunning()) {
             return { ok: false, error: '脚本运行中不能修改设置' };
@@ -1107,6 +1311,7 @@ if (require('electron-squirrel-startup')) {
         const win = new BrowserWindow({
             width: 420,
             height: 320,
+            show: !launchedHidden,
             resizable: true,
             center: true,
             icon: iconPath(),
@@ -1171,6 +1376,7 @@ if (require('electron-squirrel-startup')) {
         }
         instanceLockPath = coord.lockPath;
         console.log(`[single-instance] acquired lock pid=${process.pid} version=${app.getVersion()}`);
+        syncAutoStartRegistration();
         startShutdownRequestListener();
         stopInstallerWatcher = startInstallerWatcher({
             onDetected: () => requestAppQuit('installer-detected'),

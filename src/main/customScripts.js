@@ -10,6 +10,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const fflate = require('fflate');
 const { app } = require('electron/main');
 
 const DEFAULT_SETTINGS = {
@@ -17,6 +18,19 @@ const DEFAULT_SETTINGS = {
     delayMs: 3000,
     intervalMs: 3000,
 };
+
+const EXPORT_FORMAT = 'easykm-script';
+const EXPORT_VERSION = 1;
+const IMPORT_LIMITS = {
+    jsonFileBytes: 5 * 1024 * 1024,
+    zipFileBytes: 50 * 1024 * 1024,
+    scriptBytes: 5 * 1024 * 1024,
+    totalScriptBytes: 50 * 1024 * 1024,
+    maxScripts: 500,
+    maxZipEntries: 1000,
+};
+const SCRIPT_ID_RE = /^[A-Za-z0-9_-]+$/;
+const PENDING_IMPORT_TTL_MS = 10 * 60 * 1000;
 
 const VALID_COMMAND_TYPES = new Set([
     // 键盘：主动按键输入
@@ -37,8 +51,137 @@ const NESTED_COMMAND_FIELDS = ['thenCommands', 'elseCommands', 'bodyCommands', '
 
 const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
 
-function createCustomScripts() {
-    const scriptsDir = path.join(app.getPath('userData'), 'scripts');
+function normalizeScriptName(name) {
+    if (typeof name !== 'string') throw new Error('脚本名必须是字符串');
+    const trimmed = name.trim();
+    if (!trimmed) throw new Error('脚本名不能为空');
+    if ([...trimmed].length > 32) throw new Error('脚本名不能超过 32 个字符');
+    if (!/^[\u4e00-\u9fffA-Za-z0-9 _-]+$/.test(trimmed)) {
+        throw new Error('脚本名只能包含中文、字母、数字、空格、下划线和短横线');
+    }
+    if (WINDOWS_RESERVED.test(trimmed)) throw new Error('脚本名不能使用 Windows 保留名称');
+    return trimmed;
+}
+
+function createCustomScripts(options = {}) {
+    const getConfiguredDir = typeof options.getConfiguredDir === 'function' ? options.getConfiguredDir : () => '';
+    const defaultDir = path.join(app.getPath('userData'), 'scripts');
+    const samePath = (a, b) => {
+        const ra = path.resolve(a);
+        const rb = path.resolve(b);
+        return process.platform === 'win32'
+            ? ra.toLowerCase() === rb.toLowerCase()
+            : ra === rb;
+    };
+    let scriptsDir = defaultDir;
+    {
+        const configured = getConfiguredDir();
+        if (typeof configured === 'string' && configured.trim() && path.isAbsolute(configured)) {
+            scriptsDir = path.resolve(configured);
+        }
+    }
+    // 等待用户决定冲突处理方式的导入会话（仅保存在内存中，过期自动清理）。
+    const pendingImports = new Map();
+
+    function getDirInfo() {
+        return {
+            currentDir: scriptsDir,
+            defaultDir,
+            isCustom: !samePath(scriptsDir, defaultDir),
+        };
+    }
+
+    // 切换脚本存放目录：把当前目录的脚本文件移动到新目录。
+    // 目标目录已有脚本时合并：同 ID 保留 updatedAt 较新的一份。
+    // 任一复制失败都会回滚新目录中已写入的文件，并保持当前目录不变。
+    function migrateToDir(targetDir) {
+        if (typeof targetDir !== 'string' || !targetDir.trim()) {
+            return { ok: false, error: '目录路径无效' };
+        }
+        const target = path.resolve(targetDir);
+        const source = path.resolve(scriptsDir);
+        if (samePath(target, source)) {
+            return { ok: true, changed: false, dir: scriptsDir, migrated: 0, kept: 0 };
+        }
+        try {
+            ensureDir(target);
+        } catch (err) {
+            return { ok: false, error: `无法创建或访问目标目录：${err.message}` };
+        }
+        let files = [];
+        if (fs.existsSync(source)) {
+            try {
+                files = fs.readdirSync(source).filter((name) => name.endsWith('.json'));
+            } catch (err) {
+                return { ok: false, error: `无法读取当前脚本目录：${err.message}` };
+            }
+        }
+        const plan = [];
+        for (const file of files) {
+            const srcPath = path.join(source, file);
+            const dstPath = path.join(target, file);
+            const incoming = readRawJson(srcPath);
+            if (!incoming) continue; // 非脚本或非法文件留在原目录，不迁移
+            let action = 'create';
+            let backup = null;
+            if (fs.existsSync(dstPath)) {
+                const existing = readRawJson(dstPath);
+                const incomingTime = Number.isFinite(incoming.updatedAt) ? incoming.updatedAt : 0;
+                const existingTime = existing && Number.isFinite(existing.updatedAt) ? existing.updatedAt : 0;
+                if (existing && existingTime >= incomingTime) {
+                    action = 'keep';
+                } else {
+                    action = 'overwrite';
+                    try {
+                        backup = fs.readFileSync(dstPath);
+                    } catch (err) {
+                        return { ok: false, error: `无法读取目标文件 ${file}：${err.message}` };
+                    }
+                }
+            }
+            plan.push({ file, srcPath, dstPath, action, backup });
+        }
+        const applied = [];
+        try {
+            for (const item of plan) {
+                if (item.action === 'keep') continue;
+                fs.copyFileSync(item.srcPath, item.dstPath);
+                applied.push(item);
+            }
+        } catch (err) {
+            for (const item of applied.reverse()) {
+                try {
+                    if (item.action === 'create') {
+                        fs.unlinkSync(item.dstPath);
+                    } else if (item.backup) {
+                        fs.writeFileSync(item.dstPath, item.backup);
+                    }
+                } catch (rollbackErr) {
+                    console.error(`[custom-scripts] rollback failed ${item.dstPath}:`, rollbackErr);
+                }
+            }
+            return { ok: false, error: `迁移脚本失败：${err.message}` };
+        }
+        // 新目录内容全部写入成功后再清理原目录中的已迁移脚本。
+        let cleanupFailed = 0;
+        for (const item of plan) {
+            try {
+                fs.unlinkSync(item.srcPath);
+            } catch (err) {
+                cleanupFailed += 1;
+                console.error(`[custom-scripts] remove migrated source failed ${item.srcPath}:`, err);
+            }
+        }
+        scriptsDir = target;
+        return {
+            ok: true,
+            changed: true,
+            dir: scriptsDir,
+            migrated: applied.length,
+            kept: plan.filter((item) => item.action === 'keep').length,
+            cleanupFailed,
+        };
+    }
 
     function legacyScriptsDirs() {
         const dirs = [];
@@ -163,15 +306,7 @@ function createCustomScripts() {
     }
 
     function validateName(name, excludeId = null) {
-        if (typeof name !== 'string') throw new Error('脚本名必须是字符串');
-        const trimmed = name.trim();
-        if (!trimmed) throw new Error('脚本名不能为空');
-        if ([...trimmed].length > 32) throw new Error('脚本名不能超过 32 个字符');
-        if (!/^[\u4e00-\u9fffA-Za-z0-9 _-]+$/.test(trimmed)) {
-            throw new Error('脚本名只能包含中文、字母、数字、空格、下划线和短横线');
-        }
-        if (WINDOWS_RESERVED.test(trimmed)) throw new Error('脚本名不能使用 Windows 保留名称');
-
+        const trimmed = normalizeScriptName(name);
         const duplicate = list().some((record) =>
             record.id !== excludeId &&
             record.name.trim().toLowerCase() === trimmed.toLowerCase()
@@ -282,8 +417,426 @@ function createCustomScripts() {
         return find(id);
     }
 
-    // 启动时先把旧版目录里的脚本迁到统一目录，再对外提供读写。
-    migrateLegacyScripts();
+    // ── 脚本导入 / 导出 ────────────────────────────────
+    function buildExportDocument(record) {
+        return {
+            format: EXPORT_FORMAT,
+            version: EXPORT_VERSION,
+            exportedAt: Date.now(),
+            script: {
+                id: record.id,
+                name: record.name,
+                createdAt: record.createdAt,
+                updatedAt: record.updatedAt,
+                settings: normalizeSettings(record.settings),
+                commands: Array.isArray(record.commands) ? record.commands : [],
+            },
+        };
+    }
+
+    function exportScriptToFile(id, filePath) {
+        if (typeof filePath !== 'string' || !filePath.trim()) throw new Error('导出路径无效');
+        const record = find(id);
+        if (!record) throw new Error('脚本不存在');
+        const doc = buildExportDocument(record);
+        fs.writeFileSync(filePath, JSON.stringify(doc, null, 2), 'utf8');
+        return { filePath, name: record.name };
+    }
+
+    function exportScriptsToZip(ids, filePath) {
+        if (typeof filePath !== 'string' || !filePath.trim()) throw new Error('导出路径无效');
+        if (!Array.isArray(ids) || !ids.length) throw new Error('未选择要导出的脚本');
+        const seen = new Set();
+        const records = [];
+        for (const id of ids) {
+            if (typeof id !== 'string' || !id || seen.has(id)) continue;
+            seen.add(id);
+            const record = find(id);
+            if (!record) throw new Error('所选脚本不存在');
+            records.push(record);
+        }
+        if (!records.length) throw new Error('未选择要导出的脚本');
+        const entries = {};
+        for (const record of records) {
+            entries[`${record.id}.json`] = fflate.strToU8(
+                JSON.stringify(buildExportDocument(record), null, 2)
+            );
+        }
+        const zipped = fflate.zipSync(entries, { level: 6 });
+        fs.writeFileSync(filePath, Buffer.from(zipped));
+        return { filePath, count: records.length };
+    }
+
+    function parseExportDocument(raw) {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+            throw new Error('文件内容不是有效的脚本');
+        }
+        if (raw.format !== EXPORT_FORMAT) {
+            throw new Error('不是 EasyKM 导出的脚本文件');
+        }
+        if (raw.version !== EXPORT_VERSION) {
+            throw new Error(`不支持的脚本文件版本：${raw.version}`);
+        }
+        const script = raw.script;
+        if (!script || typeof script !== 'object' || Array.isArray(script)) {
+            throw new Error('脚本内容缺失或格式错误');
+        }
+        if (typeof script.id !== 'string' || !SCRIPT_ID_RE.test(script.id)) {
+            throw new Error('脚本 ID 无效');
+        }
+        const name = normalizeScriptName(script.name);
+        const now = Date.now();
+        let settings;
+        let commands;
+        try {
+            settings = normalizeSettings(script.settings);
+            commands = normalizeCommands(script.commands);
+        } catch (err) {
+            throw new Error(err.message || '脚本内容格式错误');
+        }
+        return {
+            id: script.id,
+            name,
+            createdAt: Number.isFinite(script.createdAt) ? script.createdAt : now,
+            updatedAt: Number.isFinite(script.updatedAt) ? script.updatedAt : now,
+            settings,
+            commands,
+        };
+    }
+
+    function readJsonFile(filePath) {
+        let text;
+        try {
+            text = fs.readFileSync(filePath, 'utf8');
+        } catch (err) {
+            throw new Error(`无法读取文件：${err.message}`);
+        }
+        try {
+            return JSON.parse(text.replace(/^\uFEFF/, ''));
+        } catch (err) {
+            throw new Error('JSON 解析失败');
+        }
+    }
+
+    function readSingleImportFile(filePath) {
+        let stat;
+        try {
+            stat = fs.statSync(filePath);
+        } catch (err) {
+            throw new Error('无法访问文件');
+        }
+        if (!stat.isFile()) throw new Error('不是文件');
+        if (stat.size > IMPORT_LIMITS.jsonFileBytes) throw new Error('文件过大');
+        return parseExportDocument(readJsonFile(filePath));
+    }
+
+    function readZipImportFile(filePath) {
+        let stat;
+        try {
+            stat = fs.statSync(filePath);
+        } catch (err) {
+            throw new Error('无法访问文件');
+        }
+        if (!stat.isFile()) throw new Error('不是文件');
+        if (stat.size > IMPORT_LIMITS.zipFileBytes) throw new Error('备份文件过大');
+        const raw = fs.readFileSync(filePath);
+        let jsonEntries = 0;
+        let totalBytes = 0;
+        let limitError = null;
+        let files;
+        try {
+            files = fflate.unzipSync(new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength), {
+                filter(file) {
+                    if (file.name.endsWith('/') || !/\.json$/i.test(file.name)) return false;
+                    if (file.name.startsWith('__MACOSX/') || /(^|\/)\.[^/]+$/.test(file.name)) return false;
+                    if (/\.DS_Store$/i.test(file.name)) return false;
+                    jsonEntries += 1;
+                    const size = Number(file.originalSize) || 0;
+                    if (jsonEntries > IMPORT_LIMITS.maxZipEntries) {
+                        limitError = '备份中的文件数量超过上限';
+                        return false;
+                    }
+                    if (size > IMPORT_LIMITS.scriptBytes) {
+                        limitError = '备份中存在过大的脚本文件';
+                        return false;
+                    }
+                    totalBytes += size;
+                    if (totalBytes > IMPORT_LIMITS.totalScriptBytes) {
+                        limitError = '备份解压后的内容过大';
+                        return false;
+                    }
+                    return true;
+                },
+            });
+        } catch (err) {
+            throw new Error(`ZIP 解析失败：${err.message || err}`);
+        }
+        if (limitError) throw new Error(limitError);
+        const names = Object.keys(files);
+        if (!names.length) throw new Error('备份中没有找到脚本文件');
+        const scripts = [];
+        for (const entryName of names) {
+            let text;
+            try {
+                text = fflate.strFromU8(files[entryName]);
+            } catch (err) {
+                throw new Error(`无法读取备份中的 ${entryName}`);
+            }
+            let parsed;
+            try {
+                parsed = JSON.parse(text.replace(/^\uFEFF/, ''));
+            } catch (err) {
+                throw new Error(`备份中的 ${entryName}：JSON 解析失败`);
+            }
+            try {
+                scripts.push(parseExportDocument(parsed));
+            } catch (err) {
+                throw new Error(`备份中的 ${entryName}：${err.message}`);
+            }
+        }
+        return scripts;
+    }
+
+    function nextUniqueName(baseName, isTaken) {
+        const chars = [...baseName];
+        let index = 2;
+        while (true) {
+            const suffix = `-${index}`;
+            const stem = chars.slice(0, Math.max(1, 32 - suffix.length)).join('').trimEnd();
+            const candidate = `${stem}${suffix}`;
+            if (!isTaken(candidate)) return candidate;
+            index += 1;
+            if (index > 100000) throw new Error('无法生成可用的脚本名称');
+        }
+    }
+
+    function applyImport(incoming, decision) {
+        const localRecords = list();
+        const originalById = new Map(localRecords.map((record) => [record.id, record]));
+        const finalById = new Map(localRecords.map((record) => [record.id, record]));
+        const finalByName = new Map(localRecords.map((record) => [record.name.trim().toLowerCase(), record]));
+
+        const detach = (record) => {
+            if (!record) return;
+            finalById.delete(record.id);
+            const key = record.name.trim().toLowerCase();
+            const current = finalByName.get(key);
+            if (current && current.id === record.id) finalByName.delete(key);
+        };
+        const attach = (record) => {
+            finalById.set(record.id, record);
+            finalByName.set(record.name.trim().toLowerCase(), record);
+        };
+
+        const now = Date.now();
+        let overwritten = 0;
+        let renamed = 0;
+        for (const script of incoming) {
+            const nameKey = script.name.trim().toLowerCase();
+            if (decision === 'overwrite') {
+                const sameId = finalById.get(script.id) || null;
+                const sameName = finalByName.get(nameKey) || null;
+                if (!sameId && !sameName) {
+                    attach({ ...script });
+                    continue;
+                }
+                overwritten += 1;
+                if (sameId) detach(sameId);
+                // 同 ID 与同名可能是两条不同的本地脚本：覆盖时一并替换，确保同名唯一。
+                const remainingSameName = finalByName.get(nameKey);
+                if (remainingSameName && remainingSameName.id !== script.id) detach(remainingSameName);
+                attach({ ...script });
+            } else {
+                let id = script.id;
+                if (finalById.has(id)) id = crypto.randomUUID();
+                let name = script.name;
+                if (finalByName.has(nameKey)) {
+                    name = nextUniqueName(name, (candidate) => finalByName.has(candidate.trim().toLowerCase()));
+                    renamed += 1;
+                }
+                attach({
+                    id,
+                    name,
+                    createdAt: now,
+                    updatedAt: now,
+                    settings: normalizeSettings(script.settings),
+                    commands: script.commands,
+                });
+            }
+        }
+
+        const comparable = (record) => JSON.stringify({
+            name: record.name,
+            createdAt: record.createdAt,
+            updatedAt: record.updatedAt,
+            settings: normalizeSettings(record.settings),
+            commands: record.commands,
+        });
+        const writes = [];
+        const deletes = [];
+        for (const [id, record] of finalById) {
+            const original = originalById.get(id);
+            if (!original || comparable(original) !== comparable(record)) writes.push(record);
+        }
+        for (const [id, record] of originalById) {
+            if (!finalById.has(id)) deletes.push(record);
+        }
+
+        // 写入前快照受影响文件；任一文件写入/删除失败时恢复原状。
+        const snapshots = new Map();
+        for (const record of [...writes, ...deletes]) {
+            const filePath = path.join(scriptsDir, `${record.id}.json`);
+            let content = null;
+            if (fs.existsSync(filePath)) {
+                try {
+                    content = fs.readFileSync(filePath);
+                } catch (err) {
+                    throw new Error(`无法读取本地脚本 ${record.name}：${err.message}`);
+                }
+            }
+            snapshots.set(record.id, { filePath, content });
+        }
+        try {
+            for (const record of writes) {
+                writeAtomic(path.join(scriptsDir, `${record.id}.json`), {
+                    id: record.id,
+                    name: record.name,
+                    createdAt: record.createdAt,
+                    updatedAt: record.updatedAt,
+                    settings: normalizeSettings(record.settings),
+                    commands: record.commands,
+                });
+            }
+            for (const record of deletes) {
+                const filePath = path.join(scriptsDir, `${record.id}.json`);
+                if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+            }
+        } catch (err) {
+            for (const snapshot of snapshots.values()) {
+                try {
+                    if (snapshot.content === null) {
+                        if (fs.existsSync(snapshot.filePath)) fs.unlinkSync(snapshot.filePath);
+                    } else {
+                        fs.writeFileSync(snapshot.filePath, snapshot.content);
+                    }
+                } catch (rollbackErr) {
+                    console.error(`[custom-scripts] import rollback failed ${snapshot.filePath}:`, rollbackErr);
+                }
+            }
+            throw new Error(`写入脚本失败：${err.message}`);
+        }
+        return { imported: incoming.length, overwritten, renamed };
+    }
+
+    function prunePendingImports() {
+        const expireBefore = Date.now() - PENDING_IMPORT_TTL_MS;
+        for (const [key, item] of pendingImports) {
+            if (item.createdAt < expireBefore) pendingImports.delete(key);
+        }
+    }
+
+    function prepareImport(paths) {
+        try {
+            if (!Array.isArray(paths) || !paths.length) {
+                return { ok: false, error: '未选择要导入的文件' };
+            }
+            if (paths.length > 50) {
+                return { ok: false, error: '一次选择的文件过多' };
+            }
+            prunePendingImports();
+            const incoming = [];
+            for (const input of paths) {
+                if (typeof input !== 'string' || !input.trim()) {
+                    return { ok: false, error: '文件路径无效' };
+                }
+                const filePath = path.resolve(input);
+                const displayName = path.basename(filePath);
+                const ext = path.extname(filePath).toLowerCase();
+                if (ext !== '.json' && ext !== '.zip') {
+                    return { ok: false, error: `不支持的文件类型：${displayName}（仅支持 .json 和 .zip）` };
+                }
+                try {
+                    const scripts = ext === '.zip'
+                        ? readZipImportFile(filePath)
+                        : [readSingleImportFile(filePath)];
+                    incoming.push(...scripts);
+                } catch (err) {
+                    return { ok: false, error: `导入失败（${displayName}）：${err.message}` };
+                }
+            }
+            if (!incoming.length) return { ok: false, error: '没有可导入的脚本' };
+            if (incoming.length > IMPORT_LIMITS.maxScripts) {
+                return { ok: false, error: `一次最多导入 ${IMPORT_LIMITS.maxScripts} 个脚本` };
+            }
+            const seenIds = new Set();
+            const seenNames = new Map();
+            for (const script of incoming) {
+                if (seenIds.has(script.id)) {
+                    return { ok: false, error: `导入内容中存在重复的脚本 ID：${script.name}` };
+                }
+                seenIds.add(script.id);
+                const nameKey = script.name.trim().toLowerCase();
+                if (seenNames.has(nameKey)) {
+                    return { ok: false, error: `导入内容中存在重复的脚本名称：${script.name}` };
+                }
+                seenNames.set(nameKey, script);
+            }
+
+            const local = list();
+            const localById = new Map(local.map((record) => [record.id, record]));
+            const localByName = new Map(local.map((record) => [record.name.trim().toLowerCase(), record]));
+            const conflicts = [];
+            for (const script of incoming) {
+                const sameIdLocal = localById.get(script.id) || null;
+                const sameNameLocal = localByName.get(script.name.trim().toLowerCase()) || null;
+                if (!sameIdLocal && !sameNameLocal) continue;
+                const sameNameButOther = !!(sameNameLocal && (!sameIdLocal || sameNameLocal.id !== sameIdLocal.id));
+                conflicts.push({
+                    name: script.name,
+                    existingName: (sameIdLocal || sameNameLocal).name,
+                    sameId: !!sameIdLocal,
+                    sameName: sameNameButOther,
+                });
+            }
+            if (!conflicts.length) {
+                return { ok: true, pending: false, ...applyImport(incoming, 'overwrite') };
+            }
+            const importId = crypto.randomUUID();
+            pendingImports.set(importId, { scripts: incoming, createdAt: Date.now() });
+            while (pendingImports.size > 3) {
+                pendingImports.delete(pendingImports.keys().next().value);
+            }
+            return {
+                ok: true,
+                pending: true,
+                importId,
+                conflicts,
+                count: incoming.length,
+            };
+        } catch (err) {
+            return { ok: false, error: err.message || String(err) };
+        }
+    }
+
+    function commitImport(importId, decision) {
+        const pending = typeof importId === 'string' ? pendingImports.get(importId) : null;
+        if (!pending) {
+            return { ok: false, error: '导入会话已失效，请重新选择要导入的文件' };
+        }
+        pendingImports.delete(importId);
+        if (decision !== 'overwrite' && decision !== 'keep-both') {
+            return { ok: true, canceled: true, imported: 0, overwritten: 0, renamed: 0 };
+        }
+        try {
+            return { ok: true, ...applyImport(pending.scripts, decision) };
+        } catch (err) {
+            return { ok: false, error: `导入失败：${err.message || err}` };
+        }
+    }
+
+    // 启动时先把旧版目录里的脚本迁到当前目录，再对外提供读写。
+    // 自定义目录已生效时不再扫描旧版遗留目录，避免把关不相关的旧脚本重复导入。
+    if (samePath(scriptsDir, defaultDir)) migrateLegacyScripts();
 
     return {
         list,
@@ -294,6 +847,12 @@ function createCustomScripts() {
         remove,
         normalizeSettings,
         normalizeCommands,
+        getDirInfo,
+        migrateToDir,
+        exportScriptToFile,
+        exportScriptsToZip,
+        prepareImport,
+        commitImport,
         DEFAULT_SETTINGS,
     };
 }

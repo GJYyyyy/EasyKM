@@ -38,9 +38,24 @@ const commandOpen = ref(false)
 const settingsOpen = ref(false)
 const recordOpen = ref(false)
 const recordModalRef = ref(null)
+const importConflict = reactive({
+  visible: false,
+  importId: '',
+  conflicts: [],
+  busy: '',
+})
+const exportDialog = reactive({
+  visible: false,
+  selectedIds: [],
+  busy: false,
+})
+const ioBusy = ref(false)
+const dragOver = ref(false)
+let dragDepth = 0
 let unsubRecordingHotkey = null
 let unsubRecordingStarted = null
 let unsubRecordingFinished = null
+let unsubScriptsDirChanged = null
 const editingCommand = ref(null)
 const editingExisting = ref(false)
 const saveStatus = ref('')
@@ -94,6 +109,14 @@ const running = computed(() => !!scriptRunning.value)
 const selectedSaving = computed(() => !!selectedKey.value && savingKeys.has(selectedKey.value))
 const editingDisabled = computed(() => running.value || selectedSaving.value)
 const canStart = computed(() => !!selected.value?.commands.length && !running.value)
+const importDisabled = computed(() => editingDisabled.value || ioBusy.value)
+const exportDisabled = computed(() => !records.value.length || ioBusy.value)
+const exportAllChecked = computed(
+  () => records.value.length > 0 && exportDialog.selectedIds.length === records.value.length
+)
+const exportIndeterminate = computed(
+  () => exportDialog.selectedIds.length > 0 && exportDialog.selectedIds.length < records.value.length
+)
 const canUndo = computed(() => !!selected.value && !editingDisabled.value && undoStack.value.length > 0)
 const canRedo = computed(() => !!selected.value && !editingDisabled.value && redoStack.value.length > 0)
 const existingNamesForSelected = computed(() => {
@@ -174,6 +197,238 @@ async function clearSelection() {
   selectedKey.value = ''
   saveStatus.value = ''
   await selectScript(null)
+}
+
+// ── 脚本导入 / 导出 ────────────────────────────────
+function canImportNow() {
+  if (running.value) {
+    message.warning('脚本运行中，暂不能导入脚本')
+    return false
+  }
+  if (recordOpen.value) {
+    message.warning('录制设置期间，暂不能导入脚本')
+    return false
+  }
+  return true
+}
+
+async function waitForPendingSaves() {
+  const pending = [...saveQueues.values()]
+  if (pending.length) await Promise.allSettled(pending)
+}
+
+function importDoneMessage(result) {
+  let text = `已导入 ${Number(result?.imported) || 0} 个脚本`
+  if (result?.overwritten) text += `，覆盖 ${result.overwritten} 个`
+  if (result?.renamed) text += `，重命名 ${result.renamed} 个`
+  return text
+}
+
+function conflictReasonText(item) {
+  if (item?.sameId && item?.sameName) {
+    return `本地已有同 ID 脚本「${item.existingName}」，且存在同名脚本`
+  }
+  if (item?.sameId) {
+    return item.existingName && item.existingName !== item.name
+      ? `本地已有同 ID 脚本（当前名「${item.existingName}」）`
+      : '本地已有同 ID 脚本'
+  }
+  return '本地已有同名脚本'
+}
+
+async function processImportResult(result) {
+  if (!result || result.canceled) return
+  if (!result.ok) {
+    message.error(result.error || '导入失败')
+    return
+  }
+  if (result.pending) {
+    importConflict.visible = true
+    importConflict.importId = result.importId
+    importConflict.conflicts = Array.isArray(result.conflicts) ? result.conflicts : []
+    importConflict.busy = ''
+    return
+  }
+  message.success(importDoneMessage(result))
+  await loadRecords()
+}
+
+async function pickImportScripts() {
+  if (!canImportNow() || ioBusy.value || importConflict.visible) return
+  ioBusy.value = true
+  try {
+    await waitForPendingSaves()
+    const result = await window.easykm.pickImportScripts()
+    await processImportResult(result)
+  } catch (err) {
+    message.error(err?.message || String(err))
+  } finally {
+    ioBusy.value = false
+  }
+}
+
+async function importScriptPaths(paths) {
+  if (!Array.isArray(paths) || !paths.length) return
+  if (!canImportNow() || ioBusy.value || importConflict.visible) return
+  ioBusy.value = true
+  try {
+    await waitForPendingSaves()
+    const result = await window.easykm.importScriptPaths(paths)
+    await processImportResult(result)
+  } catch (err) {
+    message.error(err?.message || String(err))
+  } finally {
+    ioBusy.value = false
+  }
+}
+
+function openExportDialog() {
+  if (!records.value.length || ioBusy.value) return
+  const current = selected.value
+  exportDialog.selectedIds = current ? [current.id] : []
+  exportDialog.busy = false
+  exportDialog.visible = true
+}
+
+function closeExportDialog() {
+  if (exportDialog.busy) return
+  exportDialog.visible = false
+}
+
+function toggleExportItem(id, checked) {
+  if (exportDialog.busy) return
+  const ids = exportDialog.selectedIds
+  const exists = ids.includes(id)
+  if (checked && !exists) exportDialog.selectedIds = [...ids, id]
+  else if (!checked && exists) exportDialog.selectedIds = ids.filter((item) => item !== id)
+}
+
+function toggleExportAll(checked) {
+  if (exportDialog.busy) return
+  exportDialog.selectedIds = checked ? records.value.map((record) => record.id) : []
+}
+
+async function confirmExportSelection() {
+  if (exportDialog.busy || ioBusy.value) return
+  const ids = records.value
+    .filter((record) => exportDialog.selectedIds.includes(record.id))
+    .map((record) => record.id)
+  if (!ids.length) {
+    message.warning('请选择要导出的脚本')
+    return
+  }
+  exportDialog.busy = true
+  ioBusy.value = true
+  try {
+    await waitForPendingSaves()
+    const result = await window.easykm.exportScripts(ids)
+    if (!result?.ok) throw new Error(result?.error || '导出脚本失败')
+    if (!result.canceled) {
+      message.success(ids.length === 1
+        ? `已导出脚本「${result.name}」`
+        : `已导出 ${Number(result.count) || ids.length} 个脚本`)
+      exportDialog.visible = false
+    }
+  } catch (err) {
+    message.error(err?.message || String(err))
+  } finally {
+    exportDialog.busy = false
+    ioBusy.value = false
+  }
+}
+
+async function resolveImportConflict(decision) {
+  if (importConflict.busy) return
+  if (decision === 'cancel') {
+    // 保留冲突列表内容到下次打开，避免关闭动画期间弹窗突然缩成空内容。
+    importConflict.visible = false
+    return
+  }
+  importConflict.busy = decision
+  try {
+    const result = await window.easykm.commitScriptImport(importConflict.importId, decision)
+    if (!result?.ok) {
+      message.error(result?.error || '导入失败')
+    } else if (!result.canceled) {
+      message.success(importDoneMessage(result))
+      await loadRecords()
+    }
+  } catch (err) {
+    message.error(err?.message || String(err))
+  } finally {
+    importConflict.busy = ''
+    importConflict.visible = false
+  }
+}
+
+function hasDraggedFiles(event) {
+  const types = event.dataTransfer?.types
+  return !!types && Array.from(types).includes('Files')
+}
+
+function resetScriptDrag() {
+  dragDepth = 0
+  dragOver.value = false
+}
+
+function onScriptDragEnter(event) {
+  if (!hasDraggedFiles(event)) return
+  event.preventDefault()
+  dragDepth += 1
+  dragOver.value = true
+}
+
+function onScriptDragOver(event) {
+  if (!hasDraggedFiles(event)) return
+  event.preventDefault()
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'
+}
+
+function onScriptDragLeave(event) {
+  if (!hasDraggedFiles(event)) return
+  dragDepth = Math.max(0, dragDepth - 1)
+  if (dragDepth === 0) dragOver.value = false
+}
+
+function onWindowFileDragOver(event) {
+  if (hasDraggedFiles(event)) event.preventDefault()
+}
+
+function onWindowFileDrop(event) {
+  if (!hasDraggedFiles(event)) return
+  event.preventDefault()
+  resetScriptDrag()
+}
+
+async function onScriptDrop(event) {
+  const files = Array.from(event.dataTransfer?.files || [])
+  if (!hasDraggedFiles(event) && !files.length) return
+  event.preventDefault()
+  resetScriptDrag()
+  if (!files.length) return
+  if (!canImportNow() || ioBusy.value || importConflict.visible) return
+  const paths = []
+  for (const file of files) {
+    try {
+      const filePath = window.easykm.getPathForFile(file)
+      if (filePath) paths.push(filePath)
+    } catch (_) {
+      // 无法解析路径的文件直接忽略，最终统一提示。
+    }
+  }
+  if (!paths.length) {
+    message.error('无法读取拖入的文件路径')
+    return
+  }
+  const accepted = paths.filter((filePath) => /\.(json|zip)$/i.test(filePath))
+  if (!accepted.length) {
+    message.warning('仅支持导入 .json 脚本文件或 .zip 备份文件')
+    return
+  }
+  if (accepted.length < paths.length) {
+    message.warning('已忽略不支持的文件，仅导入 .json 与 .zip')
+  }
+  await importScriptPaths(accepted)
 }
 
 function markChanged(record) {
@@ -519,6 +774,14 @@ watch(selectedKey, () => {
   closeInsertCascader()
 })
 
+watch(
+  () => records.value.map((record) => record.id),
+  (ids) => {
+    const valid = new Set(ids)
+    exportDialog.selectedIds = exportDialog.selectedIds.filter((id) => valid.has(id))
+  }
+)
+
 watch(editingDisabled, (disabled) => {
   if (disabled) closeInsertCascader()
 })
@@ -577,7 +840,14 @@ onMounted(async () => {
     recordOpen.value = false
   })
   unsubRecordingFinished = window.easykm.onRecordingFinished(handleRecordingFinished)
+  // 设置窗口更改脚本存放目录后脚本文件已迁移，重新读取当前目录列表。
+  unsubScriptsDirChanged = window.easykm.onScriptsDirChanged(() => {
+    loadRecords()
+  })
   window.addEventListener('resize', onWindowResize)
+  window.addEventListener('dragover', onWindowFileDragOver)
+  window.addEventListener('drop', onWindowFileDrop)
+  window.addEventListener('dragend', resetScriptDrag)
   await updateCommandScrollMaxHeight()
 })
 
@@ -585,8 +855,12 @@ onUnmounted(() => {
   if (unsubRecordingHotkey) unsubRecordingHotkey()
   if (unsubRecordingStarted) unsubRecordingStarted()
   if (unsubRecordingFinished) unsubRecordingFinished()
+  if (unsubScriptsDirChanged) unsubScriptsDirChanged()
   window.easykm.setRecordingModalActive(false).catch(() => {})
   window.removeEventListener('resize', onWindowResize)
+  window.removeEventListener('dragover', onWindowFileDragOver)
+  window.removeEventListener('drop', onWindowFileDrop)
+  window.removeEventListener('dragend', resetScriptDrag)
   window.removeEventListener('keydown', onHistoryKeydown)
   window.removeEventListener('easykm:open-record-modal', openRecordModal)
   message.destroy(RUNNING_MESSAGE_KEY)
@@ -609,7 +883,14 @@ onUnmounted(() => {
     </div>
 
     <div class="workspace">
-      <aside class="script-sidebar">
+      <aside
+        class="script-sidebar"
+        :class="{ 'drag-over': dragOver }"
+        @dragenter="onScriptDragEnter"
+        @dragover="onScriptDragOver"
+        @dragleave="onScriptDragLeave"
+        @drop="onScriptDrop"
+      >
         <div class="sidebar-heading">
           <span>脚本列表</span>
           <a-button-group>
@@ -639,6 +920,12 @@ onUnmounted(() => {
               </template>
             </a-list>
           </a-spin>
+        </div>
+        <div v-if="dragOver" class="script-drop-overlay">
+          <div class="script-drop-text">
+            释放以导入脚本<br>
+            <span>支持 .json 脚本与 .zip 备份</span>
+          </div>
         </div>
       </aside>
 
@@ -699,6 +986,18 @@ onUnmounted(() => {
         <div class="action-title">工具</div>
         <div class="action-tools">
           <a-button block @click="openColorPicker"><AppIcon name="capture" />取点取色</a-button>
+          <a-button-group class="script-io-group">
+            <a-button
+              title="导入脚本（.json 脚本或 .zip 备份）"
+              :disabled="importDisabled"
+              @click="pickImportScripts"
+            ><AppIcon name="import" />导入</a-button>
+            <a-button
+              title="导出脚本（可多选）"
+              :disabled="exportDisabled"
+              @click="openExportDialog"
+            ><AppIcon name="export" />导出</a-button>
+          </a-button-group>
         </div>
         <div class="action-spacer"></div>
         <div class="action-delete">
@@ -739,6 +1038,88 @@ onUnmounted(() => {
       @close="settingsOpen = false"
       @save="saveSettings"
     />
+    <a-modal
+      :open="exportDialog.visible"
+      title="导出脚本"
+      width="460px"
+      @cancel="closeExportDialog"
+    >
+      <p class="export-intro">选择要导出的脚本（可单选或多选）：</p>
+      <div class="export-toolbar">
+        <a-checkbox
+          :checked="exportAllChecked"
+          :indeterminate="exportIndeterminate"
+          :disabled="exportDialog.busy"
+          @change="toggleExportAll($event.target.checked)"
+        >全选</a-checkbox>
+        <span class="export-count">已选 {{ exportDialog.selectedIds.length }} / {{ records.length }} 个</span>
+      </div>
+      <div class="export-list">
+        <div
+          v-for="item in records"
+          :key="item.id"
+          class="export-row"
+          :class="{ checked: exportDialog.selectedIds.includes(item.id), disabled: exportDialog.busy }"
+          @click="toggleExportItem(item.id, !exportDialog.selectedIds.includes(item.id))"
+        >
+          <a-checkbox
+            :checked="exportDialog.selectedIds.includes(item.id)"
+            :disabled="exportDialog.busy"
+            @click.stop
+            @change="toggleExportItem(item.id, $event.target.checked)"
+          />
+          <span class="export-name" :title="item.name">{{ item.name }}</span>
+          <span class="export-meta">{{ item.commands.length }} 条命令</span>
+        </div>
+      </div>
+      <div class="export-note">选择 1 个脚本导出为 .json 文件；选择多个脚本导出为 .zip 备份。</div>
+      <template #footer>
+        <a-button :disabled="exportDialog.busy" @click="closeExportDialog">取消</a-button>
+        <a-button
+          type="primary"
+          :loading="exportDialog.busy"
+          :disabled="!exportDialog.selectedIds.length || exportDialog.busy"
+          @click="confirmExportSelection"
+        >导出</a-button>
+      </template>
+    </a-modal>
+    <a-modal
+      :open="importConflict.visible"
+      title="脚本冲突"
+      width="460px"
+      :footer="null"
+      :closable="false"
+      :mask-closable="false"
+      :keyboard="false"
+    >
+      <p class="conflict-intro">以下导入的脚本与本地已有脚本冲突（共 {{ importConflict.conflicts.length }} 个）：</p>
+      <ul class="conflict-list">
+        <li v-for="(item, index) in importConflict.conflicts" :key="`${item.name}-${index}`">
+          <span class="conflict-name">{{ item.name }}</span>
+          <span class="conflict-reason">{{ conflictReasonText(item) }}</span>
+        </li>
+      </ul>
+      <div class="conflict-note">
+        <div><strong>覆盖</strong>：用导入内容替换本地冲突脚本（同 ID 覆盖，同名替换）。</div>
+        <div><strong>保留两者</strong>：保留本地脚本，导入的脚本自动加后缀（如「名称-2」）。</div>
+        <div>以上选择将应用于本次导入的全部冲突脚本。</div>
+      </div>
+      <div class="conflict-actions">
+        <a-button :disabled="!!importConflict.busy" @click="resolveImportConflict('cancel')">取消</a-button>
+        <a-button
+          type="primary"
+          :loading="importConflict.busy === 'keep-both'"
+          :disabled="!!importConflict.busy && importConflict.busy !== 'keep-both'"
+          @click="resolveImportConflict('keep-both')"
+        >保留两者</a-button>
+        <a-button
+          danger
+          :loading="importConflict.busy === 'overwrite'"
+          :disabled="!!importConflict.busy && importConflict.busy !== 'overwrite'"
+          @click="resolveImportConflict('overwrite')"
+        >覆盖</a-button>
+      </div>
+    </a-modal>
     <Teleport to="body">
       <div v-show="insertCascaderOpen" class="floating-cascader-host" :style="insertAnchorStyle">
         <a-cascader
@@ -793,6 +1174,7 @@ onUnmounted(() => {
 }
 
 .script-sidebar {
+  position: relative;
   padding: 12px;
 }
 
@@ -811,6 +1193,152 @@ onUnmounted(() => {
   flex-direction: column;
   gap: 8px;
   flex-shrink: 0;
+}
+
+.script-io-group {
+  display: flex;
+  width: 100%;
+}
+
+.script-io-group :deep(.ant-btn) {
+  flex: 1;
+  min-width: 0;
+  padding: 0 4px;
+}
+
+.script-drop-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  padding: 12px;
+  border: 1px dashed #1677ff;
+  border-radius: 8px;
+  background: rgba(230, 244, 255, 0.94);
+  color: #1677ff;
+  font-weight: 600;
+  text-align: center;
+  pointer-events: none;
+}
+
+.script-drop-text {
+  font-size: 13px;
+  line-height: 1.8;
+}
+
+.script-drop-text span {
+  color: #69b1ff;
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.export-intro {
+  margin: 0 0 10px;
+}
+
+.export-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #f0f0f0;
+}
+
+.export-count {
+  color: #8c8c8c;
+  font-size: 12px;
+}
+
+.export-list {
+  max-height: 280px;
+  margin: 8px 0 12px;
+  overflow-y: auto;
+}
+
+.export-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.export-row:hover {
+  background: #f5f5f5;
+}
+
+.export-row.checked {
+  background: #e6f4ff;
+}
+
+.export-row.disabled {
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+
+.export-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.export-meta {
+  flex: none;
+  color: #8c8c8c;
+  font-size: 12px;
+}
+
+.export-note {
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: #fafafa;
+  color: #595959;
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.conflict-intro {
+  margin: 0 0 8px;
+}
+
+.conflict-list {
+  max-height: 180px;
+  margin: 0 0 12px;
+  padding-left: 18px;
+  overflow-y: auto;
+}
+
+.conflict-list li {
+  margin-bottom: 4px;
+}
+
+.conflict-reason {
+  margin-left: 8px;
+  color: #8c8c8c;
+  font-size: 12px;
+}
+
+.conflict-note {
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: #fafafa;
+  color: #595959;
+  font-size: 12px;
+  line-height: 1.8;
+}
+
+.conflict-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
 }
 
 .action-spacer {

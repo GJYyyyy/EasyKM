@@ -37,6 +37,8 @@ export const settingsInfo = reactive({
     pickerToggleHotkey: 'F9',
     backend: 'gbil',
     hideWindowOnRun: false,
+    autoStart: false,
+    scriptsDir: '',
   },
   backend: {
     backend: null,
@@ -48,6 +50,12 @@ export const settingsInfo = reactive({
   },
   hotkeyOptions: [],
   isAdmin: false,
+  isPackaged: false,
+  scriptsDir: {
+    currentDir: '',
+    defaultDir: '',
+    isCustom: false,
+  },
 })
 
 function applySettingsPayload(payload) {
@@ -56,6 +64,8 @@ function applySettingsPayload(payload) {
   settingsInfo.hotkeyOptions = payload.hotkeyOptions || settingsInfo.hotkeyOptions
   settingsInfo.backend = payload.backend || settingsInfo.backend
   settingsInfo.isAdmin = !!payload.isAdmin
+  if (typeof payload.isPackaged === 'boolean') settingsInfo.isPackaged = payload.isPackaged
+  if (payload.scriptsDir) settingsInfo.scriptsDir = payload.scriptsDir
   if (payload.hotkeys) {
     hotkeys.recordStart = payload.hotkeys.recordStart
     hotkeys.recordStop = payload.hotkeys.recordStop

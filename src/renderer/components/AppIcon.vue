@@ -77,7 +77,7 @@ const customNames = new Set([
   'key-press', 'key-down', 'key-up', 'key-release-all',
   'mouse-click', 'mouse-down', 'mouse-up', 'mouse-release-all', 'mouse-wheel',
   'coord-x', 'coord-y', 'caps-lock', 'num-lock', 'case-sensitive', 'variable',
-  'if', 'sliders',
+  'if', 'sliders', 'import', 'export',
 ])
 const isCustom = computed(() => customNames.has(props.name))
 
@@ -148,6 +148,16 @@ const textIcons = {
       <circle cx="10" cy="6" r="2" />
       <circle cx="16" cy="12" r="2" />
       <circle cx="8" cy="18" r="2" />
+    </g>
+    <g v-else-if="name === 'import'">
+      <path d="M12 3v10" />
+      <path d="m8 9 4 4 4-4" />
+      <path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" />
+    </g>
+    <g v-else-if="name === 'export'">
+      <path d="M12 13V3" />
+      <path d="m8 7 4-4 4 4" />
+      <path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" />
     </g>
     <g v-else-if="textIcons[name]">
       <rect x="3" y="6" width="18" height="12" rx="3" />
