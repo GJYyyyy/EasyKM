@@ -17,8 +17,8 @@ contextBridge.exposeInMainWorld('easykm', {
     // 自定义脚本
     listCustomScripts: () => ipcRenderer.invoke('customScripts:list'),
     createCustomScript: (name) => ipcRenderer.invoke('customScripts:create', name),
-    updateCustomScript: (source, id, patch) => ipcRenderer.invoke('customScripts:update', source, id, patch),
-    removeCustomScript: (source, id) => ipcRenderer.invoke('customScripts:remove', source, id),
+    updateCustomScript: (id, patch) => ipcRenderer.invoke('customScripts:update', id, patch),
+    removeCustomScript: (id) => ipcRenderer.invoke('customScripts:remove', id),
 
     // 脚本弹窗命令：渲染层显示 Modal 后把用户选择回传主进程
     respondCommandDialog: (id, payload) => ipcRenderer.invoke('command-dialog:respond', id, payload),
@@ -39,6 +39,10 @@ contextBridge.exposeInMainWorld('easykm', {
 
     // 窗口尺寸自适应：渲染层测量内容后请求主进程调整窗口
     resizeWindow: (width, height) => ipcRenderer.invoke('window:resize', width, height),
+
+    // 启动提示（非管理员 Modal，每次进程启动仅消费一次）与以管理员重启
+    getStartupNotice: () => ipcRenderer.invoke('app:startup-notice'),
+    restartAsAdmin: () => ipcRenderer.invoke('app:restart-as-admin'),
 
     // 设置页
     getSettings: () => ipcRenderer.invoke('settings:get'),

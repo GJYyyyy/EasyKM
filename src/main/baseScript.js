@@ -1,6 +1,6 @@
 // 基础脚本：统一管理内置连点脚本与自定义 AST 脚本的选中、启动和停止。
 // - configureScript 保存内置脚本参数；startSelected 启动当前选中脚本；stopCurrent 停止
-// - 选中项可以是内置脚本名字符串，也可以是 { type: 'custom', source, id }
+// - 选中项可以是内置脚本名字符串，也可以是 { type: 'custom', id }
 // - 选中脚本为 null 时启动快捷键不生效；configureScript 只保存参数不启动
 // - 内置脚本 durationMs 默认 5000；为 0 时不限时；大于 0 时自动停止
 
@@ -26,7 +26,7 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
     const onFinished = options.onFinished || (() => {});
     const onCountdownChanged = options.onCountdownChanged || (() => {});
     let current = null; // { kind, token, timer, durationTimer, countdownTimer, delayResolve, abortController }
-    let selectedKind = null; // string | { type:'custom', source, id } | null
+    let selectedKind = null; // string | { type:'custom', id } | null
     const configs = {
         spamMouseClick: { ...DEFAULT_MOUSE_CONFIG },
         spamKeyPress: { ...DEFAULT_KEY_CONFIG },
@@ -121,13 +121,13 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
         }
 
         if (typeof kind === 'object') {
-            if (kind.type !== 'custom' || !kind.source || !kind.id) {
+            if (kind.type !== 'custom' || !kind.id) {
                 throw new Error('invalid custom script selection');
             }
-            if (!customScripts || !customScripts.get(kind.source, kind.id)) {
+            if (!customScripts || !customScripts.get(kind.id)) {
                 throw new Error('custom script not found');
             }
-            selectedKind = { type: 'custom', source: kind.source, id: kind.id };
+            selectedKind = { type: 'custom', id: kind.id };
             return { selected: selectedKind };
         }
 
@@ -908,14 +908,14 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
 
     function startCustom(selection) {
         if (!customScripts) throw new Error('custom scripts unavailable');
-        const record = customScripts.get(selection.source, selection.id);
+        const record = customScripts.get(selection.id);
         if (!record) throw new Error('custom script not found');
         if (!record.commands.length) throw new Error('空脚本不能启动');
 
         stopCurrent('silent');
         const token = {};
         const abortController = new AbortController();
-        const kind = `custom:${record.source}:${record.id}`;
+        const kind = `custom:${record.id}`;
         current = { kind, token, timer: null, durationTimer: null, countdownTimer: null, delayResolve: null, abortController };
         onRunningChanged(true);
 
@@ -943,7 +943,7 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
                 }
             });
 
-        return { started: true, kind, scriptId: record.id, source: record.source, name: record.name, delayMs: customScripts.normalizeSettings(record.settings).delayMs };
+        return { started: true, kind, scriptId: record.id, name: record.name, delayMs: customScripts.normalizeSettings(record.settings).delayMs };
     }
 
     function startSelected() {

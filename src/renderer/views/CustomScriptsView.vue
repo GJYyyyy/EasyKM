@@ -10,7 +10,7 @@ import RecordScriptModal from '../components/RecordScriptModal.vue'
 import { defaultParams, getCommandDefinition } from '../functions/commandCatalog'
 import { commandId, ensureNestedBlock, ensureSwitchBranches, replaceCommandInList } from '../functions/commandTree'
 import { buildCommandCascaderOptions } from '../functions/commandOptions'
-import { recordKey, sourceLabel, recalculateNameConflicts, sortRecords, upsertRecord } from '../functions/scriptRecord'
+import { recordKey, sortRecords, upsertRecord } from '../functions/scriptRecord'
 import { cssNumber, outerHeight, verticalBoxSize } from '../functions/layout'
 import {
   clearError,
@@ -99,7 +99,7 @@ const canRedo = computed(() => !!selected.value && !editingDisabled.value && red
 const existingNamesForSelected = computed(() => {
   if (!selected.value) return []
   return records.value
-    .filter((record) => record.source === selected.value.source && record.id !== selected.value.id)
+    .filter((record) => record.id !== selected.value.id)
     .map((record) => record.name)
 })
 function cascaderPopupContainer() {
@@ -160,7 +160,7 @@ async function chooseRecord(record) {
     return
   }
   try {
-    const result = await selectScript({ type: 'custom', source: record.source, id: record.id })
+    const result = await selectScript({ type: 'custom', id: record.id })
     if (!result || result.ok === false) throw new Error(result?.error || '选择脚本失败')
     selectedKey.value = key
     saveStatus.value = ''
@@ -188,7 +188,7 @@ async function persistRecord(record) {
   const task = previous.catch(() => {}).then(async () => {
     savingKeys.add(key)
     try {
-      const result = await window.easykm.updateCustomScript(snapshot.source, snapshot.id, {
+      const result = await window.easykm.updateCustomScript(snapshot.id, {
         name: snapshot.name,
         settings: snapshot.settings,
         commands: snapshot.commands,
@@ -358,11 +358,10 @@ async function removeSelected() {
         const key = recordKey(record)
         const queued = saveQueues.get(key)
         if (queued) await queued.catch(() => {})
-        const result = await window.easykm.removeCustomScript(record.source, record.id)
+        const result = await window.easykm.removeCustomScript(record.id)
         if (!result?.ok) throw new Error(result?.error || '删除失败')
         records.value = records.value.filter((item) => recordKey(item) !== key)
         if (selectedKey.value === key) await clearSelection()
-        recalculateNameConflicts(records.value)
         message.success('脚本已删除')
       } catch (err) {
         message.error(err.message || String(err))
@@ -633,7 +632,6 @@ onUnmounted(() => {
                   placement="right"
                 >
                   <div class="script-name">
-                    <a-tag v-if="item.nameConflict" color="blue">{{ sourceLabel(item.source) }}</a-tag>
                     <span class="name-text">{{ item.name }}</span>
                   </div>
                 </a-tooltip>
@@ -649,7 +647,6 @@ onUnmounted(() => {
           <div ref="headingRef" class="editor-heading">
             <div>
               <div class="editor-title">
-                <a-tag v-if="selected.nameConflict" color="blue">{{ sourceLabel(selected.source) }}</a-tag>
                 <span>{{ selected.name }}</span>
               </div>
               <div class="editor-subtitle">

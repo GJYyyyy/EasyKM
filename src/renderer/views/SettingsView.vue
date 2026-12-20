@@ -1,5 +1,5 @@
 <script setup>
-import { reactive, computed, onMounted } from 'vue'
+import { reactive, computed, onMounted, onUnmounted, ref, nextTick } from 'vue'
 import { message } from 'ant-design-vue'
 import AppIcon from '../components/AppIcon.vue'
 import {
@@ -7,7 +7,6 @@ import {
   scriptRunning,
   loadSettingsInfo,
   clearError,
-  fitWindowToContent,
 } from '../store'
 
 // 快捷键预设只有 F1~F12 单键，组合键与字母/数字单键不提供：
@@ -31,6 +30,46 @@ const form = reactive({
 const hasHardware = computed(() => !!settingsInfo.backend.hardware)
 const disabled = computed(() => !!scriptRunning.value)
 
+// 设置页使用独立滚动容器：内容小于屏幕高度时窗口贴合内容，超过时窗口限高并内部滚动。
+const pageRef = ref(null)
+document.documentElement.classList.add('settings-window')
+document.body.classList.add('settings-window')
+
+let fitTimer = null
+
+async function measureAndResizeSettingsWindow() {
+  const page = pageRef.value
+  if (!page) return
+  const width = Math.ceil(page.offsetWidth)
+  const height = Math.ceil(page.scrollHeight)
+  if (!width || !height) return
+  try {
+    await window.easykm.resizeWindow(width, height)
+  } catch (err) {
+    message.error(err?.message || String(err))
+  }
+}
+
+function fitSettingsWindow() {
+  nextTick(() => {
+    let done = false
+    const run = () => {
+      if (done) return
+      done = true
+      if (fitTimer) {
+        clearTimeout(fitTimer)
+        fitTimer = null
+      }
+      measureAndResizeSettingsWindow()
+    }
+    // Ant Design Vue 的 CSS-in-JS 在首帧之后才注入样式，双 rAF 等布局稳定；
+    // 窗口被遮挡或处于后台时 rAF 可能暂停，用定时器兜底保证仍会自适应。
+    requestAnimationFrame(() => requestAnimationFrame(run))
+    if (fitTimer) clearTimeout(fitTimer)
+    fitTimer = setTimeout(run, 150)
+  })
+}
+
 async function load() {
   clearError()
   const r = await loadSettingsInfo()
@@ -43,7 +82,7 @@ async function load() {
     form.backend = r.backend.backend || r.settings.backend
     form.hideWindowOnRun = !!r.settings.hideWindowOnRun
   }
-  fitWindowToContent()
+  fitSettingsWindow()
 }
 
 async function saveHotkeys() {
@@ -75,7 +114,7 @@ async function saveHotkeys() {
   } catch (err) {
     message.error(err.message || String(err))
   }
-  fitWindowToContent()
+  fitSettingsWindow()
 }
 
 async function saveBehavior() {
@@ -91,7 +130,7 @@ async function saveBehavior() {
   } catch (err) {
     message.error(err.message || String(err))
   }
-  fitWindowToContent()
+  fitSettingsWindow()
 }
 
 async function changeBackend(value) {
@@ -108,14 +147,24 @@ async function changeBackend(value) {
   } catch (err) {
     message.error(err.message || String(err))
   }
-  fitWindowToContent()
+  fitSettingsWindow()
 }
 
 onMounted(load)
+
+onUnmounted(() => {
+  if (fitTimer) {
+    clearTimeout(fitTimer)
+    fitTimer = null
+  }
+  document.documentElement.classList.remove('settings-window')
+  document.body.classList.remove('settings-window')
+})
 </script>
 
 <template>
-  <a-space direction="vertical" size="middle" style="padding: 1rem;">
+  <div ref="pageRef" class="settings-page">
+    <a-space direction="vertical" size="middle">
     <a-breadcrumb>
       <a-breadcrumb-item>EasyKM</a-breadcrumb-item>
       <a-breadcrumb-item>设置</a-breadcrumb-item>
@@ -178,10 +227,27 @@ onMounted(load)
         </a-select>
       </a-form-item>
     </a-form>
-  </a-space>
+    </a-space>
+  </div>
 </template>
 
 <style scoped>
+:global(html.settings-window),
+:global(body.settings-window) {
+  overflow: hidden;
+}
+:global(html.settings-window #app) {
+  display: block;
+}
+.settings-page {
+  box-sizing: border-box;
+  width: max-content;
+  max-height: 100vh;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-gutter: stable;
+  padding: 1rem;
+}
 .setting-hint {
   margin-top: 6px;
   color: #8c8c8c;

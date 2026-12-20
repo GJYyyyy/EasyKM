@@ -1,19 +1,16 @@
 // 自定义脚本持久化层。
 //
-// 存储规则：
-// - 安装版（Squirrel）：%LOCALAPPDATA%\EasyKM\scripts\<id>.json，位于版本目录之外，升级不丢。
-// - 免安装版：exe 同级 scripts\<id>.json，同时扫描安装版稳定目录。
-// - 开发模式：userData\scripts\<id>.json，避免污染项目目录。
-//
-// 内部用「来源 + 脚本 ID」标识记录；不同来源允许同名，由渲染层用 tag 区分。
+// 存储规则：所有运行形态（安装版、zip 版、开发模式）统一使用
+// Electron userData 下的 scripts 目录（打包后为 %APPDATA%\EasyKM\scripts）。
+// 这样升级、换用 zip 版或开发调试时看到的是同一份脚本，不再区分来源。
+// 首次启动会自动把旧版遗留目录迁移过来：
+// - 旧安装版：%LOCALAPPDATA%\EasyKM\scripts
+// - 旧免安装版：打包后 exe 同级 scripts
 
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { app } = require('electron/main');
-
-const SOURCE_INSTALLED = 'installed';
-const SOURCE_PORTABLE = 'portable';
 
 const DEFAULT_SETTINGS = {
     loopCount: 1,
@@ -41,41 +38,78 @@ const NESTED_COMMAND_FIELDS = ['thenCommands', 'elseCommands', 'bodyCommands', '
 const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
 
 function createCustomScripts() {
-    function installedScriptsDir() {
+    const scriptsDir = path.join(app.getPath('userData'), 'scripts');
+
+    function legacyScriptsDirs() {
+        const dirs = [];
         const localAppData = process.env.LOCALAPPDATA || app.getPath('localAppData');
-        return path.join(localAppData, app.getName(), 'scripts');
+        // 旧版安装版目录（Squirrel 更新只清理 app-* 版本目录，不会删 root 下的 scripts）。
+        dirs.push(path.join(localAppData, app.getName(), 'scripts'));
+        // 旧版 zip 版目录（exe 同级 scripts）。
+        if (app.isPackaged) dirs.push(path.join(path.dirname(process.execPath), 'scripts'));
+        const canonical = path.resolve(scriptsDir).toLowerCase();
+        const seen = new Set();
+        return dirs
+            .map((dir) => path.resolve(dir))
+            .filter((dir) => {
+                const key = dir.toLowerCase();
+                if (key === canonical || seen.has(key)) return false;
+                seen.add(key);
+                return true;
+            });
     }
 
-    function isSquirrelInstalled() {
-        if (!app.isPackaged) return false;
-        const updateExe = path.join(path.dirname(process.execPath), '..', 'Update.exe');
-        return fs.existsSync(updateExe);
-    }
-
-    function portableScriptsDir() {
-        if (app.isPackaged) return path.join(path.dirname(process.execPath), 'scripts');
-        return path.join(app.getPath('userData'), 'scripts');
-    }
-
-    function sources() {
-        if (!app.isPackaged) {
-            return [{ source: SOURCE_PORTABLE, dir: portableScriptsDir() }];
+    function readRawJson(filePath) {
+        try {
+            const raw = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+            if (!raw || typeof raw !== 'object') return null;
+            if (typeof raw.id !== 'string' || !/^[A-Za-z0-9_-]+$/.test(raw.id)) return null;
+            if (typeof raw.name !== 'string') return null;
+            if (raw.id !== path.basename(filePath, '.json')) return null;
+            return raw;
+        } catch {
+            return null;
         }
-        if (isSquirrelInstalled()) {
-            return [{ source: SOURCE_INSTALLED, dir: installedScriptsDir() }];
+    }
+
+    function migrateLegacyScripts() {
+        for (const dir of legacyScriptsDirs()) {
+            if (!fs.existsSync(dir)) continue;
+            let files = [];
+            try {
+                files = fs.readdirSync(dir).filter((name) => name.endsWith('.json'));
+            } catch (err) {
+                console.error(`[custom-scripts] cannot read legacy dir ${dir}:`, err);
+                continue;
+            }
+            for (const file of files) {
+                const src = path.join(dir, file);
+                const dst = path.join(scriptsDir, file);
+                try {
+                    const incoming = readRawJson(src);
+                    if (!incoming) continue;
+                    const existing = fs.existsSync(dst) ? readRawJson(dst) : null;
+                    // 统一目录已有同 ID 脚本时，保留更新时间较新的那一份。
+                    const incomingTime = Number.isFinite(incoming.updatedAt) ? incoming.updatedAt : 0;
+                    const existingTime = existing && Number.isFinite(existing.updatedAt) ? existing.updatedAt : 0;
+                    if (!existing || incomingTime > existingTime) {
+                        ensureDir(scriptsDir);
+                        fs.copyFileSync(src, dst);
+                    }
+                    // 副本已落在统一目录后移除旧文件，避免下次重复迁移。
+                    fs.unlinkSync(src);
+                } catch (err) {
+                    console.error(`[custom-scripts] migrate failed ${src} -> ${dst}:`, err);
+                }
+            }
         }
-        // 免安装版：自身目录 + 安装版稳定目录
-        return [
-            { source: SOURCE_PORTABLE, dir: portableScriptsDir() },
-            { source: SOURCE_INSTALLED, dir: installedScriptsDir() },
-        ];
     }
 
     function ensureDir(dir) {
         fs.mkdirSync(dir, { recursive: true });
     }
 
-    function readScriptFile(filePath, source) {
+    function readScriptFile(filePath) {
         try {
             const raw = JSON.parse(fs.readFileSync(filePath, 'utf8'));
             if (!raw || typeof raw !== 'object') return null;
@@ -91,7 +125,6 @@ function createCustomScripts() {
                 updatedAt: Number.isFinite(raw.updatedAt) ? raw.updatedAt : now,
                 settings,
                 commands,
-                source,
                 filePath,
             };
         } catch (err) {
@@ -102,42 +135,34 @@ function createCustomScripts() {
 
     function list() {
         const records = [];
-        for (const entry of sources()) {
-            if (!fs.existsSync(entry.dir)) continue;
-            let files = [];
-            try {
-                files = fs.readdirSync(entry.dir).filter((name) => name.endsWith('.json'));
-            } catch (err) {
-                console.error(`[custom-scripts] cannot read ${entry.dir}:`, err);
-                continue;
-            }
-            for (const file of files) {
-                const record = readScriptFile(path.join(entry.dir, file), entry.source);
-                if (record) records.push(record);
-            }
+        if (!fs.existsSync(scriptsDir)) return records;
+        let files = [];
+        try {
+            files = fs.readdirSync(scriptsDir).filter((name) => name.endsWith('.json'));
+        } catch (err) {
+            console.error(`[custom-scripts] cannot read ${scriptsDir}:`, err);
+            return records;
+        }
+        for (const file of files) {
+            const record = readScriptFile(path.join(scriptsDir, file));
+            if (record) records.push(record);
         }
 
         records.sort((a, b) => {
             if (b.updatedAt !== a.updatedAt) return b.updatedAt - a.updatedAt;
             return b.createdAt - a.createdAt;
         });
-
-        const nameCounts = new Map();
-        for (const record of records) {
-            const key = record.name.trim().toLowerCase();
-            nameCounts.set(key, (nameCounts.get(key) || 0) + 1);
-        }
-        for (const record of records) {
-            record.nameConflict = (nameCounts.get(record.name.trim().toLowerCase()) || 0) > 1;
-        }
         return records;
     }
 
-    function find(source, id) {
-        return list().find((record) => record.source === source && record.id === id) || null;
+    function find(id) {
+        if (typeof id !== 'string' || !/^[A-Za-z0-9_-]+$/.test(id)) return null;
+        const filePath = path.join(scriptsDir, `${id}.json`);
+        if (!fs.existsSync(filePath)) return null;
+        return readScriptFile(filePath);
     }
 
-    function validateName(name, source, excludeId = null) {
+    function validateName(name, excludeId = null) {
         if (typeof name !== 'string') throw new Error('脚本名必须是字符串');
         const trimmed = name.trim();
         if (!trimmed) throw new Error('脚本名不能为空');
@@ -148,11 +173,10 @@ function createCustomScripts() {
         if (WINDOWS_RESERVED.test(trimmed)) throw new Error('脚本名不能使用 Windows 保留名称');
 
         const duplicate = list().some((record) =>
-            record.source === source &&
             record.id !== excludeId &&
             record.name.trim().toLowerCase() === trimmed.toLowerCase()
         );
-        if (duplicate) throw new Error('同一来源下已存在同名脚本');
+        if (duplicate) throw new Error('已存在同名脚本');
         return trimmed;
     }
 
@@ -211,12 +235,11 @@ function createCustomScripts() {
     }
 
     function validateNewName(name) {
-        return validateName(name, sources()[0].source);
+        return validateName(name);
     }
 
     function create(name) {
-        const sourceEntry = sources()[0];
-        const safeName = validateName(name, sourceEntry.source);
+        const safeName = validateName(name);
         const id = crypto.randomUUID();
         const now = Date.now();
         const record = {
@@ -227,15 +250,15 @@ function createCustomScripts() {
             settings: { ...DEFAULT_SETTINGS },
             commands: [],
         };
-        const filePath = path.join(sourceEntry.dir, `${id}.json`);
+        const filePath = path.join(scriptsDir, `${id}.json`);
         writeAtomic(filePath, record);
-        return { ...record, source: sourceEntry.source, filePath };
+        return { ...record, filePath };
     }
 
-    function update(source, id, patch) {
-        const record = find(source, id);
+    function update(id, patch) {
+        const record = find(id);
         if (!record) throw new Error('脚本不存在');
-        const safeName = validateName(patch.name === undefined ? record.name : patch.name, source, id);
+        const safeName = validateName(patch.name === undefined ? record.name : patch.name, id);
         const next = {
             id: record.id,
             name: safeName,
@@ -245,19 +268,22 @@ function createCustomScripts() {
             commands: normalizeCommands(patch.commands === undefined ? record.commands : patch.commands),
         };
         writeAtomic(record.filePath, next);
-        return { ...next, source, filePath: record.filePath };
+        return { ...next, filePath: record.filePath };
     }
 
-    function remove(source, id) {
-        const record = find(source, id);
+    function remove(id) {
+        const record = find(id);
         if (!record) throw new Error('脚本不存在');
         fs.unlinkSync(record.filePath);
-        return { removed: true, source, id };
+        return { removed: true, id };
     }
 
-    function get(source, id) {
-        return find(source, id);
+    function get(id) {
+        return find(id);
     }
+
+    // 启动时先把旧版目录里的脚本迁到统一目录，再对外提供读写。
+    migrateLegacyScripts();
 
     return {
         list,
@@ -269,8 +295,6 @@ function createCustomScripts() {
         normalizeSettings,
         normalizeCommands,
         DEFAULT_SETTINGS,
-        SOURCE_INSTALLED,
-        SOURCE_PORTABLE,
     };
 }
 

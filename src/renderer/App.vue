@@ -12,6 +12,8 @@ import {
   scriptCountdown,
   hotkeys,
   applySettingsChanged,
+  fitWindowToContent,
+  setWindowAutoFitSuspended,
 } from './store'
 
 let unsubRunning = null
@@ -25,8 +27,64 @@ const router = useRouter()
 
 // 设置窗口只同步设置和运行态，不挂载脚本命令弹窗宿主。
 const isSettingsWindow = location.hash.startsWith('#/settings')
+const isPickerWindow = location.hash.startsWith('#/picker')
+
+// 首页内容很小，主窗口默认会被自适应到约 250px 宽，放不下固定宽度的 Modal。
+// 提示期间先把主窗口撑到够放弹窗的尺寸（居中），关闭后恢复按内容自适应。
+const STARTUP_NOTICE_WINDOW = { width: 448, height: 340 }
+
+// 非管理员启动提示：每次进程启动在主窗口弹一次，把是否提权的选择权交给用户。
+// 选择“保持现状”保持当前实例；选择“以管理员模式重启”时 UAC 失败/取消则保持当前实例并提示。
+async function showStartupAdminNotice() {
+  let notice = null
+  try {
+    notice = await window.easykm.getStartupNotice()
+  } catch (_) {
+    notice = null
+  }
+  if (!notice?.notAdmin) {
+    setWindowAutoFitSuspended(false)
+    fitWindowToContent()
+    return
+  }
+  let restarting = false
+  try {
+    await window.easykm.resizeWindow(STARTUP_NOTICE_WINDOW.width, STARTUP_NOTICE_WINDOW.height)
+  } catch (_) { /* 尺寸调整失败时仍显示弹窗 */ }
+  Modal.confirm({
+    title: '当前以普通权限运行',
+    content: '当前非管理员模式启动，某些功能可能受限，建议使用管理员模式启动。',
+    okText: '以管理员模式重启',
+    cancelText: '保持现状',
+    centered: true,
+    width: 380,
+    maskClosable: false,
+    keyboard: false,
+    afterClose: () => {
+      setWindowAutoFitSuspended(false)
+      // 成功拉起管理员实例后本实例即将被新实例关闭，无需再缩回窗口。
+      if (!restarting) fitWindowToContent()
+    },
+    onOk: async () => {
+      try {
+        const result = await window.easykm.restartAsAdmin()
+        if (result?.ok) {
+          restarting = true
+        } else {
+          message.error(result?.error || '无法以管理员模式启动')
+        }
+      } catch (err) {
+        message.error(err?.message || String(err))
+      }
+    },
+  })
+}
 
 onMounted(() => {
+  if (!isSettingsWindow && !isPickerWindow) {
+    setWindowAutoFitSuspended(true)
+    showStartupAdminNotice()
+  }
   // 只有主窗口负责把内置脚本默认参数写入主进程。
   // 设置页是独立窗口，它同样会加载这个 App；如果也调用 initConfigs，
   // 会把用户已经设置好的鼠标连点/键盘连点参数重置成默认值。

@@ -1,20 +1,8 @@
 // 自定义脚本记录列表的纯数据工具。
-
-export const sourceLabel = (source) => source === 'installed' ? '安装版' : '免安装版'
+// 所有脚本统一存放在 userData/scripts 下，以脚本 id 作为唯一标识，不再区分来源。
 
 export function recordKey(record) {
-  return record ? `${record.source}:${record.id}` : ''
-}
-
-export function recalculateNameConflicts(records) {
-  const counts = new Map()
-  for (const record of records) {
-    const key = record.name.trim().toLowerCase()
-    counts.set(key, (counts.get(key) || 0) + 1)
-  }
-  for (const record of records) {
-    record.nameConflict = (counts.get(record.name.trim().toLowerCase()) || 0) > 1
-  }
+  return record ? record.id : ''
 }
 
 export function sortRecords(records) {
@@ -22,7 +10,6 @@ export function sortRecords(records) {
     if (b.updatedAt !== a.updatedAt) return b.updatedAt - a.updatedAt
     return b.createdAt - a.createdAt
   })
-  recalculateNameConflicts(records)
 }
 
 export function upsertRecord(records, record) {

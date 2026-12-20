@@ -192,12 +192,22 @@ export async function selectScript(kind) {
     }
 }
 
+// 启动提示弹窗显示期间暂停主窗口按内容自适应尺寸，避免首页内容较小把窗口缩到
+// 放不下弹窗（弹窗是固定宽度，会被窗口裁切）。提示关闭后恢复并重新自适应一次。
+let windowAutoFitSuspended = false
+
+export function setWindowAutoFitSuspended(suspended) {
+    windowAutoFitSuspended = !!suspended
+}
+
 // 页面渲染后测量内容尺寸，请求主进程把窗口调整到贴合内容
 export async function fitWindowToContent() {
+    if (windowAutoFitSuspended) return
     await nextTick()
     // Ant Design Vue 的 CSS-in-JS 在首帧之后才注入样式，布局要两帧才稳定
     requestAnimationFrame(() => {
         requestAnimationFrame(async () => {
+            if (windowAutoFitSuspended) return
             try {
                 const app = document.getElementById('app')
                 if (!app) return

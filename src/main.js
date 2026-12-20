@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, Menu, Tray, nativeImage, globalShortcut, screen } = require('electron/main')
+const { app, BrowserWindow, ipcMain, Menu, Tray, nativeImage, globalShortcut, screen, dialog } = require('electron/main')
 const path = require('node:path')
 const { createEasyKM } = require('./main/initEasyKM')
 const { createBaseScripts } = require('./main/baseScript')
@@ -7,6 +7,8 @@ const { createCustomScripts } = require('./main/customScripts')
 const { createRecorder, RECORDING_MODES } = require('./main/recorder')
 const { createCommandDialog } = require('./main/commandDialog')
 const { isAdmin } = require('./main/adminStatus')
+const singleInstance = require('./main/singleInstance')
+const { startInstallerWatcher } = require('./main/installerWatcher')
 
 // 判断是否是 Squirrel 安装器的启动事件，如果是，则退出应用程序
 if (require('electron-squirrel-startup')) {
@@ -21,7 +23,41 @@ if (require('electron-squirrel-startup')) {
     let recordingActive = false;
     let recordingPending = null;
     let recordingModalActive = false;
+    let isQuitting = false;
+    let quitReason = '';
+    let instanceLockPath = null;
+    let stopShutdownListener = null;
+    let stopInstallerWatcher = null;
+    let startupNoticeDelivered = false;
     easykm.onNativeEvent('record', (event) => recorder.push(event));
+
+    // 统一退出入口：托盘退出、其它实例请求退出、检测到安装程序时都走这里，
+    // 触发 before-quit 完成脚本停止、按键释放与 native 关闭。
+    function requestAppQuit(reason) {
+        if (isQuitting) return;
+        isQuitting = true;
+        quitReason = reason || '';
+        console.log(`[app] quitting: ${quitReason || 'quit'}`);
+        app.quit();
+    }
+
+    // 轮询其它新版本实例写入的优雅退出请求（跨管理员/普通权限也能通过文件生效）。
+    function startShutdownRequestListener() {
+        const userDataDir = app.getPath('userData');
+        let handledSig = '';
+        const timer = setInterval(() => {
+            if (isQuitting) return;
+            const req = singleInstance.readShutdownRequest(userDataDir);
+            if (!req || !Array.isArray(req.targets) || !req.targets.includes(process.pid)) return;
+            const sig = `${req.ts}:${req.requesterPid}`;
+            if (handledSig === sig) return;
+            handledSig = sig;
+            singleInstance.clearShutdownRequest(userDataDir);
+            requestAppQuit('shutdown-request');
+        }, 250);
+        if (typeof timer.unref === 'function') timer.unref();
+        stopShutdownListener = () => clearInterval(timer);
+    }
 
     // 主进程 → 渲染层的统一广播入口
     function broadcast(channel, payload) {
@@ -260,22 +296,41 @@ if (require('electron-squirrel-startup')) {
         }
     });
 
-    ipcMain.handle('customScripts:update', async (_event, source, id, patch) => {
+    ipcMain.handle('customScripts:update', async (_event, id, patch) => {
         if (scripts.isRunning()) return { ok: false, error: '脚本运行中不能修改脚本' };
         try {
-            return { ok: true, script: customScripts.update(source, id, patch || {}) };
+            return { ok: true, script: customScripts.update(id, patch || {}) };
         } catch (err) {
             return { ok: false, error: err.message };
         }
     });
 
-    ipcMain.handle('customScripts:remove', async (_event, source, id) => {
+    ipcMain.handle('customScripts:remove', async (_event, id) => {
         if (scripts.isRunning()) return { ok: false, error: '脚本运行中不能删除脚本' };
         try {
-            return { ok: true, ...customScripts.remove(source, id) };
+            return { ok: true, ...customScripts.remove(id) };
         } catch (err) {
             return { ok: false, error: err.message };
         }
+    });
+
+    // 非管理员启动提示只在主窗口首次加载时消费一次（每次进程启动提示一次）。
+    ipcMain.handle('app:startup-notice', async () => {
+        if (startupNoticeDelivered) return { ok: true, notAdmin: false };
+        startupNoticeDelivered = true;
+        return { ok: true, notAdmin: !isAdmin() };
+    });
+
+    // 以管理员模式重启：UAC 通过后新实例会通过单实例协调接管并关闭当前实例；
+    // 取消 UAC 或启动失败时当前实例继续运行，由渲染层提示失败原因。
+    ipcMain.handle('app:restart-as-admin', async () => {
+        if (isAdmin()) return { ok: true, alreadyAdmin: true };
+        const ok = singleInstance.launchElevatedInstance({
+            isPackaged: app.isPackaged,
+            appRoot: app.getAppPath(),
+        });
+        if (!ok) return { ok: false, error: '已取消管理员授权，或无法以管理员模式启动' };
+        return { ok: true };
     });
 
     // ── 录制流程 ──────────────────────────────────────────
@@ -420,12 +475,12 @@ if (require('electron-squirrel-startup')) {
 
         try {
             const created = customScripts.create(result.name);
-            const script = customScripts.update(created.source, created.id, {
+            const script = customScripts.update(created.id, {
                 name: created.name,
                 settings: created.settings,
                 commands: result.commands,
             });
-            scripts.setSelectedScript({ type: 'custom', source: script.source, id: script.id });
+            scripts.setSelectedScript({ type: 'custom', id: script.id });
             refreshTrayMenu();
             broadcast('recording:finished', { created: true, script });
             return { ok: true, stopped: true, created: true, script };
@@ -459,19 +514,39 @@ if (require('electron-squirrel-startup')) {
 
     ipcMain.handle('recording:stop', async () => stopRecordingFlow());
 
-    // 窗口尺寸自适应：渲染层报告内容尺寸，主进程据此调整窗口内容区域
+    // 窗口尺寸自适应：渲染层报告内容尺寸，主进程据此调整窗口内容区域。
+    // 设置页的最大高度受屏幕工作区限制（扣除标题栏/边框），超出部分由页面内部滚动。
+    function maxContentHeightForWindow(win) {
+        const outer = win.getBounds();
+        const content = win.getContentBounds();
+        const frameHeight = Math.max(0, outer.height - content.height);
+        const area = screen.getDisplayMatching(outer).workArea;
+        return Math.max(120, Math.round(area.height - frameHeight));
+    }
+
     ipcMain.handle('window:resize', async (event, width, height) => {
         try {
             const win = BrowserWindow.fromWebContents(event.sender) || BrowserWindow.getFocusedWindow();
             if (!win || !Number.isFinite(width) || !Number.isFinite(height)) {
                 return { ok: false };
             }
-            const w = Math.round(width)
-            const h = Math.round(height)
+            const w = Math.max(1, Math.round(width));
+            let h = Math.max(1, Math.round(height));
+            let clamped = false;
+            if (win === settingsWindow) {
+                const maxH = maxContentHeightForWindow(win);
+                if (h > maxH) {
+                    h = maxH;
+                    clamped = true;
+                }
+            }
             win.setContentSize(w, h);
-            // 主窗口按页面内容自适应尺寸后重新居中；设置/取色等独立窗口保持原位。
             if (win === mainWindow) centerMainWindow();
-            return { ok: true };
+            else if (win === settingsWindow && !settingsWindowInitialFitDone) {
+                settingsWindowInitialFitDone = true;
+                centerWindowOnPrimary(win);
+            }
+            return { ok: true, width: w, height: h, clamped };
         } catch (err) {
             return { ok: false, error: err.message };
         }
@@ -802,9 +877,11 @@ if (require('electron-squirrel-startup')) {
     // 左键单击托盘恢复窗口，右键菜单可打开窗口 / 停止脚本 / 退出。
     let mainWindow = null;
     let settingsWindow = null;
+    // 设置窗口只在打开时居中：创建后首次按内容自适应尺寸时再居中一次，
+    // 之后保存设置等引起的尺寸变化以及最小化恢复都不再移动窗口。
+    let settingsWindowInitialFitDone = false;
     let colorPickerWindow = null;
     let tray = null;
-    let isQuitting = false;
 
     function iconPath() {
         // Forge 的 Vite 插件只把 .vite 产物和 package.json 打进 asar，
@@ -817,18 +894,22 @@ if (require('electron-squirrel-startup')) {
         return path.join(app.getAppPath(), 'assets', 'icon.png');
     }
 
-    // 主窗口居中到主显示器工作区（多屏固定主屏，避开任务栏）。
+    // 窗口居中到主显示器工作区（多屏固定主屏，避开任务栏）。
     // 最大化/全屏/最小化时不移动，避免破坏系统窗口状态。
-    function centerMainWindow() {
-        if (!mainWindow || mainWindow.isDestroyed()) return;
-        if (mainWindow.isMinimized() || mainWindow.isMaximized() || mainWindow.isFullScreen()) return;
+    function centerWindowOnPrimary(win) {
+        if (!win || win.isDestroyed()) return;
+        if (win.isMinimized() || win.isMaximized() || win.isFullScreen()) return;
         const area = screen.getPrimaryDisplay().workArea;
-        const bounds = mainWindow.getBounds();
+        const bounds = win.getBounds();
         const x = Math.round(area.x + (area.width - bounds.width) / 2);
         const y = Math.round(area.y + (area.height - bounds.height) / 2);
         if (bounds.x !== x || bounds.y !== y) {
-            mainWindow.setPosition(x, y, false);
+            win.setPosition(x, y, false);
         }
+    }
+
+    function centerMainWindow() {
+        centerWindowOnPrimary(mainWindow);
     }
 
     function showMainWindow() {
@@ -872,6 +953,9 @@ if (require('electron-squirrel-startup')) {
             }
         });
         settingsWindow = win;
+        settingsWindowInitialFitDone = false;
+        // 打开时居中；首次内容自适应后再居中一次，之后只在原位置调整尺寸。
+        centerWindowOnPrimary(win);
 
         // 阻止页面 <title> 覆盖窗口标题，保留带版本号的标题。
         win.on('page-title-updated', (event) => event.preventDefault());
@@ -916,6 +1000,8 @@ if (require('electron-squirrel-startup')) {
             }
         });
         colorPickerWindow = win;
+        // 取色窗口只在打开时居中，最小化恢复不重新计算位置。
+        centerWindowOnPrimary(win);
         // 取色窗口出现后补注册截屏键（registerHotkeys 按窗口是否存在决定是否注册）。
         registerHotkeys();
 
@@ -999,10 +1085,7 @@ if (require('electron-squirrel-startup')) {
             { type: 'separator' },
             {
                 label: '退出',
-                click: () => {
-                    isQuitting = true;
-                    app.quit();
-                },
+                click: () => requestAppQuit('tray'),
             },
         ]);
     }
@@ -1058,7 +1141,41 @@ if (require('electron-squirrel-startup')) {
         }
     }
 
-    app.whenReady().then(() => {
+    app.whenReady().then(async () => {
+        // 启动前单实例协调：保持唯一一个最新版本运行。
+        const coord = singleInstance.coordinateStartup({
+            userDataDir: app.getPath('userData'),
+            version: app.getVersion(),
+            exePath: process.execPath,
+            isPackaged: app.isPackaged,
+            appRoot: app.getAppPath(),
+        });
+        if (coord.action === 'exit') {
+            console.log(`[single-instance] exit current instance: ${coord.reason}`);
+            app.exit(0);
+            return;
+        }
+        if (coord.action === 'error') {
+            console.error('[single-instance]', coord.message);
+            try {
+                await dialog.showMessageBox({
+                    type: 'error',
+                    title: 'EasyKM',
+                    message: coord.message,
+                    buttons: ['确定'],
+                    noLink: true,
+                });
+            } catch (_) { /* ignore */ }
+            app.exit(1);
+            return;
+        }
+        instanceLockPath = coord.lockPath;
+        console.log(`[single-instance] acquired lock pid=${process.pid} version=${app.getVersion()}`);
+        startShutdownRequestListener();
+        stopInstallerWatcher = startInstallerWatcher({
+            onDetected: () => requestAppQuit('installer-detected'),
+        });
+
         const saved = settings.get();
         easykm.startNative(saved.backend);
         const hotkeyResult = applyHotkeys(
@@ -1080,6 +1197,14 @@ if (require('electron-squirrel-startup')) {
     // 主进程退出前先关闭 C++ 子进程（发 shutdown 让 C++ 端 closedevice()）
     app.on('before-quit', () => {
         isQuitting = true; // 让 close 事件放行，窗口正常销毁
+        if (stopInstallerWatcher) {
+            stopInstallerWatcher();
+            stopInstallerWatcher = null;
+        }
+        if (stopShutdownListener) {
+            stopShutdownListener();
+            stopShutdownListener = null;
+        }
         scripts.stopCurrent('silent');
         if (recordingActive) {
             recorder.cancel();
@@ -1090,5 +1215,7 @@ if (require('electron-squirrel-startup')) {
 
     app.on('will-quit', () => {
         globalShortcut.unregisterAll();
+        singleInstance.releaseLock(instanceLockPath);
+        instanceLockPath = null;
     })
 }
