@@ -473,6 +473,45 @@ G:\JavaScript\EasyKM\src\native\build\easymkm-native.exe
 | `CMake Error: No preset specified for --preset` | `build.ps1` 文件编码/换行符损坏（常见于用无 BOM 的 UTF-8 或混合 CRLF/LF 保存含中文的 ps1），Windows PowerShell 5.1 解析脚本出错 | 脚本已改为 UTF-8 with BOM + 纯英文注释 + LF 换行；若再次出现，检查文件编码是否被编辑器改成无 BOM |
 | `ninja: no work to do.` | 源文件无变化，增量构建无需重编译 | 正常成功；修改 `.cpp`/`.h` 后重建才会更新 exe 时间戳 |
 
+## DPI 感知与坐标约定（2026-12-19）
+
+`easymkm-native.exe` 在 `main()` 的最开头调用 `SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)`（失败时依次回退 `DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE` 和 `SetProcessDPIAware()`）声明 **Per-Monitor V2 DPI 感知**，必须早于任何窗口、DC、系统度量或钩子调用。Electron 主进程自身有 DPI 感知，但子进程不继承，必须单独声明。
+
+> 为什么不用 manifest：曾尝试用 `.rc` 资源或链接器 `/MANIFESTINPUT` 嵌入自定义 manifest，但 CMake 会为 MSVC 自动生成并嵌入默认 manifest，与自定义 manifest 冲突（`CVT1100: 资源重复`；Debug 增量链接还会报 `LNK1220`），因此改用入口处运行时调用，Debug/Release 行为一致且无需额外的 RC 资源。
+
+### 为什么要声明
+若 native 进程没有 DPI 感知，Windows 会对 125%/150%/200% 等缩放执行坐标虚拟化，导致：
+
+- `GetSystemMetrics(SM_CXVIRTUALSCREEN)` 返回逻辑尺寸（例：物理 3000×2000、200% 时返回 1500×1000），`BitBlt` 只复制左上角 1500×1000 个物理像素，即“只截到屏幕左上四分之一”；截出的比例仍是 3:2，整体视图看起来正常但内容缺失。
+- `SetCursorPos` / `GetCursorPos` 走虚拟化逻辑坐标：Win32 后端“移动到 750,500”实际落到物理 (1500,1000)（屏幕正中）。
+- gbil 硬件 SDK 的绝对定位实际是“读当前光标坐标 → 算差值 → 分批发相对计数”的开环实现；Windows 10 1709 起系统会按显示器缩放倍率放大相对鼠标输入，高缩放下会严重过冲（详见下节）。
+- `GetPixel`、定格位图按物理像素读取，而鼠标坐标是逻辑坐标，取点取色颜色错位；录制钩子坐标与 gbil 回放坐标也可能不一致。
+
+### 统一后的约定
+- native 侧（截屏、定格位图、放大镜、整体视图、`getPixelColor`、`getCursorPos`、Win32/gbil 鼠标移动、录制钩子）全部使用**物理像素坐标系**；坐标原点为虚拟桌面左上角（副屏在主屏左侧时可能为负）。
+- 系统缩放不再影响脚本坐标语义：3000×2000、200% 屏幕上，截屏为完整 3000×2000，屏幕正中央坐标是 `(1500,1000)`；两种鼠标后端落点一致。
+- Electron 窗口层（主窗口居中、BrowserWindow 尺寸、渲染层布局）仍使用 DIP；不要把它与 native/脚本坐标混用。取色窗口未截屏时的占位比例已改为走 native `getvirtualscreen`（物理虚拟桌面尺寸），失败时才回退 Electron 显示信息。
+
+### 高缩放下的 gbil 鼠标移动（2026-12-20）
+Windows 10 1709 起，系统会按**光标所在显示器的缩放倍率**放大相对鼠标输入：200% 时硬件每上报 1 个计数，光标移动 2 个物理像素。gbil SDK 的 `movemouseto` / `setmouseposition` 反汇编确认是开环实现——调用 `GetCursorPos` 读当前坐标，算出与目标的差值，再按“1 计数 = 1 像素”分批发相对计数（不会在循环里回读坐标）。native 声明 Per-Monitor V2 后 `GetCursorPos` 返回物理像素，差值本身已经翻倍，随后又被系统按缩放再放大一次，所以在 200% 屏幕上即使目标只差几百像素也会严重过冲，甚至冲到屏幕边缘 `(0,0)` 或负坐标；而 Win32 后端直接用 `SetCursorPos`，不受相对输入放大影响，表现正常。
+
+`src/native/src/backend_gbil.cpp` 的对应处理：
+- **倍率计算**：`mouseInputScaleAt()` 用 `shcore!GetDpiForMonitor(MDT_EFFECTIVE_DPI)` 取光标所在显示器的 DPI / 96，失败回退 `GetDeviceCaps(LOGPIXELSX)`；≤1 时保持原样直接转发。
+- **绝对定位**：`movemouseto`（`setmouseposition` 也走它）把目标换算成“计数坐标” `p + round((target - p) / scale)` 传给 gbil，保留 gbil 的轨迹/速度/延迟；结束后 `settleToPhysicalTarget` 按物理坐标闭环收尾——先等待异步 HID 上报落定，再按残差补发相对计数，最后用 `SetCursorPos` 精确落点并核验短时间后没有滞后上报把光标带走。**闭环收尾不只在 `scale > 1` 时执行**：即使 100% 缩放，指针速度或“提高指针精确度”设置也会使开环相对计数落点偏离，因此 100% 缩放同样按物理坐标闭环修正。
+- **相对移动**：`movemouserelative` 的物理位移同样除以 `scale` 后下发；发完后和绝对定位一样，以 `p + (x, y)`（钳制到虚拟桌面边界）为物理目标调用 `settleToPhysicalTarget` 闭环收尾。系统开启“提高指针精确度”（鼠标加速）时会按速度曲线放大相对计数，导致相对位移超出目标，因此也必须闭环。这里会短暂过冲再补差（极端情况下由 `SetCursorPos` 收尾），调用耗时比 Win32 直接用 `SetCursorPos` 更长。
+- **异步时序坑**：gbil 的相对移动会很快返回，光标随后才落定（单次相对调用约 2ms 返回、10~100ms 内到位；绝对定位的轨迹约每 10ms 上报一步）。闭环等待必须“位置连续稳定 50ms”后再采样；如果像最初版本那样 `Sleep(2)` 就回读，会在上一批上报还在途中时误判误差并补发计数，反而把光标带偏。`SetCursorPos` 之后还要再等 25ms 复核一次，防止队列里滞后的相对上报把光标带走。
+
+### 修改 DPI/坐标相关代码时的注意点
+1. **旧脚本坐标会变**：在非 100% 缩放屏幕上用 3.4.0 及更早版本录制或手写的旧脚本，如果当时按 Win32 逻辑坐标保存（例如 200% 下用 750,500 表示屏幕中心），升级到物理坐标后需要重新录制或按缩放倍率换算；100% 缩放环境不受影响。
+2. **Win32 移动轨迹时长变长**：`movemouseto` / `setmouseposition` 的步数按距离计算，坐标变为物理像素后，200% 下相同屏幕比例的距离步数约翻倍，耗时会比旧 Win32 逻辑坐标行为更长；这是与 gbil 物理坐标对齐后的正常结果。
+3. **两版 native 都要重编**：DPI 感知调用随源码编译进 exe，改动后必须同时重新生成 `src/native/build`（Release）和 `src/native/build-debug`（Debug）；开发模式优先加载 Debug 版，未重编会出现“Debug 仍按旧坐标工作”的假象；打包始终使用 Release 版。若改用 manifest 方案，注意 CMake 自动生成的默认 manifest 可能导致 `CVT1100` 资源重复或 Debug 链接 `LNK1220`，不要同时用 `.rc` 嵌入 `RT_MANIFEST`。
+4. **混合缩放多屏要复测**：例如主屏 150% + 副屏 100%、副屏位于主屏左侧带负原点，应确认 `getvirtualscreen` / `freezescreen` 返回完整并集、整体视图点击定位与放大镜取色一致。
+5. **不要给 native 加回基于 Electron DIP 的坐标换算**：native 与 Electron 的坐标空间相互独立；取色窗口需要屏幕大小时统一走 native `getvirtualscreen`，渲染层只消费其返回的宽高。
+6. **保持不变的限制**：独占全屏 / DirectX / DRM 画面仍可能取不到真实像素；gbil 对负坐标的限制仍是独立问题，不会因 DPI 修改消失。
+7. **运行中修改系统缩放**：Per-Monitor V2 会处理 DPI 变化，但若修改后行为异常，先确认运行的是重新编译后的 exe，再重启应用复测。
+8. **探针模式禁止污染 stdout**：`--probe` 的输出只有一行 JSON，父进程还会把子进程 stderr 单独重定向到 `NUL`；入口处任何诊断日志在探针模式下必须静默。曾因 DPI 级别日志写到 stderr、而探针把 stderr 合并进 stdout 管道，导致 `json::parse` 失败，即使硬件在位也被误判为 `dllOk=false/hardware=false` 并静默降级 Win32。排查此类“硬件检测不到”问题时，先运行 `easymkm-native.exe --probe 2>&1` 确认输出是否为纯 JSON。
+9. **不要删掉 gbil 的缩放换算与闭环收尾**：直接转发 `gbilApi().movemouseto(x, y)` 在 200% 缩放下会复现冲向左上/负坐标的问题；`movemouserelative` 也必须除倍率并做闭环收尾——系统开启“提高指针精确度”时相对计数会被加速放大，去掉闭环会偏。相对移动的闭环可能短暂过冲/补差，调用耗时比 Win32 的 `SetCursorPos` 长；若脚本对耗时敏感，可改用 `移动鼠标到` 绝对定位（精确但有轨迹延时）。若把 `setmouseposition` 改回 gbil 原生函数，要确认它同样受相对输入放大影响并补测。
+
 ## 已知限制
 
 1. **Win32 参数类命令为近似模拟**：延迟用 `Sleep`、速度用步长缩放，与专用硬件的行为不完全一致。
@@ -480,6 +519,8 @@ G:\JavaScript\EasyKM\src\native\build\easymkm-native.exe
 3. **构建脚本路径写死**：`build.ps1` 中 VS 安装路径、`CMakePresets.json` 中 `VCPKG_ROOT` 为固定值，换环境需修改。
 4. **硬件检测时机**：仅在 exe 启动时检测一次；运行中插拔设备不会自动切换后端，需重启应用。
 5. **ready 事件**：C++ 首行输出为事件消息而非 RPC 响应，主进程必须先消费它，否则响应错位。
-6. **鼠标定位语义**：`movemouserelative` 立即移动，`movemouseto` / `setmouseposition` 直接落到目标坐标，三者都没有相对位移缓存；两个后端行为一致。
+6. **鼠标定位语义**：`movemouserelative` 立即移动，`movemouseto` / `setmouseposition` 直接落到目标坐标，三者都没有相对位移缓存；两个后端行为一致、落点均为物理像素。非 100% 缩放下 gbil 后端会把物理位移/目标按光标所在显示器倍率换算成相对计数后下发。注意 Windows 指针加速开启时相对计数会被放大：gbil 的相对移动现在用 `settleToPhysicalTarget` 闭环收尾（调用较 Win32 慢，可能短暂过冲），绝对定位的 gbil 轨迹也带闭环，落点精确。
 7. **录制粒度**：录制只保留物理键鼠事件和绝对坐标采样，不保留鼠标中间轨迹；左右修饰键统一为 Shift/Ctrl/Alt 通用 VK，无法区分左右键。注入事件和录制热键不会进入脚本。
 8. **录制高权限窗口需要管理员权限**：录制依赖 `WH_KEYBOARD_LL` / `WH_MOUSE_LL` 全局钩子，受 Windows UIPI（用户界面特权隔离）约束。以普通权限运行时，无法接收完整性级别更高的窗口（例如以管理员身份运行的程序）的键鼠事件，表现为录制启动成功但捕捉不到操作、生成的脚本为空。以管理员身份启动 EasyKM 后即可正常录制这类窗口。应用启动时通过 `whoami /groups` 检测完整性级别，未提权时会在录制弹窗中给出风险提示；为不影响标准用户，不强制以管理员身份启动，也没有在打包清单中声明 `requireAdministrator`。
+9. **非 100% 缩放下的旧脚本**：自 v3.4.x 起 native 声明 Per-Monitor V2 DPI 感知，全部坐标统一为物理像素；此前在缩放屏幕上按逻辑坐标保存的旧脚本可能偏移，需要重新录制或换算。详见「DPI 感知与坐标约定」。
+10. **混合缩放多屏 / 系统缩放运行中调整**：需在 100%/150%/200% 混合 DPI、副屏负坐标下复测取色与鼠标定位；独占全屏 / DirectX / DRM 取不到真实像素和 gbil 负坐标限制仍然存在。

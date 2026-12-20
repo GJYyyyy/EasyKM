@@ -26,12 +26,37 @@
 #include <string>
 #include <vector>
 
+#ifndef NOMINMAX
 #define NOMINMAX
+#endif
+#ifndef _WIN32_WINNT
+#define _WIN32_WINNT 0x0A00
+#endif
 #include <windows.h>
 
 using json = nlohmann::json;
 
 namespace {
+
+// DPI 感知必须在本进程创建任何窗口/DC、读取系统度量之前设置，否则 Windows 会把
+// 本进程当作 DPI-unaware 并虚拟化坐标：高缩放下截屏只拿到左上角 1/4，Win32 鼠标
+// 用逻辑坐标、gbil 用物理坐标，两者落点不一致。声明 Per-Monitor V2 后，截屏、
+// 鼠标坐标与录制钩子统一使用物理像素。
+void enablePerMonitorV2DpiAwareness(bool log) {
+    const char* level = nullptr;
+    if (SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)) {
+        level = "Per-Monitor V2";
+    } else if (SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE)) {
+        level = "Per-Monitor";
+    } else {
+        SetProcessDPIAware();
+        level = "System";
+    }
+    // 探针模式必须保持 stdout/stderr 干净（stdout 是 JSON 协议），由调用方决定是否输出。
+    if (log) {
+        fmt::print(stderr, "[easymkm-native] DPI awareness: {}\n", level);
+    }
+}
 
 std::unique_ptr<Backend> g_backend;
 bool g_usingGbil = false;
@@ -107,7 +132,9 @@ ProbeResult probeGbil(DWORD timeoutMs = 5000) {
         return r;
     }
 
-    // 匿名管道：子进程 stdout → 父进程读取。
+    // 子进程的 stderr 不能合并进 stdout 管道：探针协议要求 stdout 只有一行 JSON，
+    // 任何诊断日志/DLL 警告混入都会导致父进程 json::parse 失败，误判为 DLL 不可用
+    // 而静默降级 Win32（曾因 DPI 诊断日志写 stderr 触发）。
     SECURITY_ATTRIBUTES sa{};
     sa.nLength = sizeof(sa);
     sa.bInheritHandle = TRUE;
@@ -117,13 +144,16 @@ ProbeResult probeGbil(DWORD timeoutMs = 5000) {
         return r;
     }
     ::SetHandleInformation(hRead, HANDLE_FLAG_INHERIT, 0);
+    const HANDLE hNull = ::CreateFileW(
+        L"NUL", GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa,
+        OPEN_EXISTING, 0, nullptr);
 
     std::wstring cmd = std::wstring(exePath) + L" --probe";
     STARTUPINFOW si{};
     si.cb = sizeof(si);
     si.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
     si.hStdOutput = hWrite;
-    si.hStdError = hWrite;
+    si.hStdError = hNull != INVALID_HANDLE_VALUE ? hNull : hWrite;
     si.hStdInput = nullptr;
     si.wShowWindow = SW_HIDE;
 
@@ -138,6 +168,7 @@ ProbeResult probeGbil(DWORD timeoutMs = 5000) {
         &si, &pi);
 
     ::CloseHandle(hWrite);
+    if (hNull != INVALID_HANDLE_VALUE) ::CloseHandle(hNull);
     if (!created) {
         r.reason = "CreateProcessW failed";
         ::CloseHandle(hRead);
@@ -288,6 +319,10 @@ bool dispatch(const std::string& method, const json& params, json& result) {
     }
 
     // ── 屏幕取色（读屏幕像素，与当前后端无关） ─────────────
+    if (method == "getvirtualscreen") {
+        result = screenColor::getVirtualScreen();
+        return true;
+    }
     if (method == "getpixel") {
         result = screenColor::getPixel(requireInt(params, "x"), requireInt(params, "y"));
         return true;
@@ -362,8 +397,14 @@ bool dispatch(const std::string& method, const json& params, json& result) {
 } // namespace
 
 int main(int argc, char** argv) {
+    const bool probeMode = argc >= 2 && std::string(argv[1]) == "--probe";
+
+    // 必须最先执行：让后续所有屏幕/鼠标/钩子 API 使用物理像素坐标系。
+    // 探针模式静默执行，避免诊断日志污染探针的 JSON 输出。
+    enablePerMonitorV2DpiAwareness(!probeMode);
+
     // ── 探针模式 ─────────────────────────────────────────
-    if (argc >= 2 && std::string(argv[1]) == "--probe") {
+    if (probeMode) {
         return runProbe();
     }
 

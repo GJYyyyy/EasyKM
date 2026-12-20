@@ -21,7 +21,7 @@ module.exports = {
     },
     {
       name: '@electron-forge/maker-zip',
-      platforms: ["win32", "darwin"], // Windows 和 Mac 都出免安装 zip
+      platforms: ["win32"], // 仅 Windows 免安装 zip
     },
     {
       name: '@electron-forge/maker-deb',

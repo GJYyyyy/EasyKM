@@ -65,6 +65,23 @@ nlohmann::json getPixel(int x, int y) {
     return result;
 }
 
+nlohmann::json getVirtualScreen() {
+    const int vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
+    const int vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
+    const int vw = GetSystemMetrics(SM_CXVIRTUALSCREEN);
+    const int vh = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+    if (vw <= 0 || vh <= 0) {
+        return { { "ok", false }, { "error", "invalid virtual screen size" } };
+    }
+    return {
+        { "ok", true },
+        { "originX", vx },
+        { "originY", vy },
+        { "width", vw },
+        { "height", vh },
+    };
+}
+
 nlohmann::json freezeScreen() {
     releaseFrozen();
 

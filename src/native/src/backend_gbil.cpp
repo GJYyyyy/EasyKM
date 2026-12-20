@@ -1,6 +1,140 @@
 #include "backend.h"
 #include "gbil_api.h"
 
+#include <algorithm>
+#include <cmath>
+
+namespace {
+
+// Windows 10 1709 起，系统会按显示器缩放比例放大相对鼠标输入（例：200% 时
+// 硬件每上报 1 个计数，光标移动 2 个物理像素）。gbil SDK 的绝对定位是
+// “读取当前坐标 → 计算差值 → 连续发送相对计数”的开环实现，默认 1 计数 = 1 像素；
+// native 改为 Per-Monitor V2 后 GetCursorPos 返回物理像素，差值也随之翻倍，
+// 于是相对计数被再次按缩放比例放大而严重过冲（可能冲到屏幕边缘 0,0/负坐标）。
+// 这里把发给 gbil 的目标换算回“计数坐标”，并在结束后按物理坐标闭环修正。
+using GetDpiForMonitorFn = HRESULT (WINAPI*)(HMONITOR, int, UINT*, UINT*);
+
+constexpr int kMdtEffectiveDpi = 0;
+
+// 光标所在显示器的相对输入放大倍率（DPI / 96）。拿不到时按 1.0 处理。
+double mouseInputScaleAt(const POINT& p) {
+    static GetDpiForMonitorFn getDpiForMonitor = nullptr;
+    static bool resolved = false;
+    if (!resolved) {
+        resolved = true;
+        HMODULE shcore = ::LoadLibraryW(L"shcore.dll");
+        if (shcore) {
+            getDpiForMonitor = reinterpret_cast<GetDpiForMonitorFn>(
+                ::GetProcAddress(shcore, "GetDpiForMonitor"));
+        }
+    }
+
+    if (getDpiForMonitor) {
+        HMONITOR monitor = ::MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST);
+        UINT dpiX = 96, dpiY = 96;
+        if (monitor && SUCCEEDED(getDpiForMonitor(monitor, kMdtEffectiveDpi, &dpiX, &dpiY)) &&
+            dpiX >= 96) {
+            const double scale = static_cast<double>(dpiX) / 96.0;
+            return scale > 1.01 ? scale : 1.0;
+        }
+    }
+
+    // 兜底：Per-Monitor V2 进程下取主屏/系统 DPI。
+    HDC dc = ::GetDC(nullptr);
+    if (dc) {
+        const int dpi = ::GetDeviceCaps(dc, LOGPIXELSX);
+        ::ReleaseDC(nullptr, dc);
+        if (dpi >= 96) {
+            const double scale = static_cast<double>(dpi) / 96.0;
+            return scale > 1.01 ? scale : 1.0;
+        }
+    }
+    return 1.0;
+}
+
+// 物理像素差值 → gbil 相对计数（扣除 Windows 的缩放放大）。
+// 非零物理位移至少发送 1 个计数，否则会被舍入吞掉。
+int toCount(double physicalDelta, double scale) {
+    int counts = static_cast<int>(std::lround(physicalDelta / scale));
+    if (counts == 0 && physicalDelta != 0.0) {
+        counts = physicalDelta > 0.0 ? 1 : -1;
+    }
+    return std::clamp(counts, -127, 127);
+}
+
+// gbil 的相对移动是异步 HID 上报：调用会立刻返回，光标要过几十毫秒才落定。
+// 因此闭环修正前必须等光标连续稳定一段时间，不能只 Sleep(2) 就读坐标，
+// 否则会在上一批上报还在路上时误判并补发计数，反而把光标带偏。
+POINT waitCursorSettled(int stableMs = 50, int timeoutMs = 600) {
+    POINT p{};
+    if (!::GetCursorPos(&p)) return p;
+    const ULONGLONG start = ::GetTickCount64();
+    ULONGLONG stableSince = start;
+    while (::GetTickCount64() - start < static_cast<ULONGLONG>(timeoutMs)) {
+        ::Sleep(5);
+        POINT cur{};
+        if (!::GetCursorPos(&cur)) break;
+        const ULONGLONG now = ::GetTickCount64();
+        if (cur.x != p.x || cur.y != p.y) {
+            p = cur;
+            stableSince = now;
+        } else if (now - stableSince >= static_cast<ULONGLONG>(stableMs)) {
+            break;
+        }
+    }
+    return p;
+}
+
+// gbil 轨迹结束后的闭环收尾：按当前物理坐标与目标的残差补发相对计数，
+// 每次补发后等光标稳定再测；跨不同缩放显示器导致的残差也会在目标屏上按
+// 目标屏倍率逐步收敛。不同机器的 Windows 指针速度/增强精度/USB 上报损耗
+// 都会让开环计数落点偏离（不一定是缩放问题），因此无论倍率是否为 1 都做收尾；
+// 剩余误差最后用 SetCursorPos 精确落点，并确认短时间后没有滞后上报把光标带走。
+void settleToPhysicalTarget(int targetX, int targetY) {
+    for (int i = 0; i < 4; ++i) {
+        const POINT p = waitCursorSettled();
+        const int rx = targetX - p.x;
+        const int ry = targetY - p.y;
+        if (rx == 0 && ry == 0) break;
+
+        const double scale = mouseInputScaleAt(p);
+        if (std::abs(rx) < scale && std::abs(ry) < scale) break;
+        const int cx = toCount(static_cast<double>(rx), scale);
+        const int cy = toCount(static_cast<double>(ry), scale);
+        if (cx == 0 && cy == 0) break;
+        if (gbilApi().movemouserelative(cx, cy) <= 0) break;
+    }
+
+    // 滞后 HID 上报可能在 SetCursorPos 之后才被系统处理，落定后再核验一次。
+    for (int i = 0; i < 6; ++i) {
+        POINT p{};
+        if (!::GetCursorPos(&p)) break;
+        if (p.x == targetX && p.y == targetY) {
+            ::Sleep(25);
+            POINT q{};
+            if (!::GetCursorPos(&q)) break;
+            if (q.x == targetX && q.y == targetY) return;
+        }
+        ::SetCursorPos(targetX, targetY);
+        ::Sleep(15);
+    }
+}
+
+// 将目标坐标钳制在虚拟桌面范围（与 Win32 SetCursorPos 的屏幕边界钳制一致）。
+POINT clampToVirtualScreen(int x, int y) {
+    const int left = ::GetSystemMetrics(SM_XVIRTUALSCREEN);
+    const int top = ::GetSystemMetrics(SM_YVIRTUALSCREEN);
+    const int w = ::GetSystemMetrics(SM_CXVIRTUALSCREEN);
+    const int h = ::GetSystemMetrics(SM_CYVIRTUALSCREEN);
+    if (w <= 0 || h <= 0) return POINT{x, y};
+    POINT p{};
+    p.x = std::clamp(x, left, left + w - 1);
+    p.y = std::clamp(y, top, top + h - 1);
+    return p;
+}
+
+} // namespace
+
 // 硬件后端：转发到动态加载的 gbil 函数指针表（见 gbil_api.h）。
 // 不再直接 include gbil.h，避免对 gbild64.lib 的静态链接。
 class GbilBackend final : public Backend {
@@ -29,11 +163,58 @@ public:
     int pressandreleasemousebutton(int mbtn) override            { return gbilApi().pressandreleasemousebutton(mbtn); }
     int ismousebuttonpressed(int mbtn) override                  { return gbilApi().ismousebuttonpressed(mbtn); }
     int releaseallmousebutton() override                         { return gbilApi().releaseallmousebutton(); }
-    int movemouserelative(int x, int y) override                 { return gbilApi().movemouserelative(x, y); }
-    int movemouseto(int x, int y) override                       { return gbilApi().movemouseto(x, y); }
+
+    int movemouserelative(int x, int y) override {
+        // 相对移动按当前显示器缩放折算成计数，避免高缩放下移动距离被系统再放大。
+        POINT p{};
+        if (!::GetCursorPos(&p)) return gbilApi().movemouserelative(x, y);
+        const double scale = mouseInputScaleAt(p);
+        int result = 0;
+        if (scale <= 1.0) {
+            result = gbilApi().movemouserelative(x, y);
+        } else {
+            const int cx = static_cast<int>(std::lround(static_cast<double>(x) / scale));
+            const int cy = static_cast<int>(std::lround(static_cast<double>(y) / scale));
+            result = gbilApi().movemouserelative(cx, cy);
+        }
+        if (result <= 0) return result;
+
+        // 系统开启“提高指针精确度”或指针速度非 1:1 时，会按加速曲线放大相对
+        // 计数（实测 Surface 上 +50 计数变成约 +81 像素），导致相对位移不准。
+        // 与绝对定位一样，按物理坐标目标 p + (x, y) 闭环收尾，保证结果与
+        // Win32 后端一致（Win32 用 SetCursorPos，立即精确落点）。
+        const POINT target = clampToVirtualScreen(p.x + x, p.y + y);
+        settleToPhysicalTarget(target.x, target.y);
+        return result;
+    }
+
+    int movemouseto(int x, int y) override {
+        POINT p{};
+        if (!::GetCursorPos(&p)) return gbilApi().movemouseto(x, y);
+
+        const double scale = mouseInputScaleAt(p);
+        // gbil 的绝对定位是开环实现：读取当前位置算差值，再分批发相对计数。
+        // 高缩放时把目标换成“计数坐标”，抵消 Windows 按缩放倍率对相对输入的
+        // 放大（保留 gbil 的轨迹/速度/延迟逻辑）；100% 缩放下仍按原值转发。
+        const int tx = scale > 1.0
+            ? p.x + static_cast<int>(std::lround(static_cast<double>(x - p.x) / scale))
+            : x;
+        const int ty = scale > 1.0
+            ? p.y + static_cast<int>(std::lround(static_cast<double>(y - p.y) / scale))
+            : y;
+
+        const int result = gbilApi().movemouseto(tx, ty);
+        if (result <= 0) return result;
+
+        // 即使 100% 缩放，不同机器的指针速度/增强精度设置或 USB 上报损耗也会让
+        // 开环轨迹落点偏离且每次不同，因此统一按物理坐标闭环收尾到精确目标。
+        settleToPhysicalTarget(x, y);
+        return result;
+    }
+
     int getmousex() override                                     { return gbilApi().getmousex(); }
     int getmousey() override                                     { return gbilApi().getmousey(); }
-    int setmouseposition(int x, int y) override                  { return gbilApi().setmouseposition(x, y); }
+    int setmouseposition(int x, int y) override                  { return movemouseto(x, y); }
     int movemousewheel(int z) override                           { return gbilApi().movemousewheel(z); }
 
     int setpressmousebuttondelay(int mind, int maxd) override    { return gbilApi().setpressmousebuttondelay(mind, maxd); }

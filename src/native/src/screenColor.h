@@ -10,6 +10,11 @@ namespace screenColor {
 // 失败返回 { ok:false, error }（坐标无效或受保护画面如独占全屏/DRM）。
 nlohmann::json getPixel(int x, int y);
 
+// 读取虚拟桌面在物理像素坐标系中的边界（native 已声明 Per-Monitor V2 DPI 感知）。
+// 用于取色窗口未截屏时的占位比例，避免与 Electron DIP 尺寸混用。
+// 成功返回 { ok:true, originX, originY, width, height }；失败返回 { ok:false, error }。
+nlohmann::json getVirtualScreen();
+
 // ── 定格位图（全屏抓取一次，后续取色/放大镜都读这份快照） ──
 // 用途：鼠标 hover 会改变点位颜色，先定格再取色才能拿到 hover 前的原始像素。
 // 抓整个虚拟桌面到内存位图；多屏时虚拟桌面原点可能为负（originX/originY）。

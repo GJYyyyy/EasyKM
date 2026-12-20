@@ -193,8 +193,28 @@ if (require('electron-squirrel-startup')) {
     });
 
     // 未截屏时整体视图的占位区域需要按真实屏幕比例撑开，避免打开窗口时
-    // 下方大片空白、截屏后布局再跳动。这里返回所有显示器并集的尺寸。
-    ipcMain.handle('picker:screenInfo', () => {
+    // 下方大片空白、截屏后布局再跳动。优先用 native 的物理像素虚拟桌面尺寸
+    // （与截屏位图同一坐标系）；失败时回退到 Electron 的 DIP 显示信息。
+    ipcMain.handle('picker:screenInfo', async () => {
+        try {
+            const nativeInfo = await easykm.invokeNative('getvirtualscreen');
+            if (
+                nativeInfo &&
+                nativeInfo.ok !== false &&
+                nativeInfo.width > 0 &&
+                nativeInfo.height > 0
+            ) {
+                return {
+                    ok: true,
+                    width: nativeInfo.width,
+                    height: nativeInfo.height,
+                    originX: nativeInfo.originX || 0,
+                    originY: nativeInfo.originY || 0,
+                };
+            }
+        } catch (err) {
+            console.error('[picker] getvirtualscreen failed:', err.message || err);
+        }
         try {
             const displays = screen.getAllDisplays();
             if (!displays.length) return { ok: false, error: '未检测到显示器' };
@@ -1051,18 +1071,10 @@ if (require('electron-squirrel-startup')) {
         if (!hotkeyResult.ok) restoreDefaultHotkeys();
         createWindow()
         createTray()
-
-        app.on('activate', () => {
-            if (BrowserWindow.getAllWindows().length === 0) {
-                createWindow()
-            }
-        })
     })
 
     app.on('window-all-closed', () => {
-        if (process.platform !== 'darwin') {
-            app.quit()
-        }
+        app.quit()
     })
 
     // 主进程退出前先关闭 C++ 子进程（发 shutdown 让 C++ 端 closedevice()）
