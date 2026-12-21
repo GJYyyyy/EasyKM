@@ -1,5 +1,6 @@
 #include "backend.h"
 #include "gbil_api.h"
+#include "keyNames.h"
 
 #include <algorithm>
 #include <cmath>
@@ -15,6 +16,39 @@ namespace {
 using GetDpiForMonitorFn = HRESULT (WINAPI*)(HMONITOR, int, UINT*, UINT*);
 
 constexpr int kMdtEffectiveDpi = 0;
+
+// 两套鼠标键编号不同：
+// - EasyKM 对外 API（与 Win32 后端、录制钩子一致）：1=左键，2=右键，3=中键；
+// - gbil SDK 原生编号：1=左键，2=中键，3=右键（4/5 为侧键，SDK 无滚轮按键）。
+// 历史 bug：右键命令直接把 2 透传给 gbil，实际触发的是中键，表现为右键无效。
+// 这里只在 gbil 后端入口换算，上层脚本与脚本文件保持不变。
+constexpr int toGbilMouseButton(int mbtn) {
+    if (mbtn == 2) return 3; // EasyKM 右键 -> gbil 右键
+    if (mbtn == 3) return 2; // EasyKM 中键 -> gbil 中键
+    return mbtn;             // 1 左键；4/5 在 dispatch 层已转为滚轮，不会到这里
+}
+static_assert(toGbilMouseButton(1) == 1, "gbil left mapping");
+static_assert(toGbilMouseButton(2) == 3, "gbil right mapping");
+static_assert(toGbilMouseButton(3) == 2, "gbil middle mapping");
+
+// gbil SDK 的 byname 键名集合比 Win32 的 nameToVk 窄：有些别名 SDK 不认识，
+// 虽然返回 1 却不会产生任何按键。这里把 EasyKM/Win32 的别名先转成 SDK 可识别
+// 的等价键名，保证两个后端对同一份脚本产生相同按键。
+std::string toGbilKeyName(const std::string& key) {
+    if (key == "return") return "enter";
+    if (key == "escape") return "esc";
+    if (key == "del") return "delete";
+    if (key == "control" || key == "lctrl") return "ctrl";
+    if (key == "lshift") return "shift";
+    if (key == "lalt") return "alt";
+    // gbil 只有通用 Win 键，左右 Win 都映射到它；SDK 不支持 RWIN 专用键。
+    if (key == "lwin" || key == "rwin") return "win";
+    if (key == "plus") return "+";
+    if (key == "minus") return "-";
+    if (key == "dot") return ".";
+    if (key == "comma") return ",";
+    return key;
+}
 
 // 光标所在显示器的相对输入放大倍率（DPI / 96）。拿不到时按 1.0 处理。
 double mouseInputScaleAt(const POINT& p) {
@@ -141,14 +175,31 @@ class GbilBackend final : public Backend {
 public:
     const char* name() const override { return "gbil"; }
 
-    int presskeybyname(const std::string& key) override          { return gbilApi().presskeybyname(key.c_str()); }
-    int presskeybyvalue(int key) override                        { return gbilApi().presskeybyvalue(key); }
-    int releasekeybyname(const std::string& key) override        { return gbilApi().releasekeybyname(key.c_str()); }
-    int releasekeybyvalue(int key) override                      { return gbilApi().releasekeybyvalue(key); }
-    int pressandreleasekeybyname(const std::string& key) override{ return gbilApi().pressandreleasekeybyname(key.c_str()); }
-    int pressandreleasekeybyvalue(int key) override              { return gbilApi().pressandreleasekeybyvalue(key); }
-    int iskeypressedbyname(const std::string& key) override      { return gbilApi().iskeypressedbyname(key.c_str()); }
-    int iskeypressedbyvalue(int key) override                    { return gbilApi().iskeypressedbyvalue(key); }
+    int presskeybyname(const std::string& key) override          { return gbilApi().presskeybyname(toGbilKeyName(key).c_str()); }
+    int presskeybyvalue(int key) override {
+        // gbil SDK 不支持右 Win 专用键（VK_RWIN），退回通用 Win 键。
+        if (key == VK_RWIN) return presskeybyname("win");
+        return gbilApi().presskeybyvalue(key);
+    }
+    int releasekeybyname(const std::string& key) override        { return gbilApi().releasekeybyname(toGbilKeyName(key).c_str()); }
+    int releasekeybyvalue(int key) override {
+        if (key == VK_RWIN) return releasekeybyname("win");
+        return gbilApi().releasekeybyvalue(key);
+    }
+    int pressandreleasekeybyname(const std::string& key) override{ return gbilApi().pressandreleasekeybyname(toGbilKeyName(key).c_str()); }
+    int pressandreleasekeybyvalue(int key) override {
+        if (key == VK_RWIN) return pressandreleasekeybyname("win");
+        return gbilApi().pressandreleasekeybyvalue(key);
+    }
+    // 状态查询统一读 Windows 全局按键状态：gbil SDK 的 iskeypressed* 只反映
+    // 硬件自身产生的按键，感知不到 SendInput 或用户真实键盘按下的键，
+    // 与 Win32 后端语义不一致。硬件 HID 事件也会更新全局状态，因此这里
+    // 既是统一口径，也不会丢失硬件按键。
+    int iskeypressedbyname(const std::string& key) override {
+        const int vk = keyNameToVk(key);
+        return vk >= 0 && (::GetAsyncKeyState(vk) & 0x8000) ? 1 : 0;
+    }
+    int iskeypressedbyvalue(int key) override                    { return (::GetAsyncKeyState(key) & 0x8000) ? 1 : 0; }
     int releaseallkey() override                                 { return gbilApi().releaseallkey(); }
     int inputstring(const std::string& str) override             { return gbilApi().inputstring(str.c_str()); }
     int getcapslock() override                                   { return gbilApi().getcapslock(); }
@@ -158,10 +209,10 @@ public:
     int setpresskeydelay(int mind, int maxd) override            { return gbilApi().setpresskeydelay(mind, maxd); }
     int setinputstringintervaltime(int mind, int maxd) override  { return gbilApi().setinputstringintervaltime(mind, maxd); }
 
-    int pressmousebutton(int mbtn) override                      { return gbilApi().pressmousebutton(mbtn); }
-    int releasemousebutton(int mbtn) override                    { return gbilApi().releasemousebutton(mbtn); }
-    int pressandreleasemousebutton(int mbtn) override            { return gbilApi().pressandreleasemousebutton(mbtn); }
-    int ismousebuttonpressed(int mbtn) override                  { return gbilApi().ismousebuttonpressed(mbtn); }
+    int pressmousebutton(int mbtn) override                      { return gbilApi().pressmousebutton(toGbilMouseButton(mbtn)); }
+    int releasemousebutton(int mbtn) override                    { return gbilApi().releasemousebutton(toGbilMouseButton(mbtn)); }
+    int pressandreleasemousebutton(int mbtn) override            { return gbilApi().pressandreleasemousebutton(toGbilMouseButton(mbtn)); }
+    int ismousebuttonpressed(int mbtn) override                  { return gbilApi().ismousebuttonpressed(toGbilMouseButton(mbtn)); }
     int releaseallmousebutton() override                         { return gbilApi().releaseallmousebutton(); }
 
     int movemouserelative(int x, int y) override {

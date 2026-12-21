@@ -293,11 +293,12 @@ const r = await window.easykm.startSelected()
 `startRecording` 可接收 `excludedVks`，用于排除录制热键；录制开始后 C++ 会持续输出 `{"event":"record", ...}` 主动事件，主进程转换为脚本 AST。录制控制与键鼠后端无关，硬件在位或 Win32 降级时均可使用。
 
 参数说明：
-- `byname` 类命令的 `key` 为字符串，如 `"a"`, `"enter"`, `"ctrl"`, `"f1"`（Win32 后端支持常见键名映射）
-- `byvalue` 类命令的 `key` 为整数（`presskeybyvalue` 在 Win32 后端按虚拟键码 VK 解释）
-- 鼠标按键 `mbtn`：1=左键，2=右键，3=中键
+- `byname` 类命令的 `key` 为字符串，如 `"a"`, `"enter"`, `"ctrl"`, `"f1"`。两个后端支持同一套别名：`return→enter`、`escape→esc`、`del→delete`、`control/lctrl→ctrl`、`lshift→shift`、`lalt→alt`、`lwin/rwin→win`、`plus/minus/dot/comma→+/−/./,`。gbil 只有通用 Win 键，左右 Win（含 `byvalue` 的 `91`/`92`）都会映射到它；`byvalue` 类命令的 `key` 为整数（`presskeybyvalue` 在 Win32 后端按虚拟键码 VK 解释）
+- 鼠标按键 `mbtn`：1=左键，2=右键，3=中键。gbil SDK 的原生编号是 1=左键、2=中键、3=右键，因此 gbil 后端在调用 SDK 前会把中键与右键互换（包括 `ismousebuttonpressed`）；4/5 作为界面里的滚轮上/滚轮下，在分派层统一转成一次滚轮事件（滚轮没有按下/释放阶段，查询状态恒为 0），不会传给 SDK 变成侧键。上层脚本与脚本文件不需要区分后端
 - 滚轮 `z`：正数向上，负数向下（Win32 后端每格换算为 120）
-- 参数类命令的 `mind`/`maxd` 单位为毫秒
+- 参数类命令的 `mind`/`maxd` 单位为毫秒，两个后端都在分派层钳制为 `mind>=0`、`maxd>=mind`，非法范围不会让 gbil 后端直接失败
+- `setcasesensitive` 按布尔语义处理，任意非 0 值等价于 `1`；它只影响 `inputstring` 的字符大小写，不影响键名解析，`"A"` 与 `"a"` 始终表示同一个按键
+- `iskeypressedbyname` / `iskeypressedbyvalue` 两个后端都读取 Windows 全局按键状态（硬件 HID 事件也会更新该状态），不再让 gbil 只查询硬件自身状态
 - `setmousemovementspeed` 的 `speedvalue` 取 `1-10`（默认 `7`，等级越高越快），其他值返回 `0`；该速度等级只作用于绝对定位 `movemouseto` / `setmouseposition`，不影响相对移动
 
 ## API 测试结论（2026-12-04）
@@ -341,7 +342,7 @@ const r = await window.easykm.startSelected()
 
 | 范围 | 结果 |
 |---|---|
-| 全量测试 | 29 个 API 全部覆盖，`MISSING_METHODS: []`；61 次调用全部 `ok:true`，`shutdown` 后退出码 `0`。返回值归一化已验证：`pressandrelease*` / `pressandreleasemousebutton` 返回 `2`，`inputstring("HELLO")` 返回 `10`，`movemouseto` / `setmouseposition` 返回轨迹步数 |
+| 全量测试 | 29 个 API 全部覆盖，`MISSING_METHODS: []`；61 次调用全部 `ok:true`，`shutdown` 后退出码 `0`。返回值归一化已验证：`pressandrelease*` / `pressandreleasemousebutton` 返回 `2`，`inputstring("HELLO")` 返回 `10`，`movemouseto` / `setmouseposition` 成功返回 `1` |
 | 鼠标绝对移动、相对移动、位置设置 | 与 gbil 实测语义一致：`movemouseto(400,300)`、`movemouserelative(50,50)` 得到 `(450,350)`、`setmouseposition(500,400)` 均精确到达，不叠加、不缓存 |
 | 鼠标点击与滚轮 | 有效；按下/释放状态查询分别为 `1`/`0` |
 | 键盘输入 | 由用户在自己的终端亲自验证通过：记事本内容为 `'as\r\nhHELLO\r\nwiN_OK\r\nGBIL_FULL_OK'`，与 Win32 预期 `'as\nhHELLO\nwiN_OK\nGBIL_FULL_OK'` 仅差 `\r\n` 换行符；`inputstring` 在 `setcasesensitive(1)` 下保留大小写 |
@@ -352,7 +353,7 @@ const r = await window.easykm.startSelected()
 
 > 大小写补充：`setcasesensitive(1)` 表示区分大小写、输入时忽略 CapsLock 并用 Shift 配合；`0` 表示字母取决于 CapsLock 状态。早前全量测试出现全小写是测试脚本设成 `0` 且 CapsLock 关闭所致，不是 SDK 故障。Win32 的 `inputstring` 已按同一语义处理：`1` 保留原大小写，`0` 把字母转成小写。
 
-> 返回值归一化：两个后端的 `result` 已统一为 gbil 格式。成功时 `pressandrelease*` / `pressandreleasemousebutton` 返回 `2`，`inputstring` 返回约 `2 × 字符数`，`movemouseto` / `setmouseposition` 返回近似轨迹步数；状态查询返回 `0/1` 或坐标，参数设置返回 `1`，失败返回 `0`。前端不再需要区分后端。
+> 返回值归一化：两个后端的 `result` 已统一。成功时 `pressandrelease*` / `pressandreleasemousebutton` 返回 `2`，`inputstring` 返回约 `2 × 字符数`，`movemouseto` / `movemouserelative` / `setmouseposition` 返回 `1`（内部轨迹步数不再对外暴露）；状态查询返回 `0/1` 或坐标，参数设置返回 `1`，失败返回 `0`。前端不再需要区分后端。
 
 > 本轮 gbil 实测时硬件已插入；拔出后重启 exe 会走 Win32 后端。后端只在启动时检测一次，运行中插拔不会自动切换。
 
@@ -367,6 +368,17 @@ const r = await window.easykm.startSelected()
 - **绝对移动轨迹**：Win32 根据路径长度和速度等级计算轨迹步数，并加入每步基础耗时；移动延迟为 `0` 时仍保留可感知的轨迹，不再因循环过快而视觉上接近瞬移。该模型是按实测标定的近似模拟，不保证与硬件逐帧完全一致。
 
 画圆脚本自身的 `wait` 合计约 `3238ms`。对齐前 gbil 总耗时约 `3795ms`、Win32 约 `3252ms`；差异主要来自 gbil 的绝对移动轨迹耗时。`2.1.1` 最终回归中 gbil 总耗时约 `3800ms`、Win32 约 `3856ms`，差距约 `56ms`（约 1.5%）；Win32 在保留可感知轨迹的同时继续使用 `SendInput`/`SetCursorPos` 实现。
+
+### 2026-12-20 后端语义对齐（续）
+
+进一步修复了以下不一致，均已用 JSON-RPC + 系统按键状态独立轮询回归：
+
+- **鼠标键编号**：gbil SDK 的 `2=中键、3=右键` 在后端入口互换为 EasyKM 的 `2=右键、3=中键`，右键命令不再触发中键。
+- **键名别名**：`return/escape/del/control/lctrl/lshift/lalt/lwin/rwin/plus/minus/dot/comma` 等别名统一映射到两个 SDK 都能识别的形式；`lwin/rwin` 在 gbil 上映射为通用 Win 键（SDK 不支持右 Win 专用键）。两个后端共用 `keyNames.h`，`"A"` 与 `"a"` 始终等价。
+- **按键状态查询**：gbil 不再只查硬件自身状态，改为与 Win32 一样读取 Windows 全局按键状态。
+- **滚轮键号 4/5**：在分派层统一转成一次滚轮事件，不再让 gbil 误触侧键、Win32 静默无效；滚轮没有按下/释放阶段，查询状态恒为 0。
+- **延时参数**：非法范围在两个后端统一钳制为 `mind>=0`、`maxd>=mind`，不再一个返回 1、一个返回 0。
+- **移动返回值**：轨迹步数属于后端内部实现，对外统一为成功 `1` / 失败 `0`，避免 `lastResult` 因后端不同而变化；落点仍保持精确一致。
 
 ## 调试
 

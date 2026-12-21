@@ -24,6 +24,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 
 #ifndef NOMINMAX
@@ -85,6 +86,22 @@ int requireInt(const json& p, const char* key) {
 
 std::string requireString(const json& p, const char* key) {
     return p.at(key).get<std::string>();
+}
+
+// 两个后端对延时参数的有效范围不同：Win32 会自行钳制，gbil SDK 直接返回 0。
+// 统一在分派层钳制为 mind>=0、maxd>=mind，保证同一参数在两个后端都成功，
+// 且不会把非法值透传给硬件 SDK。
+std::pair<int, int> normalizedDelayRange(const json& p) {
+    int mind = requireInt(p, "mind");
+    int maxd = requireInt(p, "maxd");
+    if (mind < 0) mind = 0;
+    if (maxd < mind) maxd = mind;
+    return {mind, maxd};
+}
+
+// 键盘大小写开关按布尔语义处理，避免 gbil SDK 收到 2 等非 0/1 值时行为不明。
+int normalizedBool(const json& p, const char* key) {
+    return requireInt(p, key) != 0 ? 1 : 0;
 }
 
 // ── 探针 ────────────────────────────────────────────────────
@@ -369,26 +386,54 @@ bool dispatch(const std::string& method, const json& params, json& result) {
     if (method == "getnumlock")              { result = b.getnumlock(); return true; }
 
     // ── 键盘参数 ──────────────────────────────────────────
-    if (method == "setcasesensitive")        { result = b.setcasesensitive(requireInt(params, "cs")); return true; }
-    if (method == "setpresskeydelay")        { result = b.setpresskeydelay(requireInt(params, "mind"), requireInt(params, "maxd")); return true; }
-    if (method == "setinputstringintervaltime"){result = b.setinputstringintervaltime(requireInt(params, "mind"), requireInt(params, "maxd")); return true; }
+    if (method == "setcasesensitive")        { result = b.setcasesensitive(normalizedBool(params, "cs")); return true; }
+    if (method == "setpresskeydelay")        { auto [mind, maxd] = normalizedDelayRange(params); result = b.setpresskeydelay(mind, maxd); return true; }
+    if (method == "setinputstringintervaltime"){ auto [mind, maxd] = normalizedDelayRange(params); result = b.setinputstringintervaltime(mind, maxd); return true; }
 
     // ── 鼠标操作 ──────────────────────────────────────────
-    if (method == "pressmousebutton")        { result = b.pressmousebutton(requireInt(params, "mbtn")); return true; }
-    if (method == "releasemousebutton")      { result = b.releasemousebutton(requireInt(params, "mbtn")); return true; }
-    if (method == "pressandreleasemousebutton"){result = b.pressandreleasemousebutton(requireInt(params, "mbtn")); return true; }
-    if (method == "ismousebuttonpressed")    { result = b.ismousebuttonpressed(requireInt(params, "mbtn")); return true; }
+    // 界面把 4/5 作为“滚轮上/滚轮下”提供给鼠标按键类命令；原生按键 API 只认
+    // 1=左、2=右、3=中，且 gbil SDK 会把 4/5 当作侧键。统一在分派层转成滚轮，
+    // 这样两个后端都不会出现滚轮命令无效或误触侧键的问题。
+    if (method == "pressmousebutton" || method == "releasemousebutton" ||
+        method == "pressandreleasemousebutton" || method == "ismousebuttonpressed") {
+        const int mbtn = requireInt(params, "mbtn");
+        if (mbtn == 4 || mbtn == 5) {
+            if (method == "pressmousebutton" || method == "pressandreleasemousebutton") {
+                result = b.movemousewheel(mbtn == 4 ? 1 : -1);
+            } else {
+                // 滚轮没有按下/释放阶段，也没有持续按下状态。
+                result = method == "ismousebuttonpressed" ? 0 : 1;
+            }
+            return true;
+        }
+        if (method == "pressmousebutton")          result = b.pressmousebutton(mbtn);
+        else if (method == "releasemousebutton")   result = b.releasemousebutton(mbtn);
+        else if (method == "pressandreleasemousebutton") result = b.pressandreleasemousebutton(mbtn);
+        else                                       result = b.ismousebuttonpressed(mbtn);
+        return true;
+    }
     if (method == "releaseallmousebutton")   { result = b.releaseallmousebutton(); return true; }
-    if (method == "movemouserelative")       { result = b.movemouserelative(requireInt(params, "x"), requireInt(params, "y")); return true; }
-    if (method == "movemouseto")             { result = b.movemouseto(requireInt(params, "x"), requireInt(params, "y")); return true; }
+    // 移动命令的“轨迹步数”只是两个后端各自的内部实现细节，数值不可能一致。
+    // 对外统一归一化为成功 1 / 失败 0，避免脚本 lastResult 因后端不同而变化。
+    if (method == "movemouserelative") {
+        result = b.movemouserelative(requireInt(params, "x"), requireInt(params, "y")) > 0 ? 1 : 0;
+        return true;
+    }
+    if (method == "movemouseto") {
+        result = b.movemouseto(requireInt(params, "x"), requireInt(params, "y")) > 0 ? 1 : 0;
+        return true;
+    }
     if (method == "getmousex")               { result = b.getmousex(); return true; }
     if (method == "getmousey")               { result = b.getmousey(); return true; }
-    if (method == "setmouseposition")        { result = b.setmouseposition(requireInt(params, "x"), requireInt(params, "y")); return true; }
+    if (method == "setmouseposition") {
+        result = b.setmouseposition(requireInt(params, "x"), requireInt(params, "y")) > 0 ? 1 : 0;
+        return true;
+    }
     if (method == "movemousewheel")          { result = b.movemousewheel(requireInt(params, "z")); return true; }
 
     // ── 鼠标参数 ──────────────────────────────────────────
-    if (method == "setpressmousebuttondelay"){ result = b.setpressmousebuttondelay(requireInt(params, "mind"), requireInt(params, "maxd")); return true; }
-    if (method == "setmousemovementdelay")   { result = b.setmousemovementdelay(requireInt(params, "mind"), requireInt(params, "maxd")); return true; }
+    if (method == "setpressmousebuttondelay"){ auto [mind, maxd] = normalizedDelayRange(params); result = b.setpressmousebuttondelay(mind, maxd); return true; }
+    if (method == "setmousemovementdelay")   { auto [mind, maxd] = normalizedDelayRange(params); result = b.setmousemovementdelay(mind, maxd); return true; }
     if (method == "setmousemovementspeed")   { result = b.setmousemovementspeed(requireInt(params, "speedvalue")); return true; }
 
     return false;
