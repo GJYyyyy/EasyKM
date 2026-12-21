@@ -43,6 +43,22 @@ export function cloneCommand(command) {
 
 const NESTED_FIELDS = ['thenCommands', 'elseCommands', 'bodyCommands', 'defaultCommands', 'commands']
 
+// 递归复制整棵命令子树并为所有命令重新生成 ID，供复制/粘贴共用。
+export function cloneCommandTreeWithNewIds(command) {
+  if (!command || typeof command !== 'object') return command
+  const copy = { ...cloneCommand(command), id: commandId() }
+  for (const key of NESTED_FIELDS) {
+    if (Array.isArray(command[key])) copy[key] = command[key].map(cloneCommandTreeWithNewIds)
+  }
+  if (Array.isArray(command.cases)) {
+    copy.cases = command.cases.map((branch) => ({
+      ...branch,
+      commands: Array.isArray(branch?.commands) ? branch.commands.map(cloneCommandTreeWithNewIds) : [],
+    }))
+  }
+  return copy
+}
+
 export function replaceCommandInList(commands, command) {
   const index = commands.findIndex((item) => item.id === command.id)
   if (index >= 0) {

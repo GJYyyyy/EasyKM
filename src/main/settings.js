@@ -18,6 +18,8 @@ const DEFAULTS = {
     autoStart: false,
     // 自定义脚本存放目录；空字符串表示使用默认目录（userData/scripts）。
     scriptsDir: '',
+    // 自定义脚本命令区视图：compact 简洁界面 / normal 常规界面。
+    commandViewMode: 'normal',
 };
 
 // 老配置缺失或写入非法值时按默认值处理。
@@ -52,6 +54,9 @@ function createSettings() {
                     hideWindowOnRun: raw.hideWindowOnRun === true,
                     autoStart: raw.autoStart === true,
                     scriptsDir: normalizeScriptsDir(raw.scriptsDir),
+                    commandViewMode: ['compact', 'normal'].includes(raw.commandViewMode)
+                        ? raw.commandViewMode
+                        : DEFAULTS.commandViewMode,
                 };
             }
         }

@@ -8,12 +8,13 @@ import CommandList from '../components/CommandList.vue'
 import ScriptSettingsModal from '../components/ScriptSettingsModal.vue'
 import RecordScriptModal from '../components/RecordScriptModal.vue'
 import { defaultParams, getCommandDefinition } from '../functions/commandCatalog'
-import { commandId, ensureNestedBlock, ensureSwitchBranches, replaceCommandInList } from '../functions/commandTree'
+import { cloneCommandTreeWithNewIds, commandId, ensureNestedBlock, ensureSwitchBranches, replaceCommandInList } from '../functions/commandTree'
 import { buildCommandCascaderOptions } from '../functions/commandOptions'
 import { recordKey, sortRecords, upsertRecord } from '../functions/scriptRecord'
 import { cssNumber, outerHeight, verticalBoxSize } from '../functions/layout'
 import {
   clearError,
+  fitWindowToContent,
   hotkeys,
   scriptRunning,
   settingsInfo,
@@ -29,6 +30,7 @@ const newCommandTarget = ref(null)
 const editContext = ref(null)
 const modalAvailableVariables = ref([])
 const insertContext = ref(null)
+const copiedCommand = ref(null)
 const insertCascaderOpen = ref(false)
 const insertCascaderValue = ref([])
 const insertAnchorStyle = reactive({ top: '0px', left: '0px', width: '200px' })
@@ -108,6 +110,7 @@ const selected = computed(() => records.value.find((record) => recordKey(record)
 const running = computed(() => !!scriptRunning.value)
 const selectedSaving = computed(() => !!selectedKey.value && savingKeys.has(selectedKey.value))
 const editingDisabled = computed(() => running.value || selectedSaving.value)
+const commandViewMode = computed(() => settingsInfo.settings?.commandViewMode || 'normal')
 const canStart = computed(() => !!selected.value?.commands.length && !running.value)
 const importDisabled = computed(() => editingDisabled.value || ioBusy.value)
 const exportDisabled = computed(() => !records.value.length || ioBusy.value)
@@ -155,6 +158,45 @@ function closeInsertCascader() {
   insertCascaderOpen.value = false
   insertCascaderValue.value = []
   insertContext.value = null
+}
+
+function onCommandCopy(command) {
+  copiedCommand.value = cloneCommandTreeWithNewIds(command)
+  message.success({
+    content: '已复制命令，可在插入菜单中粘贴',
+    key: 'command-copied',
+    duration: 2,
+  })
+}
+
+async function pasteCopiedCommand() {
+  const context = insertContext.value
+  if (!context || !copiedCommand.value || !selected.value || editingDisabled.value) return
+  const commands = Array.isArray(context.commands) ? context.commands : selected.value.commands
+  const index = Math.max(0, Math.min(context.index, commands.length))
+  const command = cloneCommandTreeWithNewIds(copiedCommand.value)
+  closeInsertCascader()
+  await mutateSelected(() => {
+    commands.splice(index, 0, command)
+  })
+  message.success({
+    content: '已粘贴命令',
+    key: 'command-pasted',
+    duration: 2,
+  })
+}
+
+// 视图切换只改渲染形态，不触碰脚本数据；脚本运行中同样允许切换。
+async function onCommandViewModeChange(mode) {
+  if (mode !== 'compact' && mode !== 'normal') return
+  closeInsertCascader()
+  try {
+    const result = await window.easykm.setCommandViewMode(mode)
+    if (!result?.ok) throw new Error(result?.error || '切换视图失败')
+    fitWindowToContent()
+  } catch (err) {
+    message.error(err.message || String(err))
+  }
 }
 
 async function loadRecords() {
@@ -965,15 +1007,30 @@ onUnmounted(() => {
           </div>
 
           <div ref="toolbarRef" class="command-toolbar">
-            <span class="cursor-tip">点击命令行之间的虚线，可在对应位置就地选择并插入命令</span>
+            <span class="cursor-tip">{{
+              commandViewMode === 'compact'
+                ? '点击命令块之间的竖线插入命令；右键命令块可编辑、复制或删除'
+                : '点击命令行之间的虚线，可在对应位置就地选择并插入命令'
+            }}</span>
+            <a-segmented
+              size="small"
+              :value="commandViewMode"
+              :options="[
+                { label: '简洁', value: 'compact' },
+                { label: '常规', value: 'normal' },
+              ]"
+              @change="onCommandViewModeChange"
+            />
           </div>
 
           <div class="command-scroll" @scroll="closeInsertCascader">
             <CommandList
               :commands="selected.commands"
               :disabled="editingDisabled"
+              :view-mode="commandViewMode"
               @change="persistStructure"
               @edit="editCommandFromList"
+              @copy="onCommandCopy"
               @request-insert="openInsertCascader"
             />
           </div>
@@ -1122,6 +1179,15 @@ onUnmounted(() => {
     </a-modal>
     <Teleport to="body">
       <div v-show="insertCascaderOpen" class="floating-cascader-host" :style="insertAnchorStyle">
+        <a-button
+          v-if="copiedCommand"
+          class="paste-copied-command"
+          type="primary"
+          size="small"
+          block
+          :disabled="editingDisabled"
+          @mousedown.prevent="pasteCopiedCommand"
+        >粘贴已复制命令</a-button>
         <a-cascader
           ref="cascaderRef"
           v-model:value="insertCascaderValue"
@@ -1217,7 +1283,7 @@ onUnmounted(() => {
   padding: 12px;
   border: 1px dashed #1677ff;
   border-radius: 8px;
-  background: rgba(230, 244, 255, 0.94);
+  background: #e6f4ff;
   color: #1677ff;
   font-weight: 600;
   text-align: center;
@@ -1448,8 +1514,19 @@ onUnmounted(() => {
 
 .command-toolbar {
   flex-shrink: 0;
-  justify-content: flex-start;
+  justify-content: space-between;
   margin-bottom: 8px;
+}
+
+.command-toolbar .cursor-tip {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.command-toolbar :deep(.ant-segmented) {
+  flex: none;
 }
 
 .command-scroll {
@@ -1567,5 +1644,9 @@ onUnmounted(() => {
 
 .floating-cascader-host :deep(.ant-cascader) {
   width: 100%;
+}
+
+.paste-copied-command {
+  margin-bottom: 4px;
 }
 </style>

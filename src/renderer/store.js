@@ -39,6 +39,7 @@ export const settingsInfo = reactive({
     hideWindowOnRun: false,
     autoStart: false,
     scriptsDir: '',
+    commandViewMode: 'normal',
   },
   backend: {
     backend: null,

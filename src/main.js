@@ -949,6 +949,14 @@ if (require('electron-squirrel-startup')) {
         return { ok: true, settings: settings.get() };
     });
 
+    // 命令区视图模式：纯显示设置，脚本运行中也可切换，不触碰 AST 与执行逻辑。
+    ipcMain.handle('settings:setCommandViewMode', async (_event, mode) => {
+        const next = mode === 'compact' ? 'compact' : 'normal';
+        settings.save({ commandViewMode: next });
+        broadcastSettingsChanged();
+        return { ok: true, settings: settings.get() };
+    });
+
     // 跟随系统启动：仅打包版写入 Windows 登录启动项，登录启动时静默驻留托盘。
     function loginItemOptions(openAtLogin) {
         return {

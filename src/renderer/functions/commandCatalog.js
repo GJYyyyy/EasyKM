@@ -240,6 +240,12 @@ const expressionFields = [
 // 三个移动命令共用一个插入入口和参数弹窗，但保存时仍使用各自的 AST 类型。
 export const MOUSE_MOVE_TYPES = new Set(['moveMouseTo', 'setMousePosition', 'moveMouseRelative'])
 
+// 分支 / 循环 / 跳转命令共用一套分类色：统一紫。
+export const BRANCH_COMMAND_TYPES = new Set(['if', 'ifElse', 'switch', 'while', 'for', 'break', 'continue'])
+export function isBranchCommand(type) {
+  return BRANCH_COMMAND_TYPES.has(type)
+}
+
 export const MOUSE_MOVE_MODE_OPTIONS = [
   {
     value: 'moveMouseTo',
@@ -629,6 +635,101 @@ export function commandSummarySegments(command) {
     case 'showInput': return [t('输入框：'), v(shortText(p.message))]
     default: return [t(command.type)]
   }
+}
+
+// ── 简洁界面（命令块）展示元数据 ─────────────────────────────
+// 只影响渲染，不参与 AST、执行与存储。白名单之外的命令在简洁界面仍独占整行。
+export const COMPACT_COMMAND_TYPES = new Set([
+  'keyPress', 'keyDown', 'keyUp', 'releaseAllKeys',
+  'mouseClick', 'mouseDown', 'mouseUp', 'releaseAllMouseButtons', 'mouseWheel',
+  'moveMouseTo', 'setMousePosition', 'moveMouseRelative',
+  'wait',
+])
+
+export function isCompactCommand(type) {
+  return COMPACT_COMMAND_TYPES.has(type)
+}
+
+function mouseButtonShort(value) {
+  return ({ 1: '左', 2: '右', 3: '中', 4: '上滚', 5: '下滚' })[Number(value)] || ''
+}
+
+function signedNumber(value) {
+  const n = Number(value)
+  if (!Number.isFinite(n)) return '0'
+  return n > 0 ? `+${n}` : String(n)
+}
+
+// 返回 { icon, button, direction, param, tone }，param 为纯文字，不套色块。
+export function compactCommandView(command) {
+  const p = command?.params || {}
+  const type = command?.type
+  switch (type) {
+    case 'keyPress':
+    case 'keyDown':
+    case 'keyUp':
+      return {
+        icon: { keyPress: 'key-press', keyDown: 'key-down', keyUp: 'key-up' }[type],
+        param: String(vkDisplayName(p.key) ?? ''),
+        tone: 'key',
+      }
+    case 'releaseAllKeys':
+      return { icon: 'key-up', param: '所有', tone: 'key' }
+    case 'mouseClick':
+    case 'mouseDown':
+    case 'mouseUp': {
+      const mbtn = Number(p.mbtn)
+      if (mbtn === 4 || mbtn === 5) {
+        return {
+          icon: 'mouse-wheel',
+          direction: mbtn === 5 ? 'down' : 'up',
+          param: '1',
+          tone: 'mouse',
+        }
+      }
+      return {
+        icon: { mouseClick: 'mouse-click', mouseDown: 'mouse-down', mouseUp: 'mouse-up' }[type],
+        button: mbtn || 1,
+        param: mouseButtonShort(mbtn),
+        tone: 'mouse',
+      }
+    }
+    case 'releaseAllMouseButtons':
+      return { icon: 'mouse-up', param: '所有', tone: 'mouse' }
+    case 'mouseWheel': {
+      const z = Number(p.z)
+      return {
+        icon: 'mouse-wheel',
+        direction: z < 0 ? 'down' : 'up',
+        param: String(Math.abs(z) || 0),
+        tone: 'mouse',
+      }
+    }
+    case 'moveMouseTo':
+      return { icon: 'move-to', param: `${p.x ?? 0},${p.y ?? 0}`, tone: 'mouse' }
+    case 'setMousePosition':
+      return { icon: 'move-set', param: `${p.x ?? 0},${p.y ?? 0}`, tone: 'mouse' }
+    case 'moveMouseRelative':
+      return { icon: 'move-rel', param: `${signedNumber(p.x)},${signedNumber(p.y)}`, tone: 'mouse' }
+    case 'wait':
+      return { icon: 'wait', param: `${p.durationMs ?? 0}ms`, tone: 'other' }
+    default:
+      return { icon: 'code', param: '', tone: 'other' }
+  }
+}
+
+// 常规界面复用同一批图标，只缩小尺寸并保留分类色；未指定分类的命令统一深灰。
+export function commandTone(type) {
+  if (isBranchCommand(type)) return 'branch'
+  if (!isCompactCommand(type)) return 'neutral'
+  const tones = {
+    keyPress: 'key', keyDown: 'key', keyUp: 'key', releaseAllKeys: 'key',
+    mouseClick: 'mouse', mouseDown: 'mouse', mouseUp: 'mouse',
+    releaseAllMouseButtons: 'mouse', mouseWheel: 'mouse',
+    moveMouseTo: 'mouse', setMousePosition: 'mouse', moveMouseRelative: 'mouse',
+    wait: 'other',
+  }
+  return tones[type] || 'neutral'
 }
 
 // 纯文本版本（供需要字符串的场景复用），语义与片段拼接一致。
