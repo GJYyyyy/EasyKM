@@ -37,6 +37,7 @@ add_executable(easymkm-native
   src/gbil_api.cpp
   src/recorder.cpp
   src/screenColor.cpp
+  src/windowControl.cpp
 )
 
 # 注意：gbild64.dll 不再静态链接（不链 gbild64.lib）。
@@ -47,6 +48,7 @@ add_executable(easymkm-native
 target_link_libraries(easymkm-native
   PRIVATE fmt::fmt
   PRIVATE nlohmann_json::nlohmann_json
+  PRIVATE dwmapi
 )
 
 # 构建后复制 DLL 到输出目录

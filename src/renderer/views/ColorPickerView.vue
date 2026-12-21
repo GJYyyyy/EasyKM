@@ -12,14 +12,23 @@ import { hotkeys } from '../store'
 const sample = ref(null)
 const captured = ref(false)
 const error = ref('')
+const captureError = ref('')
 const region = ref(null)
 // 整体视图数据是几十万个数字，用 shallowRef 避免 Vue 深度代理造成卡顿。
 const overview = shallowRef(null)
 let overviewVersionSeen = -1
 const zoomCanvasRef = ref(null)
 const overviewCanvasRef = ref(null)
+// 目标窗口：不选时默认截全屏；选中后截屏只截该窗口，并展示窗口基点与相对坐标。
+const windows = ref([])
+const windowsLoading = ref(false)
+const selectedHwnd = ref(null)
+const liveWindow = ref(null)
+const windowError = ref('')
+const capturedWindow = ref(null)
 let timer = null
 let unsubState = null
+let tickBusy = false
 
 const toggleKey = computed(() => hotkeys.pickerToggle || 'F9')
 
@@ -66,6 +75,43 @@ const colorJson = computed(() => {
   return JSON.stringify({ r: c.r, g: c.g, b: c.b, a: c.a })
 })
 
+function windowLabel(item) {
+  const title = item.title || '(无标题)'
+  const proc = item.processName || '未知进程'
+  return `${title} — ${proc}${item.minimized ? '（已最小化）' : ''}`
+}
+
+const windowOptions = computed(() =>
+  windows.value.map((item) => ({ value: item.hwnd, label: windowLabel(item) }))
+)
+
+const targetMinimized = computed(() => !captured.value && !!liveWindow.value?.minimized)
+
+const liveBase = computed(() => {
+  const rect = liveWindow.value?.rect
+  if (!selectedHwnd.value || !rect) return null
+  return { x: Number(rect.x) || 0, y: Number(rect.y) || 0 }
+})
+
+// 截屏态基点锁定在截屏瞬间；实时态跟随目标窗口当前位置。
+const activeBase = computed(() => {
+  if (captured.value) return capturedWindow.value?.base || null
+  return liveBase.value
+})
+
+const windowBaseJson = computed(() => {
+  const base = activeBase.value
+  if (!base) return ''
+  return JSON.stringify({ x: base.x, y: base.y })
+})
+
+const relativeCoordJson = computed(() => {
+  const base = activeBase.value
+  const s = sample.value
+  if (!base || !s) return ''
+  return JSON.stringify({ x: s.x - base.x, y: s.y - base.y })
+})
+
 // 整体视图上的准星标记：百分比定位，窗口缩放后依然对齐。
 const markerStyle = computed(() => {
   const ov = overview.value
@@ -77,9 +123,24 @@ const markerStyle = computed(() => {
 })
 
 async function tick() {
-  if (captured.value) return
+  if (captured.value || tickBusy) return
+  tickBusy = true
   try {
     const r = await window.easykm.sampleColor()
+    // 采样期间可能已进入截屏态：丢弃在途的实时采样结果，避免覆盖冻结快照的点位。
+    if (captured.value) return
+    if (selectedHwnd.value) {
+      if (r && r.window) {
+        liveWindow.value = r.window
+        windowError.value = ''
+      } else if (r && r.windowError) {
+        liveWindow.value = null
+        windowError.value = r.windowError
+      }
+    } else {
+      liveWindow.value = null
+      windowError.value = ''
+    }
     if (!r || !r.ok) {
       error.value = r?.error || '取色失败'
       return
@@ -87,15 +148,132 @@ async function tick() {
     sample.value = r
     error.value = ''
   } catch (err) {
-    error.value = err?.message || String(err)
+    if (!captured.value) error.value = err?.message || String(err)
+  } finally {
+    tickBusy = false
+  }
+}
+
+function normalizeWindowList(list) {
+  return (Array.isArray(list) ? list : [])
+    .map((item) => ({ ...item, hwnd: Number(item.hwnd) || 0 }))
+    .filter((item) => item.hwnd)
+    .sort((a, b) => {
+      const proc = String(a.processName || '').localeCompare(String(b.processName || ''), 'zh-CN')
+      if (proc !== 0) return proc
+      return String(a.title || '').localeCompare(String(b.title || ''), 'zh-CN')
+    })
+}
+
+async function refreshWindows() {
+  if (windowsLoading.value) return
+  windowsLoading.value = true
+  try {
+    const r = await window.easykm.listPickerWindows()
+    if (!r || !r.ok) {
+      windowError.value = r?.error || '获取窗口列表失败'
+      return
+    }
+    const list = normalizeWindowList(r.windows)
+    windows.value = list
+    if (selectedHwnd.value && !list.some((item) => item.hwnd === selectedHwnd.value)) {
+      // 选中的窗口已不在列表中：清空选择回到全屏模式。
+      selectedHwnd.value = null
+      liveWindow.value = null
+      capturedWindow.value = null
+      await window.easykm.setPickerTarget(null)
+    }
+  } catch (err) {
+    windowError.value = err?.message || String(err)
+  } finally {
+    windowsLoading.value = false
+  }
+}
+
+async function onWindowChange(value) {
+  const hwnd = value ? Number(value) || null : null
+  if (hwnd === selectedHwnd.value) return
+  selectedHwnd.value = hwnd
+  windowError.value = ''
+  captureError.value = ''
+  liveWindow.value = null
+  try {
+    if (!hwnd) {
+      await window.easykm.setPickerTarget(null)
+      return
+    }
+    const r = await window.easykm.setPickerTarget(hwnd)
+    if (r && r.ok && r.window) {
+      liveWindow.value = r.window
+    } else {
+      windowError.value = r?.error || '无法选择该窗口'
+      selectedHwnd.value = null
+      await window.easykm.setPickerTarget(null)
+    }
+  } catch (err) {
+    windowError.value = err?.message || String(err)
+    selectedHwnd.value = null
+  }
+}
+
+async function refreshTargetInfo() {
+  if (!selectedHwnd.value) {
+    liveWindow.value = null
+    return
+  }
+  try {
+    const r = await window.easykm.getPickerWindowInfo()
+    if (r && r.ok && r.window) {
+      liveWindow.value = r.window
+      windowError.value = ''
+    } else if (r && !r.ok) {
+      liveWindow.value = null
+      windowError.value = r.error || '目标窗口不存在或已关闭'
+    }
+  } catch (err) {
+    windowError.value = err?.message || String(err)
+  }
+}
+
+async function windowAction(action) {
+  if (!selectedHwnd.value) return
+  const payload = action === 'move' ? { x: 0, y: 0 } : {}
+  try {
+    const r = await window.easykm.pickerWindowAction(action, payload)
+    if (!r || !r.ok) {
+      const text = r?.error || '窗口操作失败'
+      windowError.value = text
+      message.error(text)
+      return
+    }
+    if (action === 'activate') {
+      message.success(r.active === false ? '已尝试激活（系统可能限制前台切换）' : '已激活目标窗口')
+    } else if (action === 'move') {
+      message.success('已移动到 (0, 0)')
+    } else if (action === 'minimize') {
+      message.success('已最小化目标窗口')
+    } else if (action === 'maximize') {
+      message.success('已最大化目标窗口')
+    } else if (action === 'restore') {
+      message.success('已还原目标窗口')
+    } else if (action === 'close') {
+      message.success('已发送关闭请求')
+    }
+    await refreshTargetInfo()
+    refreshWindows()
+  } catch (err) {
+    const text = err?.message || String(err)
+    windowError.value = text
+    message.error(text)
   }
 }
 
 async function capture() {
+  captureError.value = ''
   try {
     await window.easykm.capturePickerScreen()
   } catch (err) {
-    error.value = err?.message || String(err)
+    captureError.value = err?.message || String(err)
   }
 }
 
@@ -188,10 +366,13 @@ function drawOverview() {
 function onPickerState(state) {
   if (!state) return
   captured.value = !!state.captured
+  if (!captured.value) capturedWindow.value = null
   if (!state.ok) {
-    error.value = state.error || '取色失败'
+    captureError.value = state.error || '截屏取色失败'
+    if (!state.captured) tick()
     return
   }
+  captureError.value = ''
   error.value = ''
   if (state.captured) {
     // 整体视图只在重新截屏时刷新，nudge/定位沿用缓存，避免每次移动都重绘。
@@ -206,12 +387,14 @@ function onPickerState(state) {
       overview.value = null
       overviewVersionSeen = -1
     }
+    capturedWindow.value = state.window || null
     region.value = state.region || null
     sample.value = { x: state.x, y: state.y, color: state.color }
     nextTick(drawZoom)
   } else {
     overview.value = null
     region.value = null
+    capturedWindow.value = null
     tick()
   }
 }
@@ -230,6 +413,7 @@ watch(region, () => nextTick(drawZoom))
 
 onMounted(() => {
   tick()
+  refreshWindows()
   timer = setInterval(tick, 100)
   window.addEventListener('keydown', onKeydown)
   unsubState = window.easykm.onPickerState(onPickerState)
@@ -258,9 +442,11 @@ onUnmounted(() => {
           <div class="help-content">
             <ol>
               <li>点「截屏」或按 <b>{{ toggleKey }}</b>，把当前屏幕抓到内存；每次都会重新截屏、覆盖上一张。</li>
+              <li>「目标窗口」默认为空（截全屏）；选择其它应用窗口后，截屏只截该窗口的画面。截屏前请先恢复最小化的目标窗口并确保它没有被遮挡（取色窗口会在截屏瞬间自动隐藏）。</li>
               <li>截屏后可在下方整体视图里点击目标区域，或用方向键 / 方向按钮把十字准星移到目标像素。</li>
               <li>方向键只在取色窗口聚焦时生效；失焦后请用方向按钮或整体视图点击。</li>
-              <li>点「复制」生成固定值 JSON，粘贴到「设置变量」的固定值，再用颜色相等 / 相似条件判断。</li>
+              <li>选中目标窗口后，底部会显示「窗口基点」（可见外框左上角屏幕坐标）和「相对坐标 JSON」（当前点位相对窗口基点的坐标）；截屏态基点锁定在截屏瞬间。</li>
+              <li>点「复制」生成固定值 JSON，粘贴到「设置变量」的固定值，再用颜色相等 / 相似或坐标相等条件判断。</li>
               <li>预期点位：<code v-pre>{"x":…,"y":…}</code>；预期颜色：<code v-pre>{"r":…,"g":…,"b":…,"a":255}</code>。</li>
               <li>独占全屏 / DirectX / DRM 画面可能取不到真实像素。</li>
             </ol>
@@ -272,12 +458,43 @@ onUnmounted(() => {
       </a-popover>
     </div>
 
+    <div class="window-section">
+      <div class="window-row">
+        <span class="window-label">目标窗口</span>
+        <a-select
+          class="window-select"
+          :value="selectedHwnd || undefined"
+          :options="windowOptions"
+          show-search
+          allow-clear
+          option-filter-prop="label"
+          :dropdown-match-select-width="false"
+          placeholder="全屏（默认）"
+          :loading="windowsLoading"
+          @change="onWindowChange"
+        />
+        <a-button size="small" class="refresh-btn" :loading="windowsLoading" title="刷新窗口列表" @click="refreshWindows">刷新</a-button>
+      </div>
+      <div v-if="selectedHwnd" class="window-actions">
+        <a-button size="small" @click="windowAction('activate')">激活</a-button>
+        <a-button size="small" @click="windowAction('move')">移到 0,0</a-button>
+        <a-button size="small" @click="windowAction('restore')">还原</a-button>
+        <a-button size="small" @click="windowAction('minimize')">最小化</a-button>
+        <a-button size="small" @click="windowAction('maximize')">最大化</a-button>
+        <a-button size="small" danger @click="windowAction('close')">关闭</a-button>
+      </div>
+      <div v-if="windowError" class="window-hint hint-error">{{ windowError }}</div>
+      <div v-else-if="targetMinimized" class="window-hint">目标窗口已最小化，请先恢复后再截屏</div>
+      <div v-else-if="selectedHwnd && !captured" class="window-hint">截屏为屏幕裁剪：请确保目标窗口未被遮挡（取色窗口会在截屏瞬间自动隐藏）</div>
+    </div>
+
     <a-button block type="primary" class="capture-btn" @click="capture">
       <AppIcon name="capture" />截屏（{{ toggleKey }}）
     </a-button>
     <div class="state" :class="{ locked: captured }">
       {{ captured ? `● 截屏取色中（按 ${toggleKey} 重新截屏）` : `● 实时取色中（按 ${toggleKey} 截屏）` }}
     </div>
+    <div v-if="captureError" class="error capture-error">{{ captureError }}</div>
 
     <div class="swatch" :style="{ background: sample?.color ? hex : '#e5e5e5' }">
       <span class="swatch-hex">{{ hex }}</span>
@@ -332,6 +549,22 @@ onUnmounted(() => {
       </div>
       <a-button type="primary" size="small" @click="copy(colorJson, '颜色 JSON')">复制</a-button>
     </div>
+    <template v-if="selectedHwnd || capturedWindow">
+      <div class="copy-row">
+        <div class="copy-info">
+          <div class="label">窗口基点</div>
+          <div class="value small">{{ windowBaseJson || '—' }}</div>
+        </div>
+        <a-button type="primary" size="small" :disabled="!windowBaseJson" @click="copy(windowBaseJson, '窗口基点')">复制</a-button>
+      </div>
+      <div class="copy-row">
+        <div class="copy-info">
+          <div class="label">相对坐标 JSON</div>
+          <div class="value small">{{ relativeCoordJson || '—' }}</div>
+        </div>
+        <a-button type="primary" size="small" :disabled="!relativeCoordJson" @click="copy(relativeCoordJson, '相对坐标 JSON')">复制</a-button>
+      </div>
+    </template>
   </div>
 </template>
 
@@ -360,6 +593,15 @@ onUnmounted(() => {
 .title-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
 .title { font-size: 15px; font-weight: 600; }
 .help-btn { padding: 0 6px; }
+.window-section { margin-bottom: 10px; }
+.window-row { display: flex; align-items: center; gap: 6px; }
+.window-label { flex: none; color: var(--ant-color-text-secondary); font-size: 12px; }
+.window-select { flex: 1; min-width: 0; }
+.refresh-btn { flex: none; }
+.window-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.window-actions :deep(.ant-btn) { padding: 0 7px; font-size: 12px; }
+.window-hint { margin-top: 5px; color: var(--ant-color-text-secondary); font-size: 12px; line-height: 1.4; }
+.window-hint.hint-error { color: var(--ant-color-error); }
 .capture-btn { margin-bottom: 8px; }
 .state { color: var(--ant-color-text-secondary); margin-bottom: 6px; font-size: 12px; }
 .state.locked { color: var(--ant-color-success); font-weight: 600; }
@@ -422,6 +664,7 @@ onUnmounted(() => {
 .copy-row .value { font-size: 13px; font-weight: 500; word-break: break-all; }
 .copy-row .value.small { font-size: 12px; }
 .error { color: var(--ant-color-error); margin-top: 6px; }
+.capture-error { margin: -2px 0 8px; font-size: 12px; }
 .help-content ol { margin: 0; padding-left: 18px; }
 .help-content li { margin-bottom: 6px; line-height: 1.6; }
 .help-content code { padding: 1px 4px; border-radius: 3px; background: rgba(127, 127, 127, 0.15); font-size: 12px; }

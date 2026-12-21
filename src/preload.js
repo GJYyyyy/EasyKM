@@ -131,6 +131,11 @@ contextBridge.exposeInMainWorld('easykm', {
     nudgePicker: (dx, dy) => ipcRenderer.invoke('picker:nudge', dx, dy),
     // 取色窗口：点击整体视图把准星定位到对应屏幕坐标
     movePickerTo: (x, y) => ipcRenderer.invoke('picker:moveTo', x, y),
+    // 取色窗口：目标窗口列表 / 当前目标信息 / 切换目标 / 窗口控制（激活、移动、状态、关闭）
+    listPickerWindows: () => ipcRenderer.invoke('picker:listWindows'),
+    getPickerWindowInfo: () => ipcRenderer.invoke('picker:windowInfo'),
+    setPickerTarget: (hwnd) => ipcRenderer.invoke('picker:setTarget', hwnd),
+    pickerWindowAction: (action, payload) => ipcRenderer.invoke('picker:windowAction', action, payload),
     // 取色窗口：主进程推送截屏态采样结果（含坐标/颜色/放大镜像素矩阵/整体视图）
     onPickerState: (callback) => {
         const listener = (_event, payload) => callback(payload);

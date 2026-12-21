@@ -16,6 +16,7 @@
 #include "gbil_api.h"
 #include "recorder.h"
 #include "screenColor.h"
+#include "windowControl.h"
 
 #include <fmt/core.h>
 #include <nlohmann/json.hpp>
@@ -86,6 +87,13 @@ int requireInt(const json& p, const char* key) {
 
 std::string requireString(const json& p, const char* key) {
     return p.at(key).get<std::string>();
+}
+
+// HWND 在 JSON 中按 64 位整数传递（JS Number 足以精确表示常见窗口句柄）。
+long long requireHwnd(const json& p) {
+    const auto& value = p.at("hwnd");
+    if (value.is_string()) return std::stoll(value.get<std::string>());
+    return value.get<long long>();
 }
 
 // 两个后端对延时参数的有效范围不同：Win32 会自行钳制，gbil SDK 直接返回 0。
@@ -344,9 +352,16 @@ bool dispatch(const std::string& method, const json& params, json& result) {
         result = screenColor::getPixel(requireInt(params, "x"), requireInt(params, "y"));
         return true;
     }
-    // 定格位图：一次抓全屏，之后取色/放大镜都读快照，避免鼠标 hover 改变颜色。
+    // 定格位图：一次抓全屏（或指定矩形区域），之后取色/放大镜都读快照，避免鼠标 hover 改变颜色。
     if (method == "freezescreen") {
-        result = screenColor::freezeScreen();
+        if (params.contains("x") && params.contains("y") &&
+            params.contains("width") && params.contains("height")) {
+            result = screenColor::freezeScreenRegion(
+                requireInt(params, "x"), requireInt(params, "y"),
+                requireInt(params, "width"), requireInt(params, "height"));
+        } else {
+            result = screenColor::freezeScreen();
+        }
         return true;
     }
     if (method == "getfrozenpixel") {
@@ -366,6 +381,36 @@ bool dispatch(const std::string& method, const json& params, json& result) {
     }
     if (method == "unfreezescreen") {
         result = screenColor::unfreezeScreen();
+        return true;
+    }
+
+    // ── 其它窗口查询与控制（系统层能力，与当前键鼠后端无关） ──
+    if (method == "listwindows") {
+        result = windowControl::listWindows();
+        return true;
+    }
+    if (method == "getwindowinfo") {
+        result = windowControl::getWindowInfo(requireHwnd(params));
+        return true;
+    }
+    if (method == "windowactivate") {
+        result = windowControl::activateWindow(requireHwnd(params));
+        return true;
+    }
+    if (method == "windowmove") {
+        const bool resize = params.contains("width") && params.contains("height");
+        result = windowControl::moveWindow(
+            requireHwnd(params), requireInt(params, "x"), requireInt(params, "y"),
+            resize, resize ? requireInt(params, "width") : 0,
+            resize ? requireInt(params, "height") : 0);
+        return true;
+    }
+    if (method == "windowstate") {
+        result = windowControl::setWindowState(requireHwnd(params), requireString(params, "state"));
+        return true;
+    }
+    if (method == "windowclose") {
+        result = windowControl::closeWindow(requireHwnd(params));
         return true;
     }
 

@@ -83,25 +83,46 @@ nlohmann::json getVirtualScreen() {
 }
 
 nlohmann::json freezeScreen() {
+    const int vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
+    const int vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
+    const int vw = GetSystemMetrics(SM_CXVIRTUALSCREEN);
+    const int vh = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+    return freezeScreenRegion(vx, vy, vw, vh);
+}
+
+nlohmann::json freezeScreenRegion(int x, int y, int width, int height) {
     releaseFrozen();
+    if (width <= 0 || height <= 0) {
+        return { { "ok", false }, { "error", "invalid capture region size" } };
+    }
+
+    // 虚拟桌面：主屏在左侧时副屏坐标可能为负，必须按 virtual screen 原点取。
+    const int vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
+    const int vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
+    const int vw = GetSystemMetrics(SM_CXVIRTUALSCREEN);
+    const int vh = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+    if (vw <= 0 || vh <= 0) {
+        return { { "ok", false }, { "error", "invalid virtual screen size" } };
+    }
+
+    // 与虚拟桌面求交；窗口部分移出屏幕时只截可见部分，原点同步修正。
+    const int left = std::max(x, vx);
+    const int top = std::max(y, vy);
+    const int right = std::min(x + width, vx + vw);
+    const int bottom = std::min(y + height, vy + vh);
+    if (right <= left || bottom <= top) {
+        return { { "ok", false }, { "error", "capture region outside virtual screen" } };
+    }
+    const int cw = right - left;
+    const int ch = bottom - top;
 
     HDC screenDc = GetDC(nullptr);
     if (!screenDc) {
         return { { "ok", false }, { "error", "GetDC failed" } };
     }
 
-    // 虚拟桌面：主屏在左侧时副屏坐标可能为负，必须按 virtual screen 原点取全屏。
-    const int vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
-    const int vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
-    const int vw = GetSystemMetrics(SM_CXVIRTUALSCREEN);
-    const int vh = GetSystemMetrics(SM_CYVIRTUALSCREEN);
-    if (vw <= 0 || vh <= 0) {
-        ReleaseDC(nullptr, screenDc);
-        return { { "ok", false }, { "error", "invalid virtual screen size" } };
-    }
-
     HDC memDc = CreateCompatibleDC(screenDc);
-    HBITMAP bitmap = CreateCompatibleBitmap(screenDc, vw, vh);
+    HBITMAP bitmap = CreateCompatibleBitmap(screenDc, cw, ch);
     if (!memDc || !bitmap) {
         if (memDc) DeleteDC(memDc);
         if (bitmap) DeleteObject(bitmap);
@@ -111,7 +132,7 @@ nlohmann::json freezeScreen() {
 
     HGDIOBJ old = SelectObject(memDc, bitmap);
     // CAPTUREBLT 用于包含分层窗口；独占全屏/DirectX/DRM 仍可能取到黑屏，属机制限制。
-    BOOL ok = BitBlt(memDc, 0, 0, vw, vh, screenDc, vx, vy, SRCCOPY | CAPTUREBLT);
+    BOOL ok = BitBlt(memDc, 0, 0, cw, ch, screenDc, left, top, SRCCOPY | CAPTUREBLT);
     ReleaseDC(nullptr, screenDc);
 
     if (!ok) {
@@ -125,17 +146,17 @@ nlohmann::json freezeScreen() {
     g_frozenDc = memDc;
     g_frozenBitmap = bitmap;
     g_frozenOldObj = old;
-    g_originX = vx;
-    g_originY = vy;
-    g_width = vw;
-    g_height = vh;
+    g_originX = left;
+    g_originY = top;
+    g_width = cw;
+    g_height = ch;
 
     return {
         { "ok", true },
-        { "width", vw },
-        { "height", vh },
-        { "originX", vx },
-        { "originY", vy },
+        { "width", cw },
+        { "height", ch },
+        { "originX", left },
+        { "originY", top },
     };
 }
 

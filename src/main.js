@@ -216,15 +216,88 @@ if (require('electron-squirrel-startup')) {
                 easykm.invokeNative('getmousex'),
                 easykm.invokeNative('getmousey'),
             ]);
+            // 实时态同时带上当前目标窗口信息（基点随窗口移动实时更新）。
+            let windowInfo = null;
+            let windowError = '';
+            if (pickerTargetHwnd) {
+                const info = await getPickerWindowInfo(pickerTargetHwnd);
+                if (info && info.ok !== false) {
+                    windowInfo = pickerWindowPayload(info);
+                } else {
+                    windowError = (info && info.error) || '目标窗口不存在或已关闭';
+                }
+            }
             const raw = await easykm.getPixelColor(x, y);
             if (raw && raw.ok === false) {
-                return { ok: false, error: raw.error || '取色失败', x, y };
+                return { ok: false, error: raw.error || '取色失败', x, y, window: windowInfo, windowError };
             }
             const color = raw && typeof raw.r === 'number'
                 ? { r: raw.r, g: raw.g, b: raw.b, a: Number.isInteger(raw.a) ? raw.a : 255 }
                 : null;
-            if (!color) return { ok: false, error: '取色结果格式异常', x, y };
-            return { ok: true, x, y, color };
+            if (!color) return { ok: false, error: '取色结果格式异常', x, y, window: windowInfo, windowError };
+            return { ok: true, x, y, color, window: windowInfo, windowError };
+        } catch (err) {
+            return { ok: false, error: err.message || String(err) };
+        }
+    });
+
+    // 目标窗口：列表 / 查询 / 选择 / 控制（原生窗口枚举与控制能力）。
+    ipcMain.handle('picker:listWindows', async () => {
+        try {
+            const raw = await easykm.invokeNative('listwindows');
+            if (raw && raw.ok === false) return { ok: false, error: raw.error || '获取窗口列表失败' };
+            return { ok: true, windows: Array.isArray(raw && raw.windows) ? raw.windows : [] };
+        } catch (err) {
+            return { ok: false, error: err.message || String(err) };
+        }
+    });
+
+    ipcMain.handle('picker:windowInfo', async () => {
+        if (!pickerTargetHwnd) return { ok: true, window: null };
+        const info = await getPickerWindowInfo(pickerTargetHwnd);
+        if (!info || info.ok === false) {
+            return { ok: false, error: (info && info.error) || '目标窗口不存在或已关闭', window: null };
+        }
+        return { ok: true, window: pickerWindowPayload(info) };
+    });
+
+    ipcMain.handle('picker:setTarget', async (_event, hwnd) => {
+        const next = Number(hwnd) || 0;
+        const changed = next !== pickerTargetHwnd;
+        pickerTargetHwnd = next;
+        // 切换目标后旧快照与新目标不一致，退出截屏态回到实时取色。
+        if (changed) await releasePickerCapture(true);
+        if (!next) return { ok: true, window: null };
+        const info = await getPickerWindowInfo(next);
+        if (!info || info.ok === false) {
+            pickerTargetHwnd = 0;
+            return { ok: false, error: (info && info.error) || '目标窗口不存在或已关闭', window: null };
+        }
+        return { ok: true, window: pickerWindowPayload(info) };
+    });
+
+    ipcMain.handle('picker:windowAction', async (_event, action, payload) => {
+        const target = Number(payload && payload.hwnd) || pickerTargetHwnd;
+        if (!target) return { ok: false, error: '未选择目标窗口' };
+        try {
+            let ret = null;
+            if (action === 'activate') {
+                ret = await easykm.invokeNative('windowactivate', { hwnd: target });
+            } else if (action === 'move') {
+                ret = await easykm.invokeNative('windowmove', {
+                    hwnd: target,
+                    x: Math.round(Number(payload && payload.x) || 0),
+                    y: Math.round(Number(payload && payload.y) || 0),
+                });
+            } else if (action === 'minimize' || action === 'maximize' || action === 'restore') {
+                ret = await easykm.invokeNative('windowstate', { hwnd: target, state: action });
+            } else if (action === 'close') {
+                ret = await easykm.invokeNative('windowclose', { hwnd: target });
+            } else {
+                return { ok: false, error: '不支持的窗口操作' };
+            }
+            if (ret && ret.ok === false) return { ok: false, error: ret.error || '窗口操作失败' };
+            return { ...(ret || {}), ok: true };
         } catch (err) {
             return { ok: false, error: err.message || String(err) };
         }
@@ -711,10 +784,81 @@ if (require('electron-squirrel-startup')) {
     let pickerCaptured = false;
     let pickerOverview = null;
     let pickerOverviewVersion = 0;
+    let pickerSnapshot = null;        // 当前快照范围 { originX, originY, width, height }
+    let pickerCaptureWindow = null;   // 窗口截屏时记录的目标窗口与基点 { hwnd, title, processName, base:{x,y}, width, height }
+    let pickerTargetHwnd = 0;         // 0 = 未选择目标窗口（默认截全屏）
+    let pickerCapturing = false;
     const pickerCursor = { x: 0, y: 0 };
     const PICKER_REGION_RADIUS = 8;
     const PICKER_OVERVIEW_MAX_W = 480;
     const PICKER_OVERVIEW_MAX_H = 300;
+
+    async function getPickerWindowInfo(hwnd) {
+        try {
+            const info = await easykm.invokeNative('getwindowinfo', { hwnd });
+            return info || { ok: false, error: '窗口信息获取失败' };
+        } catch (err) {
+            return { ok: false, error: err.message || String(err) };
+        }
+    }
+
+    function pickerWindowPayload(info) {
+        if (!info || info.ok === false) return null;
+        return {
+            hwnd: Number(info.hwnd) || 0,
+            title: info.title || '',
+            processName: info.processName || '',
+            className: info.className || '',
+            pid: info.pid || 0,
+            rect: info.rect || null,
+            minimized: !!info.minimized,
+            maximized: !!info.maximized,
+        };
+    }
+
+    function pickerDelay(ms) {
+        return new Promise((resolve) => setTimeout(resolve, ms));
+    }
+
+    // 释放冻结快照并（可选）通知渲染层回到实时取色态。
+    async function releasePickerCapture(notify) {
+        if (!pickerCaptured) {
+            pickerOverview = null;
+            pickerSnapshot = null;
+            pickerCaptureWindow = null;
+            return;
+        }
+        try {
+            await easykm.invokeNative('unfreezescreen');
+        } catch {
+            // ignore
+        }
+        pickerCaptured = false;
+        pickerOverview = null;
+        pickerSnapshot = null;
+        pickerCaptureWindow = null;
+        if (notify) pickerBroadcast({ ok: true, captured: false });
+    }
+
+    // 将虚拟准星钳制在当前快照范围内；窗口截屏时鼠标可能停在取色窗口上（位于目标窗口外），
+    // 此时把初始准星放到目标窗口中心。
+    function clampPickerCursorInsideSnapshot(placeCenterWhenOutside) {
+        const snap = pickerSnapshot;
+        if (!snap || !(snap.width > 0) || !(snap.height > 0)) return;
+        const minX = snap.originX;
+        const minY = snap.originY;
+        const maxX = minX + snap.width - 1;
+        const maxY = minY + snap.height - 1;
+        let x = pickerCursor.x;
+        let y = pickerCursor.y;
+        const inside = x >= minX && x <= maxX && y >= minY && y <= maxY;
+        if (placeCenterWhenOutside && !inside) {
+            x = minX + Math.floor((snap.width - 1) / 2);
+            y = minY + Math.floor((snap.height - 1) / 2);
+        }
+        pickerCursor.x = Math.min(maxX, Math.max(minX, Math.round(x)));
+        pickerCursor.y = Math.min(maxY, Math.max(minY, Math.round(y)));
+    }
 
     function pickerBroadcast(state) {
         if (colorPickerWindow && !colorPickerWindow.isDestroyed()) {
@@ -747,6 +891,8 @@ if (require('electron-squirrel-startup')) {
                 state.overview = pickerOverview;
                 state.overviewVersion = pickerOverviewVersion;
             }
+            // 窗口截屏：基点锁定在截屏瞬间，后续移动准星/取色都相对这个基点计算。
+            if (pickerCaptureWindow) state.window = pickerCaptureWindow;
             pickerBroadcast(state);
         } catch (err) {
             pickerBroadcast({ ok: false, captured: true, error: errorText || err.message || String(err) });
@@ -754,17 +900,81 @@ if (require('electron-squirrel-startup')) {
     }
 
     async function capturePickerScreen() {
-        if (!colorPickerWindow || colorPickerWindow.isDestroyed()) return;
+        if (!colorPickerWindow || colorPickerWindow.isDestroyed() || pickerCapturing) return;
+        pickerCapturing = true;
+        let hiddenWindows = [];
+        const restoreHiddenWindows = () => {
+            if (!hiddenWindows.length) return;
+            // 先恢复其它窗口，最后恢复取色窗口并聚焦，保证取色窗口继续接收方向键。
+            for (const win of hiddenWindows) {
+                if (win !== colorPickerWindow && !win.isDestroyed()) win.show();
+            }
+            if (hiddenWindows.includes(colorPickerWindow) && !colorPickerWindow.isDestroyed()) {
+                colorPickerWindow.show();
+                colorPickerWindow.focus();
+            }
+            hiddenWindows = [];
+        };
         try {
-            // freezescreen 内部会先释放上一张快照，因此每次调用都是「重新截屏」。
-            const freeze = await easykm.invokeNative('freezescreen');
+            let region = null;
+            let captureWindow = null;
+            if (pickerTargetHwnd) {
+                const info = await getPickerWindowInfo(pickerTargetHwnd);
+                if (!info || info.ok === false) throw new Error((info && info.error) || '目标窗口不存在或已关闭');
+                if (info.minimized) throw new Error('目标窗口已最小化，请先恢复目标窗口后再截屏');
+                const rect = info.rect;
+                if (!rect || !(rect.width > 0) || !(rect.height > 0)) throw new Error('目标窗口位置无效');
+                region = {
+                    x: Math.round(rect.x),
+                    y: Math.round(rect.y),
+                    width: Math.round(rect.width),
+                    height: Math.round(rect.height),
+                };
+                captureWindow = {
+                    hwnd: pickerTargetHwnd,
+                    title: info.title || '',
+                    processName: info.processName || '',
+                    base: { x: region.x, y: region.y },
+                    width: region.width,
+                    height: region.height,
+                };
+                // 屏幕裁剪会把取色窗口（alwaysOnTop）和其它 EasyKM 可见窗口一并截入；
+                // 截屏前临时隐藏本应用窗口，截完立即恢复，不改动目标窗口。
+                for (const win of [colorPickerWindow, mainWindow]) {
+                    if (win && !win.isDestroyed() && win.isVisible() && !win.isMinimized()) {
+                        hiddenWindows.push(win);
+                        win.hide();
+                    }
+                }
+                if (hiddenWindows.length) await pickerDelay(80);
+            }
+
+            // freezescreen 内部会先释放上一张快照，因而每次调用都是「重新截屏」。
+            const freeze = region
+                ? await easykm.invokeNative('freezescreen', region)
+                : await easykm.invokeNative('freezescreen');
+            restoreHiddenWindows();
             if (freeze && freeze.ok === false) throw new Error(freeze.error || '截屏失败');
+            if (!freeze || !(freeze.width > 0) || !(freeze.height > 0)) throw new Error('截屏结果格式异常');
+
             const [x, y] = await Promise.all([
                 easykm.invokeNative('getmousex'),
                 easykm.invokeNative('getmousey'),
             ]);
             pickerCursor.x = x;
             pickerCursor.y = y;
+            pickerSnapshot = {
+                originX: freeze.originX,
+                originY: freeze.originY,
+                width: freeze.width,
+                height: freeze.height,
+            };
+            if (captureWindow) {
+                captureWindow.width = freeze.width;
+                captureWindow.height = freeze.height;
+                clampPickerCursorInsideSnapshot(true);
+            }
+            pickerCaptureWindow = captureWindow;
             pickerCaptured = true;
             // 整体视图随每次截屏刷新；失败不影响主取色流程。
             try {
@@ -779,11 +989,16 @@ if (require('electron-squirrel-startup')) {
             }
             await pickerSampleCaptured();
         } catch (err) {
+            restoreHiddenWindows();
             // 抓屏失败时回到实时态，避免卡在半截屏状态。
             await easykm.invokeNative('unfreezescreen').catch(() => {});
             pickerCaptured = false;
             pickerOverview = null;
+            pickerSnapshot = null;
+            pickerCaptureWindow = null;
             pickerBroadcast({ ok: false, captured: false, error: err.message || String(err) });
+        } finally {
+            pickerCapturing = false;
         }
     }
 
@@ -791,6 +1006,7 @@ if (require('electron-squirrel-startup')) {
         if (!pickerCaptured || !colorPickerWindow || colorPickerWindow.isDestroyed()) return;
         pickerCursor.x += dx;
         pickerCursor.y += dy;
+        clampPickerCursorInsideSnapshot(false);
         pickerSampleCaptured();
     }
 
@@ -799,6 +1015,7 @@ if (require('electron-squirrel-startup')) {
         if (!Number.isFinite(x) || !Number.isFinite(y)) return;
         pickerCursor.x = Math.round(x);
         pickerCursor.y = Math.round(y);
+        clampPickerCursorInsideSnapshot(false);
         pickerSampleCaptured();
     }
 
@@ -1200,7 +1417,7 @@ if (require('electron-squirrel-startup')) {
     function createColorPickerWindow() {
         const win = new BrowserWindow({
             width: 420,
-            height: 780,
+            height: 900,
             minWidth: 380,
             minHeight: 600,
             resizable: true,
@@ -1227,6 +1444,9 @@ if (require('electron-squirrel-startup')) {
                 pickerCaptured = false;
                 pickerOverview = null;
             }
+            pickerSnapshot = null;
+            pickerCaptureWindow = null;
+            pickerTargetHwnd = 0;
             registerHotkeys();
         });
 

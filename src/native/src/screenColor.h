@@ -21,6 +21,10 @@ nlohmann::json getVirtualScreen();
 // 成功返回 { ok:true, width, height, originX, originY }；失败返回 { ok:false, error }。
 nlohmann::json freezeScreen();
 
+// 只抓虚拟桌面内的指定矩形区域（用于按窗口矩形裁剪截屏）。
+// 区域会裁剪到虚拟桌面范围内；成功返回裁剪后的实际 originX/originY/width/height。
+nlohmann::json freezeScreenRegion(int x, int y, int width, int height);
+
 // 从定格位图读取虚拟屏幕坐标 (x, y) 处的像素。必须先调用 freezeScreen()。
 // 成功返回 { r, g, b, a }；失败返回 { ok:false, error }。
 nlohmann::json getFrozenPixel(int x, int y);
