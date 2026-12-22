@@ -58,6 +58,7 @@ struct GbilApi {
     int (__stdcall *setpressmousebuttondelay)(int, int) = nullptr;
     int (__stdcall *setmousemovementdelay)(int, int) = nullptr;
     int (__stdcall *setmousemovementspeed)(int) = nullptr;
+    int (__stdcall *setmousemovementmode)(int) = nullptr;
 
     HMODULE module = nullptr;
 };

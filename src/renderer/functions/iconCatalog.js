@@ -28,9 +28,8 @@ const COMMAND_ICONS = {
   mouseDown: 'mouse-down',
   mouseUp: 'mouse-up',
   releaseAllMouseButtons: 'mouse-up',
-  moveMouseTo: 'move-to',
+  moveMouseTo: 'move-set',
   moveMouseRelative: 'move-rel',
-  setMousePosition: 'move-set',
   mouseWheel: 'mouse-wheel',
 
   wait: 'wait',
@@ -48,6 +47,7 @@ const COMMAND_ICONS = {
   setMouseButtonDelay: 'sliders',
   setMouseMovementDelay: 'sliders',
   setMouseMovementSpeed: 'sliders',
+  setMouseMovementMode: 'sliders',
 
   if: 'if',
   ifElse: 'if',

@@ -76,7 +76,7 @@ IMPORT movemouseto(int x, int y);		//movemouseto
 // 获取鼠标当前位置
 IMPORT getmousex(void);	//getmousex
 IMPORT getmousey(void);	//getmousey
-// 设置鼠标当前位置
+// 设置鼠标当前位置：单接口设备效果等同 movemouseto；多接口设备按被控端能力复位移动或瞬间绝对定位
 IMPORT setmouseposition(int x, int y);		//setmouseposition
 // 移动鼠标滚轮
 IMPORT movemousewheel(int z);	//movemousewheel
@@ -86,6 +86,8 @@ IMPORT setpressmousebuttondelay(int mind, int maxd);		//setpressmousebuttondelay
 IMPORT setmousemovementdelay(int mind, int maxd);		//setmousemovementdelay
 // 设置鼠标移动速度
 IMPORT setmousemovementspeed(int speedvalue);		//setmousemovementspeed
+// 设置鼠标移动模式：1 直线（默认）、2 贝塞尔曲线、3 极速
+IMPORT setmousemovementmode(int mode);		//setmousemovementmode
 
 
 

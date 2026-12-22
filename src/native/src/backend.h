@@ -45,6 +45,8 @@ public:
     virtual int setpressmousebuttondelay(int mind, int maxd) = 0;
     virtual int setmousemovementdelay(int mind, int maxd) = 0;
     virtual int setmousemovementspeed(int speedvalue) = 0;
+    // 鼠标移动模式：1 直线、2 贝塞尔曲线、3 极速（作用于 movemouseto）。
+    virtual int setmousemovementmode(int mode) = 0;
 };
 
 Backend* createGbilBackend();

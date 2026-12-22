@@ -70,6 +70,7 @@ bool loadGbilDll() {
     resolve(tmp.setpressmousebuttondelay, mod, "setpressmousebuttondelay");
     resolve(tmp.setmousemovementdelay, mod, "setmousemovementdelay");
     resolve(tmp.setmousemovementspeed, mod, "setmousemovementspeed");
+    resolve(tmp.setmousemovementmode, mod, "setmousemovementmode");
 
     // 核心操作函数缺任何一个都视为加载失败。
     const bool ok =
@@ -87,7 +88,7 @@ bool loadGbilDll() {
         tmp.movemouseto && tmp.getmousex && tmp.getmousey &&
         tmp.setmouseposition && tmp.movemousewheel &&
         tmp.setpressmousebuttondelay && tmp.setmousemovementdelay &&
-        tmp.setmousemovementspeed;
+        tmp.setmousemovementspeed && tmp.setmousemovementmode;
 
     if (!ok) {
         ::FreeLibrary(mod);

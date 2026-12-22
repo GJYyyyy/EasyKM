@@ -41,6 +41,17 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
         return n;
     }
 
+    // 让 native 中断正在执行的长耗时命令（带大延时的移动轨迹或按键/字符串输入）。
+    // native 读取线程收到 cancel 后立即唤醒等待，Win32 后端会停在当前位置；
+    // 只对 cancel 之前已发出的命令生效，随后的 releaseall 清理请求仍正常执行。
+    // 同样不等待结果：native 可能正忙，写入 stdin 即可。
+    function cancelNativePending() {
+        try {
+            const ret = easykm.invokeNative('cancel');
+            if (ret && typeof ret.catch === 'function') ret.catch(() => {});
+        } catch (_) { /* native 不可用时忽略 */ }
+    }
+
     // 释放脚本运行期间残留的按下状态（keyDown / mouseDown 未在脚本内配对释放）。
     // 用 native 的 releaseall 命令一次性清空按键与鼠标键。这里不等待结果：
     // 停止流程不能被 IPC 阻塞，且命令按顺序写入 native stdin，会在 shutdown 之前执行。
@@ -55,6 +66,9 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
 
     // finishStatus: 'stopped' 手动停止（默认）、'success' 正常结束、'error' 失败、'silent' 不提示。
     function stopCurrent(finishStatus = 'stopped', error = '') {
+        // 即使当前脚本已被判定结束（例如上一次停止后 native 仍在执行长移动），
+        // 按停止键也要让 native 立刻中断。
+        cancelNativePending();
         if (!current) return false;
         if (current.timer) clearTimeout(current.timer);
         if (current.durationTimer) clearTimeout(current.durationTimer);
@@ -640,6 +654,38 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
         return { status: 'normal' };
     }
 
+    // 移动鼠标坐标解析：兼容旧脚本的 x/y 数字，并支持坐标变量（{x,y} 对象）
+    // 与坐标对象字面量（JSON 文本）。统一返回 { ok, value:{x,y} }。
+    function resolveMoveCoords(params, context) {
+        const source = params.coordSource || 'literal';
+        if (source === 'variable') {
+            const name = String(params.coordVariable ?? '').trim();
+            if (!isValidVariableName(name)) return fail('坐标变量名不合法');
+            if (!Object.prototype.hasOwnProperty.call(context.variables, name)) {
+                return fail(`坐标变量 ${name} 未定义`);
+            }
+            const coord = context.variables[name];
+            if (!isCoordObject(coord)) {
+                return fail(`坐标变量 ${name} 不是有效坐标对象（需含整数 x、y）`);
+            }
+            return ok({ x: coord.x, y: coord.y });
+        }
+        if (source === 'object') {
+            let coord;
+            try {
+                coord = JSON.parse(String(params.coordObject ?? '').trim());
+            } catch (_) {
+                return fail('坐标对象格式不合法，应为 {"x": 100, "y": 200}');
+            }
+            if (!isCoordObject(coord)) {
+                return fail('坐标对象需包含整数 x、y，如 {"x": 100, "y": 200}');
+            }
+            return ok({ x: coord.x, y: coord.y });
+        }
+        if (source !== 'literal') return fail(`未知坐标来源: ${source}`);
+        return ok({ x: requireNumber(params.x, 'x'), y: requireNumber(params.y, 'y') });
+    }
+
     async function executeCommand(command, signal, context) {
         const p = command.params || {};
         try {
@@ -673,17 +719,12 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
                 case 'releaseAllMouseButtons':
                     return await callNative('releaseallmousebutton');
                 case 'moveMouseTo':
-                    return await callNative('movemouseto', {
-                        x: requireNumber(p.x, 'x'), y: requireNumber(p.y, 'y'),
-                    });
-                case 'moveMouseRelative':
-                    return await callNative('movemouserelative', {
-                        x: requireNumber(p.x, 'x'), y: requireNumber(p.y, 'y'),
-                    });
-                case 'setMousePosition':
-                    return await callNative('setmouseposition', {
-                        x: requireNumber(p.x, 'x'), y: requireNumber(p.y, 'y'),
-                    });
+                case 'moveMouseRelative': {
+                    const coord = resolveMoveCoords(p, context);
+                    if (!coord.ok) return coord;
+                    const method = command.type === 'moveMouseTo' ? 'movemouseto' : 'movemouserelative';
+                    return await callNative(method, { x: coord.value.x, y: coord.value.y });
+                }
                 case 'mouseWheel':
                     return await callNative('movemousewheel', { z: requireNumber(p.z, 'z') });
 
@@ -745,12 +786,17 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
                     return await callNative('setpressmousebuttondelay', {
                         mind: requireNumber(p.mind, 'mind'), maxd: requireNumber(p.maxd, 'maxd'),
                     });
-                case 'setMouseMovementDelay':
-                    return await callNative('setmousemovementdelay', {
-                        mind: requireNumber(p.mind, 'mind'), maxd: requireNumber(p.maxd, 'maxd'),
-                    });
+                case 'setMouseMovementDelay': {
+                    const mind = requireNumber(p.mind, 'mind');
+                    const maxd = requireNumber(p.maxd, 'maxd');
+                    if (mind < 4) return fail('鼠标移动延迟的最小值不能低于 4 毫秒');
+                    if (maxd < mind) return fail('鼠标移动延迟的最大值不能小于最小值');
+                    return await callNative('setmousemovementdelay', { mind, maxd });
+                }
                 case 'setMouseMovementSpeed':
                     return await callNative('setmousemovementspeed', { speedvalue: requireNumber(p.speedvalue, 'speedvalue') });
+                case 'setMouseMovementMode':
+                    return await callNative('setmousemovementmode', { mode: requireNumber(p.mode, 'mode') });
 
                 // 编程命令：变量与输出弹窗
                 case 'setVariable': {

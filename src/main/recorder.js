@@ -1,12 +1,17 @@
 // 将 native 上报的全局键鼠事件转换为自定义脚本 AST。
-// 录制结果只使用按下/释放、等待、滚轮和绝对定位命令，不生成“点击”类命令。
+// 录制结果只使用按下/释放、等待、滚轮和“移动鼠标到”绝对定位命令，不生成“点击”类命令。
+// 录到鼠标移动时，开头补上 SDK 默认语义参数（延时 0~0、速度 7、直线模式 1），
+// 避免回放受 native 长驻设置影响；不录移动时不添加。
 
-const RECORDING_MODES = new Set(['all', 'keyboard', 'mouse']);
+const RECORDING_MODES = new Set(['all', 'keyboard', 'mouse', 'mouseNoMove']);
 
 function eventMatchesMode(event, mode) {
     if (mode === 'all') return true;
     if (mode === 'keyboard') return event.kind === 'keyDown' || event.kind === 'keyUp';
     if (mode === 'mouse') return typeof event.kind === 'string' && event.kind.startsWith('mouse');
+    if (mode === 'mouseNoMove') {
+        return typeof event.kind === 'string' && event.kind.startsWith('mouse') && event.kind !== 'mouseMove';
+    }
     return false;
 }
 
@@ -61,7 +66,7 @@ function createRecorder() {
                 lastMoveX = x;
                 lastMoveY = y;
                 addWait(time);
-                commands.push({ type: 'setMousePosition', params: { x, y } });
+                commands.push({ type: 'moveMouseTo', params: { x, y } });
                 continue;
             }
 
@@ -106,6 +111,17 @@ function createRecorder() {
                     params: { z: z > 0 ? 1 : -1 },
                 });
             }
+        }
+
+        // 录到鼠标移动才写入默认参数命令：延时 4~8、速度 7、直线模式 1，
+        // 避免回放被遗留设置污染；最小延迟用 4ms，规避 gbil 贝塞尔在 0 延时的时序折返。
+        const hasMouseMove = commands.some((command) => command.type === 'moveMouseTo');
+        if (hasMouseMove) {
+            commands.unshift(
+                { type: 'setMouseMovementDelay', params: { mind: 4, maxd: 8 } },
+                { type: 'setMouseMovementSpeed', params: { speedvalue: 7 } },
+                { type: 'setMouseMovementMode', params: { mode: 1 } },
+            );
         }
 
         return commands;

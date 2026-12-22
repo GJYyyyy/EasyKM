@@ -1,7 +1,6 @@
 <script setup>
 import { reactive, computed, onMounted, onUnmounted, ref, nextTick } from 'vue'
 import { message } from 'ant-design-vue'
-import AppIcon from '../components/AppIcon.vue'
 import {
   settingsInfo,
   scriptRunning,
@@ -30,6 +29,8 @@ const form = reactive({
 // 只有探针确认硬件存在时才显示后端切换项；脚本运行时整张表单只读。
 const hasHardware = computed(() => !!settingsInfo.backend.hardware)
 const disabled = computed(() => !!scriptRunning.value)
+const hotkeySaving = ref(false)
+const behaviorSaving = ref(false)
 const scriptsDirInfo = computed(() => settingsInfo.scriptsDir || { currentDir: '', defaultDir: '', isCustom: false })
 
 // 设置页使用独立滚动容器：内容小于屏幕高度时窗口贴合内容，超过时窗口限高并内部滚动。
@@ -143,7 +144,8 @@ async function resetScriptsDir() {
 }
 
 async function saveHotkeys() {
-  if (disabled.value) return
+  if (disabled.value || hotkeySaving.value) return
+  hotkeySaving.value = true
   try {
     const r = await window.easykm.setHotkeys(
       form.recordStartHotkey,
@@ -154,40 +156,57 @@ async function saveHotkeys() {
     )
     if (!r || !r.ok) {
       message.error((r && r.error) || '快捷键设置失败')
-      // 主进程已回退到默认键并持久化，这里按默认值刷新表单
-      form.recordStartHotkey = 'F5'
-      form.recordStopHotkey = 'F6'
-      form.startHotkey = 'F7'
-      form.stopHotkey = 'F8'
-      form.pickerToggleHotkey = 'F9'
+      // 失败时主进程可能已回退默认键，或保持原值（如录制中）；
+      // 以主进程实际设置为准重新加载，避免表单显示与生效值不一致。
+      await load()
     } else {
       message.success(
         `快捷键已生效：${r.hotkeys.recordStart} 录制 / ${r.hotkeys.recordStop} 停止录制 / ` +
         `${r.hotkeys.start} 启动 / ${r.hotkeys.stop} 停止 / ` +
         `${r.hotkeys.pickerToggle} 取点取色截屏（仅取色窗口打开时生效）`
       )
+      await loadSettingsInfo()
     }
-    await loadSettingsInfo()
   } catch (err) {
     message.error(err.message || String(err))
+    await load()
+  } finally {
+    hotkeySaving.value = false
   }
   fitSettingsWindow()
 }
 
+function onHotkeyChange(key, value) {
+  form[key] = value
+  saveHotkeys()
+}
+
 async function saveBehavior() {
-  if (disabled.value) return
+  if (disabled.value || behaviorSaving.value) return
+  behaviorSaving.value = true
   try {
     const r = await window.easykm.setHideWindowOnRun(form.hideWindowOnRun)
     if (!r || !r.ok) {
       message.error((r && r.error) || '设置失败')
+      await loadSettingsInfo()
+      form.hideWindowOnRun = !!settingsInfo.settings.hideWindowOnRun
     } else {
       message.success('运行窗口设置已保存')
+      await loadSettingsInfo()
     }
-    await loadSettingsInfo()
   } catch (err) {
     message.error(err.message || String(err))
+    await loadSettingsInfo()
+    form.hideWindowOnRun = !!settingsInfo.settings.hideWindowOnRun
+  } finally {
+    behaviorSaving.value = false
   }
   fitSettingsWindow()
+}
+
+function onHideWindowChange(checked) {
+  form.hideWindowOnRun = !!checked
+  saveBehavior()
 }
 
 async function changeBackend(value) {
@@ -236,45 +255,61 @@ onUnmounted(() => {
 
     <a-form :model="form" layout="vertical" :disabled="disabled">
       <a-form-item label="录制启动快捷键">
-        <a-select v-model:value="form.recordStartHotkey" :disabled="disabled">
+        <a-select
+          v-model:value="form.recordStartHotkey"
+          :disabled="disabled || hotkeySaving"
+          @change="(value) => onHotkeyChange('recordStartHotkey', value)"
+        >
           <a-select-option v-for="key in options" :key="key" :value="key">{{ key }}</a-select-option>
         </a-select>
       </a-form-item>
       <a-form-item label="录制停止快捷键">
-        <a-select v-model:value="form.recordStopHotkey" :disabled="disabled">
+        <a-select
+          v-model:value="form.recordStopHotkey"
+          :disabled="disabled || hotkeySaving"
+          @change="(value) => onHotkeyChange('recordStopHotkey', value)"
+        >
           <a-select-option v-for="key in options" :key="key" :value="key">{{ key }}</a-select-option>
         </a-select>
       </a-form-item>
       <a-form-item label="启动快捷键">
-        <a-select v-model:value="form.startHotkey" :disabled="disabled">
+        <a-select
+          v-model:value="form.startHotkey"
+          :disabled="disabled || hotkeySaving"
+          @change="(value) => onHotkeyChange('startHotkey', value)"
+        >
           <a-select-option v-for="key in options" :key="key" :value="key">{{ key }}</a-select-option>
         </a-select>
       </a-form-item>
 
       <a-form-item label="停止快捷键">
-        <a-select v-model:value="form.stopHotkey" :disabled="disabled">
+        <a-select
+          v-model:value="form.stopHotkey"
+          :disabled="disabled || hotkeySaving"
+          @change="(value) => onHotkeyChange('stopHotkey', value)"
+        >
           <a-select-option v-for="key in options" :key="key" :value="key">{{ key }}</a-select-option>
         </a-select>
       </a-form-item>
 
       <a-form-item label="取点取色截屏快捷键">
-        <a-select v-model:value="form.pickerToggleHotkey" :disabled="disabled">
+        <a-select
+          v-model:value="form.pickerToggleHotkey"
+          :disabled="disabled || hotkeySaving"
+          @change="(value) => onHotkeyChange('pickerToggleHotkey', value)"
+        >
           <a-select-option v-for="key in options" :key="key" :value="key">{{ key }}</a-select-option>
         </a-select>
-        <div class="setting-hint">仅在「取点取色」窗口打开时生效：按一下截屏一次、覆盖上一张，可用方向键、方向按钮或点击整体视图移动准星。窗口关闭后该键不生效。</div>
-      </a-form-item>
-
-      <a-form-item>
-        <a-button type="primary" :disabled="disabled" @click="saveHotkeys"><AppIcon name="confirm" />应用快捷键</a-button>
+        <div class="setting-hint">修改任一快捷键后立即保存并生效。仅在「取点取色」窗口打开时生效：按一下截屏一次、覆盖上一张，可用方向键、方向按钮或点击整体视图移动准星。窗口关闭后该键不生效。</div>
       </a-form-item>
 
       <a-form-item label="运行时隐藏窗口">
-        <a-switch v-model:checked="form.hideWindowOnRun" :disabled="disabled" />
-        <div class="setting-hint">默认为“否”。开启后启动脚本会隐藏窗口；弹窗命令和结束提示会临时恢复窗口。</div>
-      </a-form-item>
-
-      <a-form-item>
-        <a-button :disabled="disabled" @click="saveBehavior"><AppIcon name="confirm" />保存运行设置</a-button>
+        <a-switch
+          v-model:checked="form.hideWindowOnRun"
+          :disabled="disabled || behaviorSaving"
+          @change="onHideWindowChange"
+        />
+        <div class="setting-hint">默认为“否”。开启后启动脚本会隐藏窗口；弹窗命令和结束提示会临时恢复窗口。切换后立即保存。</div>
       </a-form-item>
 
       <a-form-item label="跟随系统启动">

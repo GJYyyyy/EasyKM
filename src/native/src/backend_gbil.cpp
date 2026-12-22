@@ -1,4 +1,5 @@
 #include "backend.h"
+#include "cancellation.h"
 #include "gbil_api.h"
 #include "keyNames.h"
 
@@ -126,6 +127,7 @@ POINT waitCursorSettled(int stableMs = 50, int timeoutMs = 600) {
 // 剩余误差最后用 SetCursorPos 精确落点，并确认短时间后没有滞后上报把光标带走。
 void settleToPhysicalTarget(int targetX, int targetY) {
     for (int i = 0; i < 4; ++i) {
+        if (cancellation::isCurrentCancelled()) return;
         const POINT p = waitCursorSettled();
         const int rx = targetX - p.x;
         const int ry = targetY - p.y;
@@ -141,6 +143,7 @@ void settleToPhysicalTarget(int targetX, int targetY) {
 
     // 滞后 HID 上报可能在 SetCursorPos 之后才被系统处理，落定后再核验一次。
     for (int i = 0; i < 6; ++i) {
+        if (cancellation::isCurrentCancelled()) return;
         POINT p{};
         if (!::GetCursorPos(&p)) break;
         if (p.x == targetX && p.y == targetY) {
@@ -216,6 +219,7 @@ public:
     int releaseallmousebutton() override                         { return gbilApi().releaseallmousebutton(); }
 
     int movemouserelative(int x, int y) override {
+        if (cancellation::isCurrentCancelled()) return 0;
         // 相对移动按当前显示器缩放折算成计数，避免高缩放下移动距离被系统再放大。
         POINT p{};
         if (!::GetCursorPos(&p)) return gbilApi().movemouserelative(x, y);
@@ -234,12 +238,14 @@ public:
         // 计数（实测 Surface 上 +50 计数变成约 +81 像素），导致相对位移不准。
         // 与绝对定位一样，按物理坐标目标 p + (x, y) 闭环收尾，保证结果与
         // Win32 后端一致（Win32 用 SetCursorPos，立即精确落点）。
+        if (cancellation::isCurrentCancelled()) return 0;
         const POINT target = clampToVirtualScreen(p.x + x, p.y + y);
         settleToPhysicalTarget(target.x, target.y);
         return result;
     }
 
     int movemouseto(int x, int y) override {
+        if (cancellation::isCurrentCancelled()) return 0;
         POINT p{};
         if (!::GetCursorPos(&p)) return gbilApi().movemouseto(x, y);
 
@@ -254,8 +260,11 @@ public:
             ? p.y + static_cast<int>(std::lround(static_cast<double>(y - p.y) / scale))
             : y;
 
+        // 注意：硬件后端的 SDK 调用是单次阻塞调用，cancel 只能在其返回后生效，
+        // 无法打断 DLL 内部的逐步上报；返回后若已取消则不再做闭环收尾。
         const int result = gbilApi().movemouseto(tx, ty);
         if (result <= 0) return result;
+        if (cancellation::isCurrentCancelled()) return 0;
 
         // 即使 100% 缩放，不同机器的指针速度/增强精度设置或 USB 上报损耗也会让
         // 开环轨迹落点偏离且每次不同，因此统一按物理坐标闭环收尾到精确目标。
@@ -265,12 +274,24 @@ public:
 
     int getmousex() override                                     { return gbilApi().getmousex(); }
     int getmousey() override                                     { return gbilApi().getmousey(); }
-    int setmouseposition(int x, int y) override                  { return movemouseto(x, y); }
+    int setmouseposition(int x, int y) override {
+        if (cancellation::isCurrentCancelled()) return 0;
+        // 按 gbil SDK 文档：单接口设备效果等同 movemouseto；多接口设备按被控端
+        // 是否支持绝对鼠标，分别采用复位移动或瞬间绝对定位。交给 SDK 自己决定，
+        // 不再把本命令改写成本后端的 movemouseto，口径与文档一致。
+        const int result = gbilApi().setmouseposition(x, y);
+        if (result <= 0) return result;
+        if (cancellation::isCurrentCancelled()) return 0;
+        // 高 DPI / 指针加速下 SDK 的开环计数可能落点偏离，按物理坐标收尾校正。
+        settleToPhysicalTarget(x, y);
+        return result;
+    }
     int movemousewheel(int z) override                           { return gbilApi().movemousewheel(z); }
 
     int setpressmousebuttondelay(int mind, int maxd) override    { return gbilApi().setpressmousebuttondelay(mind, maxd); }
     int setmousemovementdelay(int mind, int maxd) override       { return gbilApi().setmousemovementdelay(mind, maxd); }
     int setmousemovementspeed(int speedvalue) override           { return gbilApi().setmousemovementspeed(speedvalue); }
+    int setmousemovementmode(int mode) override                   { return gbilApi().setmousemovementmode(mode); }
 };
 
 Backend* createGbilBackend() { return new GbilBackend(); }

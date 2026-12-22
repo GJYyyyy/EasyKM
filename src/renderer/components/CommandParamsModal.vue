@@ -96,6 +96,10 @@ function onTemplateFocus(key) {
 watch(() => props.open, async (open) => {
   if (!open) return
   params.value = props.command ? cloneCommand(props.command).params : {}
+  // 兼容旧脚本：移动命令早期只有 x/y，补默认坐标来源以便显示对应的输入项。
+  if (definition.value?.fields.some((field) => field.key === 'coordSource') && !params.value.coordSource) {
+    params.value.coordSource = 'literal'
+  }
   // 兼容旧脚本：颜色相似条件早期没有容差字段，补默认值与执行器保持一致。
   if (params.value.tolerance === undefined && ['colorSimilar', 'colorNotSimilar'].includes(params.value.operator)) {
     params.value.tolerance = 10

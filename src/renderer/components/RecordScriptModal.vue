@@ -22,6 +22,7 @@ const modeOptions = [
   { value: 'all', label: '全部' },
   { value: 'keyboard', label: '仅键盘' },
   { value: 'mouse', label: '仅鼠标' },
+  { value: 'mouseNoMove', label: '仅鼠标（但不含移动）' },
 ]
 const inputRef = ref()
 let unsubCountdown = null

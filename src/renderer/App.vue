@@ -23,6 +23,24 @@ let unsubSettingsChanged = null
 let unsubScriptFinished = null
 let unsubNavigateRecord = null
 
+// 脚本结束提示同一时间只保留最新一条：连续执行短脚本时先关掉上一条，避免弹框叠加。
+let scriptFinishedModal = null
+function showScriptFinishedModal(type, config) {
+  if (scriptFinishedModal) {
+    const previous = scriptFinishedModal
+    scriptFinishedModal = null
+    try { previous.destroy() } catch (_) { /* 已关闭的实例忽略 */ }
+  }
+  const modal = Modal[type]({
+    ...config,
+    okText: '确定',
+    afterClose: () => {
+      if (scriptFinishedModal === modal) scriptFinishedModal = null
+    },
+  })
+  scriptFinishedModal = modal
+}
+
 const router = useRouter()
 
 // 设置窗口只同步设置和运行态，不挂载脚本命令弹窗宿主。
@@ -35,7 +53,9 @@ const STARTUP_NOTICE_WINDOW = { width: 448, height: 340 }
 
 // 非管理员启动提示：每次进程启动在主窗口弹一次，把是否提权的选择权交给用户。
 // 选择“保持现状”保持当前实例；选择“以管理员模式重启”时 UAC 失败/取消则保持当前实例并提示。
+let startupNoticeOpen = false
 async function showStartupAdminNotice() {
+  if (startupNoticeOpen) return
   let notice = null
   try {
     notice = await window.easykm.getStartupNotice()
@@ -47,6 +67,8 @@ async function showStartupAdminNotice() {
     fitWindowToContent()
     return
   }
+  if (startupNoticeOpen) return
+  startupNoticeOpen = true
   let restarting = false
   try {
     await window.easykm.resizeWindow(STARTUP_NOTICE_WINDOW.width, STARTUP_NOTICE_WINDOW.height)
@@ -61,6 +83,7 @@ async function showStartupAdminNotice() {
     maskClosable: false,
     keyboard: false,
     afterClose: () => {
+      startupNoticeOpen = false
       setWindowAutoFitSuspended(false)
       // 成功拉起管理员实例后本实例即将被新实例关闭，无需再缩回窗口。
       if (!restarting) fitWindowToContent()
@@ -109,17 +132,18 @@ onMounted(() => {
   })
   // 首页（或任意无选中脚本页面）按启动快捷键时给出可见提示
   unsubRejected = window.easykm.onStartRejected((text) => {
-    message.warning(text || '请先选择或进入一个脚本页面，再启动脚本')
+    // 固定 key：连续按启动快捷键只更新同一条提示，不堆叠 toast。
+    message.warning({ content: text || '请先选择或进入一个脚本页面，再启动脚本', key: 'script-start-rejected' })
   })
   // 脚本结束状态提示：成功绿色、失败红色、手动停止蓝色
   unsubScriptFinished = window.easykm.onScriptFinished((payload) => {
     const content = payload?.message || ''
     if (payload?.status === 'success') {
-      Modal.success({ title: '脚本运行完毕', content, okText: '确定' })
+      showScriptFinishedModal('success', { title: '脚本运行完毕', content })
     } else if (payload?.status === 'error') {
-      Modal.error({ title: '脚本运行失败', content: content || '未知错误', okText: '确定' })
+      showScriptFinishedModal('error', { title: '脚本运行失败', content: content || '未知错误' })
     } else if (payload?.status === 'stopped') {
-      Modal.info({ title: '脚本已停止', content: content || '脚本已被手动停止', okText: '确定' })
+      showScriptFinishedModal('info', { title: '脚本已停止', content: content || '脚本已被手动停止' })
     }
   })
 })

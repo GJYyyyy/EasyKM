@@ -2,12 +2,23 @@ import { vkDisplayName } from './keyboard'
 
 const keyField = { key: 'key', label: '按键', type: 'key', required: true }
 const mouseButtonField = { key: 'mbtn', label: '鼠标键', type: 'mouseButton', required: true }
-const xField = { key: 'x', label: 'X 坐标', type: 'number', required: true }
-const yField = { key: 'y', label: 'Y 坐标', type: 'number', required: true }
 const delayRangeFields = [
   { key: 'mind', label: '最小延迟（毫秒）', type: 'number', min: 0, required: true },
   { key: 'maxd', label: '最大延迟（毫秒）', type: 'number', min: 0, required: true },
 ]
+// 鼠标移动延迟：gbil 的 mode2 在最小延迟为 0 时会出现时序折返（已知缺陷），
+// 因此命令层把最小值下限抬到 4ms；录制默认也写 4~8。
+const movementDelayFields = [
+  { key: 'mind', label: '最小延迟（毫秒）', type: 'number', min: 4, required: true },
+  { key: 'maxd', label: '最大延迟（毫秒）', type: 'number', min: 4, required: true },
+]
+// 移动模式与原生 SDK 一致：1 直线、2 贝塞尔曲线、3 极速；作用于「移动鼠标到」。
+const movementModeOptions = [
+  { value: 1, label: '直线' },
+  { value: 2, label: '贝塞尔曲线' },
+  { value: 3, label: '极速' },
+]
+const MOVEMENT_MODE_NAMES = { 1: '直线', 2: '贝塞尔曲线', 3: '极速' }
 
 // “来源 / 左值来源 / 右值来源 / 匹配值来源”统一使用同一组选项与顺序。
 // while 选用“上一条命令结果”的风险提示由单独 warning 字段在弹窗顶部展示，不再改选项文案。
@@ -19,6 +30,44 @@ const valueSourceOptions = [
 ]
 const variableNamePattern = '^[A-Za-z_][A-Za-z0-9_]*$'
 const variableNameMessage = '变量名只能包含字母、数字和下划线，且不能以数字开头'
+
+// 移动鼠标坐标来源：沿用旧脚本单独填写 x/y，也可引用坐标变量（值为 {x,y}）
+// 或直接填写坐标对象字面量（如 {"x": 100, "y": 200}）。
+const moveCoordSourceOptions = [
+  { value: 'literal', label: '单独填写 X/Y' },
+  { value: 'variable', label: '坐标变量' },
+  { value: 'object', label: '坐标对象' },
+]
+const moveCoordFields = [
+  { key: 'coordSource', label: '坐标来源', type: 'select', options: moveCoordSourceOptions, required: true },
+  {
+    key: 'x', label: 'X 坐标', type: 'number', required: true,
+    visibleWhenAll: [{ key: 'coordSource', in: ['literal', undefined] }],
+  },
+  {
+    key: 'y', label: 'Y 坐标', type: 'number', required: true,
+    visibleWhenAll: [{ key: 'coordSource', in: ['literal', undefined] }],
+  },
+  {
+    key: 'coordVariable',
+    label: '坐标变量名',
+    type: 'variable',
+    placeholder: '搜索或选择变量名',
+    pattern: variableNamePattern,
+    patternMessage: variableNameMessage,
+    visibleWhenAll: [{ key: 'coordSource', value: 'variable' }],
+    required: true,
+  },
+  {
+    key: 'coordObject',
+    label: '坐标对象',
+    type: 'text',
+    coordObject: true,
+    placeholder: '{"x": 100, "y": 200}',
+    visibleWhenAll: [{ key: 'coordSource', value: 'object' }],
+    required: true,
+  },
+]
 
 // 三个输出弹窗统一使用模板插值：${lastResult} 与 ${变量名}。
 // 参数弹窗只提供可点击插入的变量按钮，不再保存额外的“来源”字段。
@@ -237,8 +286,8 @@ const expressionFields = [
   ...coordFields('expression', [{ key: 'expressionSource', value: 'command' }, { key: 'expressionCommand', in: ['getPixelColor'] }]),
 ]
 
-// 三个移动命令共用一个插入入口和参数弹窗，但保存时仍使用各自的 AST 类型。
-export const MOUSE_MOVE_TYPES = new Set(['moveMouseTo', 'setMousePosition', 'moveMouseRelative'])
+// 两个移动命令共用一个插入入口和参数弹窗，但保存时仍使用各自的 AST 类型。
+export const MOUSE_MOVE_TYPES = new Set(['moveMouseTo', 'moveMouseRelative'])
 
 // 分支 / 循环 / 跳转命令共用一套分类色：统一紫。
 export const BRANCH_COMMAND_TYPES = new Set(['if', 'ifElse', 'switch', 'while', 'for', 'break', 'continue'])
@@ -251,11 +300,6 @@ export const MOUSE_MOVE_MODE_OPTIONS = [
     value: 'moveMouseTo',
     label: '移动鼠标到',
     hint: '按绝对坐标移动，鼠标会沿轨迹分步到达目标位置；移动速度设置对它生效。',
-  },
-  {
-    value: 'setMousePosition',
-    label: '设置鼠标位置',
-    hint: '按绝对坐标直接定位，最终位置与“移动鼠标到”相同；保留此方式用于兼容原命令。',
   },
   {
     value: 'moveMouseRelative',
@@ -284,7 +328,7 @@ export const COMMAND_GROUPS = [
       { type: 'mouseDown', label: '按下鼠标键', fields: [mouseButtonField] },
       { type: 'mouseUp', label: '释放鼠标键', fields: [mouseButtonField] },
       { type: 'releaseAllMouseButtons', label: '释放所有鼠标键', fields: [] },
-      { type: 'moveMouseTo', label: '移动鼠标到', fields: [xField, yField], modeSelector: true },
+      { type: 'moveMouseTo', label: '移动鼠标到', fields: moveCoordFields, modeSelector: true },
       { type: 'mouseWheel', label: '滚动鼠标滚轮', fields: [{ key: 'z', label: '滚动格数（正数向上，负数向下）', type: 'number', required: true }] },
     ],
   },
@@ -304,8 +348,9 @@ export const COMMAND_GROUPS = [
       { type: 'getMouseY', label: '获取鼠标 Y 坐标', fields: [] },
       { type: 'getPixelColor', label: '取点颜色', fields: pixelColorFields },
       { type: 'setMouseButtonDelay', label: '设置鼠标按键延迟', fields: delayRangeFields },
-      { type: 'setMouseMovementDelay', label: '设置鼠标移动延迟', fields: delayRangeFields },
+      { type: 'setMouseMovementDelay', label: '设置鼠标移动延迟', fields: movementDelayFields, hint: '最小延迟不得低于 4 毫秒（gbil 的贝塞尔曲线在最小延迟为 0 时可能出现折返乱跳）。' },
       { type: 'setMouseMovementSpeed', label: '设置鼠标移动速度', fields: [{ key: 'speedvalue', label: '速度等级（1-10）', type: 'number', min: 1, max: 10, required: true }] },
+      { type: 'setMouseMovementMode', label: '设置鼠标移动模式', hint: '作用于「移动鼠标到」。直线为默认；贝塞尔曲线为弧线轨迹；极速以最少步数快速到达，仍有轨迹、仍受移动延时影响。该设置无记忆，脚本每次运行都要设置一次。', fields: [{ key: 'mode', label: '移动模式', type: 'select', options: movementModeOptions, required: true }] },
     ],
   },
   {
@@ -452,6 +497,8 @@ for (const group of COMMAND_GROUPS) {
 }
 
 export function getCommandDefinition(type) {
+  // 旧脚本中的 setMousePosition 已合并入 moveMouseTo，编辑时按相同参数展示，保存后写回新类型。
+  if (type === 'setMousePosition') return commandMap.get('moveMouseTo') || null
   if (MOUSE_MOVE_TYPES.has(type)) return commandMap.get('moveMouseTo') || null
   return commandMap.get(type) || null
 }
@@ -495,6 +542,9 @@ export function defaultParams(type) {
     params.coordX = 0
     params.coordY = 0
   }
+  if (type === 'moveMouseTo' || type === 'moveMouseRelative') {
+    params.coordSource = 'literal'
+  }
   return params
 }
 
@@ -530,6 +580,14 @@ function pixelCoordSegments(params, prefix = '') {
   const source = params[k('CoordSource')] || 'literal'
   if (source === 'variable') return [t('变量 '), v(params[k('CoordVariable')] || '?')]
   return [v(`${params[k('CoordX')] ?? 0},${params[k('CoordY')] ?? 0}`)]
+}
+
+// 移动鼠标坐标摘要：固定 x/y、坐标变量或坐标对象字面量。
+function moveCoordSegments(params) {
+  const source = params.coordSource || 'literal'
+  if (source === 'variable') return [t('变量 '), v(params.coordVariable || '?')]
+  if (source === 'object') return [t('对象 '), v(shortText(params.coordObject || '{}'))]
+  return [v(`${params.x ?? 0},${params.y ?? 0}`)]
 }
 
 function queryCommandSegments(type, params = {}, prefix = '') {
@@ -587,9 +645,8 @@ export function commandSummarySegments(command) {
     case 'mouseUp': return [t('释放鼠标'), v(mouseButtonName(p.mbtn))]
     case 'isMouseButtonPressed': return [t('查询鼠标'), v(mouseButtonName(p.mbtn)), t(' 是否按下')]
     case 'releaseAllMouseButtons': return [t('释放所有鼠标键')]
-    case 'moveMouseTo': return [t('移动鼠标到 '), v(`${p.x ?? 0},${p.y ?? 0}`)]
-    case 'moveMouseRelative': return [t('相对移动鼠标 '), v(`${p.x ?? 0},${p.y ?? 0}`)]
-    case 'setMousePosition': return [t('设置鼠标位置 '), v(`${p.x ?? 0},${p.y ?? 0}`)]
+    case 'moveMouseTo': return concat([t('移动鼠标到 ')], moveCoordSegments(p))
+    case 'moveMouseRelative': return concat([t('相对移动鼠标 ')], moveCoordSegments(p))
     case 'getMouseX': return [t('获取鼠标 X 坐标')]
     case 'getMouseY': return [t('获取鼠标 Y 坐标')]
     case 'getPixelColor': return concat([t('取点颜色 ')], pixelCoordSegments(p, ''))
@@ -603,6 +660,7 @@ export function commandSummarySegments(command) {
     case 'setMouseButtonDelay': return [t('设置鼠标按键延迟 '), v(`${p.mind}~${p.maxd}`), t(' 毫秒')]
     case 'setMouseMovementDelay': return [t('设置鼠标移动延迟 '), v(`${p.mind}~${p.maxd}`), t(' 毫秒')]
     case 'setMouseMovementSpeed': return [t('设置鼠标移动速度 '), v(p.speedvalue)]
+    case 'setMouseMovementMode': return [t('设置鼠标移动模式 '), v(MOVEMENT_MODE_NAMES[Number(p.mode)] || String(p.mode ?? ''))]
     case 'if': return concat([t('如果 ')], conditionSummarySegments(p))
     case 'ifElse': return concat([t('如果 ')], conditionSummarySegments(p))
     case 'while': return concat([t('当 ')], conditionSummarySegments(p), [t(' 时循环')])
@@ -642,7 +700,7 @@ export function commandSummarySegments(command) {
 export const COMPACT_COMMAND_TYPES = new Set([
   'keyPress', 'keyDown', 'keyUp', 'releaseAllKeys',
   'mouseClick', 'mouseDown', 'mouseUp', 'releaseAllMouseButtons', 'mouseWheel',
-  'moveMouseTo', 'setMousePosition', 'moveMouseRelative',
+  'moveMouseTo', 'moveMouseRelative',
   'wait',
 ])
 
@@ -658,6 +716,15 @@ function signedNumber(value) {
   const n = Number(value)
   if (!Number.isFinite(n)) return '0'
   return n > 0 ? `+${n}` : String(n)
+}
+
+function moveCoordCompactParam(params, signed) {
+  const source = params.coordSource || 'literal'
+  if (source === 'variable') return `变量 ${params.coordVariable || '?'}`
+  if (source === 'object') return shortText(params.coordObject || '{}', 18)
+  return signed
+    ? `${signedNumber(params.x)},${signedNumber(params.y)}`
+    : `${params.x ?? 0},${params.y ?? 0}`
 }
 
 // 返回 { icon, button, direction, param, tone }，param 为纯文字，不套色块。
@@ -706,11 +773,9 @@ export function compactCommandView(command) {
       }
     }
     case 'moveMouseTo':
-      return { icon: 'move-to', param: `${p.x ?? 0},${p.y ?? 0}`, tone: 'mouse' }
-    case 'setMousePosition':
-      return { icon: 'move-set', param: `${p.x ?? 0},${p.y ?? 0}`, tone: 'mouse' }
+      return { icon: 'move-set', param: moveCoordCompactParam(p, false), tone: 'mouse' }
     case 'moveMouseRelative':
-      return { icon: 'move-rel', param: `${signedNumber(p.x)},${signedNumber(p.y)}`, tone: 'mouse' }
+      return { icon: 'move-rel', param: moveCoordCompactParam(p, true), tone: 'mouse' }
     case 'wait':
       return { icon: 'wait', param: `${p.durationMs ?? 0}ms`, tone: 'other' }
     default:
@@ -726,7 +791,7 @@ export function commandTone(type) {
     keyPress: 'key', keyDown: 'key', keyUp: 'key', releaseAllKeys: 'key',
     mouseClick: 'mouse', mouseDown: 'mouse', mouseUp: 'mouse',
     releaseAllMouseButtons: 'mouse', mouseWheel: 'mouse',
-    moveMouseTo: 'mouse', setMousePosition: 'mouse', moveMouseRelative: 'mouse',
+    moveMouseTo: 'mouse', moveMouseRelative: 'mouse',
     wait: 'other',
   }
   return tones[type] || 'neutral'

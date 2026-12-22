@@ -82,7 +82,7 @@ npm run make           # 生成安装包
 
 native exe 的定位（见 `src/main/initEasyKM.js`）：
 
-- **开发模式**：不能用 `__dirname`——Vite 把主进程打包到 `.vite/build/`，`__dirname` 指向那里而不是 `src/main`。改用 `app.getAppPath()`（项目根目录）拼 `src/native/build-debug/`（优先，带 PDB）或 `src/native/build/`（Release）。
+- **开发模式**：不能用 `__dirname`——Vite 把主进程打包到 `.vite/build/`，`__dirname` 指向那里而不是 `src/main`。改用 `app.getAppPath()`（项目根目录）定位 `src/native/build-debug/` 与 `src/native/build/`；两者都存在时**选择修改时间较新的那个**（避免只重编了一边时误用旧构建），日志打印所选类型与构建时间。
 - **打包模式**：`forge.config.js` 的 `extraResource` 把 `easymkm-native.exe`、`gbild64.dll` 放到 `Resources/` 根目录，主进程通过 `process.resourcesPath` 定位。两个文件缺一不可：`gbild64.dll` 缺失不会导致启动失败（会静默降级 Win32），但插了硬件的机器就用不上 gbil 后端了。`fmt` 和 CRT 都已静态链接进 exe，不需要 `fmt.dll`，也不依赖目标机的 VC++ 运行库。
 
 ### 渲染层：Vue3 + Vite
@@ -123,7 +123,7 @@ native exe 的定位（见 `src/main/initEasyKM.js`）：
   - **简洁界面**：无长参数的键鼠动作、三种移动命令与等待命令显示为横向紧凑命令块并自动换行；带子命令块的分支、变量、输入字符串、查询、设置、弹窗及 `break` / `continue` 仍独占整行，分支内部的子命令块同样按简洁样式渲染。命令块内为「图标 + 纯文字参数」组合（如键名、滚动格数、坐标、`500ms`），参数不套色块；键盘图标为红色、鼠标为青色、其它为琥珀色，同一图标在两种视图中只差尺寸。
   - **交互一致**：命令块与命令行都可左键直接拖拽排序（可跨类型、跨简洁块与复杂行），右键调出「编辑 / 复制 / 删除」，块前竖线（常规界面为横向虚线）点击后仍弹出原有命令级联框用于就地插入。悬停命令块可看到完整中文说明；脚本运行中禁止拖拽与编辑，但允许切换视图。
 - **命令分类**：主动按键、释放、移动鼠标等操作归入「键盘命令 / 鼠标命令」；状态查询、等待和参数配置归入「其它命令」。命令选择使用 Cascader，一级分类、二级具体命令，支持悬停展开。
-- **鼠标移动命令**：界面上统一为「移动鼠标到」入口，参数弹窗内可选择「移动鼠标到」「设置鼠标位置」「相对移动鼠标」。保存时仍写入各自对应的 AST 类型，旧脚本可直接编辑。
+- **鼠标移动命令**：界面上统一为「移动鼠标到」入口，参数弹窗内可选择「移动鼠标到」「相对移动鼠标」，保存时写入对应的 AST 类型。原「设置鼠标位置」命令已合并入「移动鼠标到」（两者实现等价），旧脚本中的该命令编辑后会自动转为 `moveMouseTo`。坐标支持三种来源：单独填写 X/Y（原方式，兼容无 `coordSource` 字段的旧脚本）、坐标变量（选择此前变量中值为整数 `{x,y}` 坐标对象的变量）、坐标对象（直接填写 `{"x": 100, "y": 200}` 形式的 JSON 文本）；坐标对象与坐标变量在执行前校验，变量未定义或格式不合法会报错并中止脚本。移动延时/速度/模式的完整口径见「原生 API」一节。
 - **脚本设置**：可修改脚本名，校验规则与新增脚本一致；循环次数为 `0` 表示无限循环；启动延迟默认 `3000ms`，循环间隔默认 `3000ms`。循环间隔只在两轮之间生效，循环一次时无效。
 - **导入 / 导出**：自定义脚本页右侧工具区在「取点取色」下方提供带图标的「导入 / 导出」按钮，左侧脚本列表也支持把文件直接拖入导入。
   - 「导出」会打开选择弹窗，列出全部可导出脚本，支持单选、多选与全选；选择 1 个脚本导出为 `.json` 文件（格式标记 `easykm-script` + 版本号，默认以脚本名命名），选择多个脚本导出为 `.zip` 备份（压缩包内每个脚本对应一个导出 JSON，以脚本 ID 命名）。
@@ -138,12 +138,15 @@ native exe 的定位（见 `src/main/initEasyKM.js`）：
 ### 录制脚本
 
 - 自定义脚本页的「新增 / 录制」按钮组可打开录制弹窗，脚本名校验规则与新增脚本一致。
+- 「录制命令」可选「全部」「仅键盘」「仅鼠标」「仅鼠标（但不含移动）」；最后一项只过滤鼠标移动事件，其余鼠标按键/滚轮与所有键盘事件照常录制。
+- 录到的鼠标移动统一写回「移动鼠标到」命令；录制结束后可像普通脚本一样编辑。
 - 点击「开始录制」或按 `F5` 后进入 3 秒倒计时，随后窗口隐藏并开始录制；录制过程中按 `F6` 停止。
 - 录制结束、窗口恢复后自动生成脚本并选中，生成命令与普通脚本一致，可继续编辑、拖拽和删除。
 - 未录制到有效操作时不生成脚本；录制与脚本运行互斥。
 - 录制器使用 C++ 层的 `WH_KEYBOARD_LL` / `WH_MOUSE_LL` 全局钩子，过滤注入事件、按键自动重复和录制热键；鼠标移动按绝对位置约每 `120ms` 采样。
 - 录制以管理员身份运行的窗口时，EasyKM 自身也需要以管理员权限运行，否则可能捕获不到键鼠事件，详见「已知限制」。
-- 录制脚本只生成 `keyDown` / `keyUp`、`mouseDown` / `mouseUp`、`mouseWheel`、`setMousePosition` 和 `wait`，不会生成无法从真实事件中判断意图的“点击”命令。
+- 录制脚本只生成 `keyDown` / `keyUp`、`mouseDown` / `mouseUp`、`mouseWheel`、`moveMouseTo` 和 `wait`，不会生成无法从真实事件中判断意图的“点击”命令。「仅鼠标（但不含移动）」只保留鼠标按键与滚轮事件，不录鼠标移动，也不录按键事件。
+- 录到鼠标移动时，脚本开头会插入三条参数命令：`设置鼠标移动延迟`（`4~8ms`）、`设置鼠标移动速度`（`7`）、`设置鼠标移动模式`（`1` 直线），避免回放受此前遗留设置影响；最小延迟取 4ms 是为了规避 gbil 贝塞尔曲线在低延时（尤其最小值为 0）时的时序折返缺陷；没有鼠标移动的录制不会添加这些命令。
 - 按键与鼠标事件之间的时间差会如实转换为 `wait`，因此能够保留操作节奏。
 
 ## 安装与自动更新
@@ -278,6 +281,8 @@ const r = await window.easykm.startSelected()
 - 脚本启动快捷键（默认 `F7`，可在设置页修改）：启动当前选中脚本；
 - 脚本停止快捷键（默认 `F8`，可在设置页修改）：停止当前脚本。
 
+设置页的快捷键与「运行时隐藏窗口」均为**修改即保存**（不再提供「应用快捷键」「保存运行设置」按钮）：下拉框变更后立即走与原先按钮相同的保存与热键重注册逻辑（保存期间控件短暂禁用避免并发点击）；开启/关闭「运行时隐藏窗口」立即保存，失败会提示并恢复实际值。修改快捷键失败时沿用原逻辑：若键位冲突或被占用，提示并回退默认快捷键。
+
 快捷键在 `app.whenReady()` 后注册，应用退出时自动注销。四个快捷键必须互不重复；若自定义快捷键已被其它程序占用，`register()` 会返回 `false`，设置页会提示并回退到默认快捷键。录制启动/停止键按状态动态注册，避免平时无意义拦截 F5/F6。
 
 当前脚本为 `null`（如首页）时，启动快捷键不会运行任何脚本，界面会弹出提示要求先进入鼠标连点页、键盘连点页或选择自定义脚本。停止快捷键不受选中状态影响。
@@ -297,19 +302,25 @@ const r = await window.easykm.startSelected()
 | 鼠标按键 | `pressmousebutton`, `releasemousebutton`, `pressandreleasemousebutton`, `ismousebuttonpressed`, `releaseallmousebutton` |
 | 鼠标移动 | `movemouseto`, `movemouserelative`, `getmousex`, `getmousey`, `setmouseposition`, `movemousewheel` |
 | 键盘参数 | `setcasesensitive`, `setpresskeydelay`, `setinputstringintervaltime` |
-| 鼠标参数 | `setpressmousebuttondelay`, `setmousemovementdelay`, `setmousemovementspeed` |
+| 鼠标参数 | `setpressmousebuttondelay`, `setmousemovementdelay`, `setmousemovementspeed`, `setmousemovementmode` |
+
+`setmousemovementmode`（脚本命令「设置鼠标移动模式」）作用于绝对定位 `movemouseto`，取值为 1 直线（默认）、2 贝塞尔曲线、3 极速，越界值无效。SDK 文档对 `movemouseto` 的定义是「通过多次调用相对移动实现，**有轨迹**」，模式 3「极速」是「以最快速度移动到目标坐标」，仍是分步轨迹，不是不带轨迹的瞬移。对 SDK 3.0 动态库解包反汇编后确认：三种模式是三套独立实现，且每次相对移动按轴限幅 ±127；模式 1 按最长轴分档计算单步位移并受速度等级缩放，模式 2 在起终点矩形内取随机控制点做二次贝塞尔（de Casteljau 两层、每层向零截断；步数约为最长轴 / 19.2，并有最少步数档位，循环包含起点共 steps+1 个采样点），模式 3 步数为 `ceil(最长轴 / 127)`，速度等级对模式 2/3 不生效。该设置**无记忆**：每次软件启动都会回到默认值，脚本需要哪种模式应在开头显式设置一次。Win32 后端按上述反汇编结论实现同样的步数、轨迹与限幅，不再采用固定步数或固定弯曲方向；相邻步之间按 `mind`~`maxd` 随机取延时（上界取不到）。该导出与 SDK 其它函数一样是**必需项**，不再做可选/旧版兼容；缺少该导出的动态库不会被当作有效 gbil 后端。
 | 录制控制 | `startRecording`, `stopRecording` |
 
-`startRecording` 可接收 `excludedVks`，用于排除录制热键；录制开始后 C++ 会持续输出 `{"event":"record", ...}` 主动事件，主进程转换为脚本 AST。录制控制与键鼠后端无关，硬件在位或 Win32 降级时均可使用。
+`startRecording` 可接收 `excludedVks`，用于排除录制热键；录制开始后 C++ 会持续输出 `{"event":"record", ...}` 主动事件，主进程转换为脚本 AST。主进程录制参数还包括 `mode`（`all` / `keyboard` / `mouse` / `mouseNoMove`，对应弹窗里的「录制命令」）；录到的鼠标移动统一写成 `moveMouseTo`。录制控制与键鼠后端无关，硬件在位或 Win32 降级时均可使用。
 
 参数说明：
 - `byname` 类命令的 `key` 为字符串，如 `"a"`, `"enter"`, `"ctrl"`, `"f1"`。两个后端支持同一套别名：`return→enter`、`escape→esc`、`del→delete`、`control/lctrl→ctrl`、`lshift→shift`、`lalt→alt`、`lwin/rwin→win`、`plus/minus/dot/comma→+/−/./,`。gbil 只有通用 Win 键，左右 Win（含 `byvalue` 的 `91`/`92`）都会映射到它；`byvalue` 类命令的 `key` 为整数（`presskeybyvalue` 在 Win32 后端按虚拟键码 VK 解释）
 - 鼠标按键 `mbtn`：1=左键，2=右键，3=中键。gbil SDK 的原生编号是 1=左键、2=中键、3=右键，因此 gbil 后端在调用 SDK 前会把中键与右键互换（包括 `ismousebuttonpressed`）；4/5 作为界面里的滚轮上/滚轮下，在分派层统一转成一次滚轮事件（滚轮没有按下/释放阶段，查询状态恒为 0），不会传给 SDK 变成侧键。上层脚本与脚本文件不需要区分后端
 - 滚轮 `z`：正数向上，负数向下（Win32 后端每格换算为 120）
-- 参数类命令的 `mind`/`maxd` 单位为毫秒，两个后端都在分派层钳制为 `mind>=0`、`maxd>=mind`，非法范围不会让 gbil 后端直接失败
+- 参数类命令的 `mind`/`maxd` 单位为毫秒，两个后端都在分派层钳制为 `mind>=0`、`maxd>=mind`，非法范围不会让 gbil 后端直接失败；脚本命令层另对 `setMouseMovementDelay` 限制 `mind>=4`（见下）
 - `setcasesensitive` 按布尔语义处理，任意非 0 值等价于 `1`；它只影响 `inputstring` 的字符大小写，不影响键名解析，`"A"` 与 `"a"` 始终表示同一个按键
 - `iskeypressedbyname` / `iskeypressedbyvalue` 两个后端都读取 Windows 全局按键状态（硬件 HID 事件也会更新该状态），不再让 gbil 只查询硬件自身状态
-- `setmousemovementspeed` 的 `speedvalue` 取 `1-10`（默认 `7`，等级越高越快），其他值返回 `0`；该速度等级只作用于绝对定位 `movemouseto` / `setmouseposition`，不影响相对移动
+- 三个延时设置命令（`setpresskeydelay`、`setinputstringintervaltime`、`setpressmousebuttondelay`）与 `setmousemovementdelay` 一样：`mind`/`maxd` 存为区间，实际使用时按 `mind + rand() % (maxd - mind)` **随机取值**（上界取不到；`mind == maxd` 时取固定值）。两个后端语义一致；Win32 不再对区间取平均值。
+- `setmousemovementdelay` 的 `mind`/`maxd` 是两次移动之间的**随机延时区间**（SDK 默认 4~8ms，无记忆）：两个后端都在区间内随机取值，Win32 每步取一次随机值。**脚本命令层限制 `mind>=4`**（参数弹窗输入最小值 4，执行期 `mind<4` 或 `maxd<mind` 直接报错）：Surface 实测 gbil 模式 2 在 `0~0`（3/3）、`0~1`（3/3）、`0~2`（2/3）会越界折返，`mind>=1`、`0~4`、`0~8` 及以上、`4~20`、`4~40`、`4~100` 均无越界；根因是最小延时允许为 0 时 `Sleep(0)` 让相对上报来不及消化（不是最大延时上限问题），因此只对下界做限制，不对 `maxd` 设上限。原生 RPC 层仍接受 0，方便底层对照测试。
+- `setmousemovementspeed` 的 `speedvalue` 取 `1-10`（默认 `7`，等级越高越快），其他值返回 `0`；反汇编确认该值**只作用于直线模式**（模式 1）的单步位移，贝塞尔与极速模式不读取它，也不影响相对移动。
+- **Win32 移动时长对齐**：gbil 的绝对移动每步有 HID 上报的固有耗时（Surface Book 实测 800px、delay=0 时直线 speed1 约 690~710ms、speed7 约 150ms、贝塞尔约 400~500ms、极速约 125ms），Win32 通过 `SendInput` 绝对移动（虚拟桌面归一化坐标，必要时回退 `SetCursorPos`）逐点移动光标，因此按模式注入每步固有耗时并用同一随机延时：直线随步幅变化（每步约 3.4~5.1ms，步幅越大越慢），贝塞尔约 10ms/步，极速约 16ms/步，收尾约 8ms。固有耗时用高精度可等待定时器等待——普通 `Sleep(3~5ms)` 在默认 15.6ms 时钟粒度的机器上会被放大到约 16ms（Surface 实测 Win32 慢约 3 倍）；延时部分仍走普通 `Sleep`，与 gbil 的延时行为一致。实测相同设置下两后端总耗时接近（Surface，模式 2 delay 4~8：Win32 约 1.07~1.18s，gbil 约 1.20s）。步数与轨迹公式按 DLL 反汇编标定：直线按最长轴分档并乘 `speed/10`（横轴主导及斜向 speed 1~10 有效，纵轴主导仅 1~5），贝塞尔按 `ceil(最长轴/19.2)` 并在起终点矩形内随机取控制点做二次贝塞尔（de Casteljau 两层、向零截断，循环 i=0..steps），极速按 `ceil(最长轴/127)`。
+- `setmouseposition` 仅保留在原生 API 层（脚本命令已合并入 `movemouseto`），与 SDK 文档口径一致：单接口设备效果等同 `movemouseto`；多接口设备按被控端是否支持绝对鼠标，分别采用复位到 `(0,0)` 后再移动或瞬间绝对定位。调用后鼠标当前位置即为设定位置。
 
 ## API 测试结论（2026-12-04）
 
@@ -372,10 +383,10 @@ const r = await window.easykm.startSelected()
 `2.1.1` 修复了 Win32 备用后端与 gbil 在参数语义和轨迹耗时上的差异：
 
 - **相对移动**：`movemouserelative` 立即生效，不再应用 `setmousemovementdelay`；速度等级仍只作用于绝对移动。
-- **按键延迟**：单独按下/释放不等待；`pressandreleasekey*` 只在按下与释放之间应用一次 `setpresskeydelay`。
-- **鼠标按键延迟**：单独按下/释放不等待；`pressandreleasemousebutton` 只在按下与释放之间应用一次 `setpressmousebuttondelay`。
+- **按键延迟**：单独按下/释放不等待；`pressandreleasekey*` 只在按下与释放之间应用一次 `setpresskeydelay`（按区间随机取值）。
+- **鼠标按键延迟**：单独按下/释放不等待；`pressandreleasemousebutton` 只在按下与释放之间应用一次 `setpressmousebuttondelay`（按区间随机取值）；`inputstring` 每个字符按下-释放间用一次 `setpresskeydelay`、字符之间用一次 `setinputstringintervaltime`。
 - **输入字符串**：`inputstring` 逐字符应用按键延迟和字符串间隔，与 gbil 的叠加方式一致。
-- **绝对移动轨迹**：Win32 根据路径长度和速度等级计算轨迹步数，并加入每步基础耗时；移动延迟为 `0` 时仍保留可感知的轨迹，不再因循环过快而视觉上接近瞬移。该模型是按实测标定的近似模拟，不保证与硬件逐帧完全一致。
+- **绝对移动轨迹**：Win32 按 SDK 反汇编结论复刻三种模式：直线模式按最长轴分档并受速度等级缩放，贝塞尔模式按 `最长轴/19.2` 计步并在矩形内取随机控制点做二次贝塞尔（与 gbil 相同的 de Casteljau 两层截断公式），极速模式每步最多 127px；单步位移按轴限幅 ±127，步间按移动延时随机 Sleep。Win32 移动光标使用 `SendInput` 绝对事件而不是 `SetCursorPos`：`SetCursorPos` 虽然能改变光标坐标，但不会向应用投递鼠标移动输入，画图等按住鼠标记录轨迹的应用收不到中间点，只会画出起点到终点的直线；改用 `SendInput` 后轨迹在画图类应用中可见。轨迹形状与耗时同类，随机控制点与硬件随机数不同，不保证逐帧完全一致。
 
 画圆脚本自身的 `wait` 合计约 `3238ms`。对齐前 gbil 总耗时约 `3795ms`、Win32 约 `3252ms`；差异主要来自 gbil 的绝对移动轨迹耗时。`2.1.1` 最终回归中 gbil 总耗时约 `3800ms`、Win32 约 `3856ms`，差距约 `56ms`（约 1.5%）；Win32 在保留可感知轨迹的同时继续使用 `SendInput`/`SetCursorPos` 实现。
 
@@ -442,12 +453,12 @@ C++ exe 是 Electron 的子进程，**没有独立的 launch 配置**（避免�
 | `npm run build:native` | Release | `src/native/build/` | 无 | 日常运行、打包 |
 | `npm run build:native:debug` | Debug | `src/native/build-debug/` | 有（PDB） | 断点调试 |
 
-主进程在开发模式下会**优先使用 Debug 构建**（若 `build-debug/` 存在），日志会打印 `[native] using DEBUG build (symbols available)`；否则回退到 Release。打包时始终使用 Release 产物，Debug 目录不会被打进包。
+主进程在开发模式下会在 `build-debug/` 与 `build/` 中**选择修改时间较新的构建**，日志会打印 `[native] using DEBUG|RELEASE build: <路径> (mtime ...)`；因此只重编一边也不会误用旧版。要确保 C++ 断点可用，请在启动前运行 `npm run build:native:debug`（它通常比 Release 新）。打包时始终使用 Release 产物，Debug 目录不会被打进包。
 
 调试步骤：
 
 1. **确认前置条件**：已安装 VS Code 的 C/C++ 扩展（`ms-vscode.cpptools`），且已执行过 **`npm run build:native:debug`** 生成带符号的 exe（这一步不能省，否则断点无效）。
-2. **启动 Electron**：终端运行 `npm run start`，它会自动拉起 Debug 版 `easymkm-native.exe`。看到日志 `[native] using DEBUG build` 和 `[native] ready, backend = ...` 说明带符号的 C++ 进程已就绪。
+2. **启动 Electron**：终端运行 `npm run start`，它会拉起最新构建的 `easymkm-native.exe`（通常为 Debug 版）。看到日志 `[native] using DEBUG build: ...` 和 `[native] ready, backend = ...` 说明带符号的 C++ 进程已就绪；若显示 `using RELEASE build`，说明 Debug 构建比 Release 旧，请重新执行 `npm run build:native:debug`。
 3. **附加调试器**：在 VS Code 左侧「运行和调试」面板的配置下拉框中选择 **`Native (attach)`**，按 F5。
 4. **选择进程**：弹出的「附加到进程」窗口顶部有一个搜索框（提示"进程名或 PID"）。**必须先在这里输入 `easymkm`**，列表会过滤出 `easymkm-native.exe`，选中它回车。
    - 不要直接翻列表找——进程按首字母排序，`easymkm-native.exe` 排在很后面。
@@ -542,7 +553,7 @@ Windows 10 1709 起，系统会按**光标所在显示器的缩放倍率**放大
 ### 修改 DPI/坐标相关代码时的注意点
 1. **旧脚本坐标会变**：在非 100% 缩放屏幕上用 3.4.0 及更早版本录制或手写的旧脚本，如果当时按 Win32 逻辑坐标保存（例如 200% 下用 750,500 表示屏幕中心），升级到物理坐标后需要重新录制或按缩放倍率换算；100% 缩放环境不受影响。
 2. **Win32 移动轨迹时长变长**：`movemouseto` / `setmouseposition` 的步数按距离计算，坐标变为物理像素后，200% 下相同屏幕比例的距离步数约翻倍，耗时会比旧 Win32 逻辑坐标行为更长；这是与 gbil 物理坐标对齐后的正常结果。
-3. **两版 native 都要重编**：DPI 感知调用随源码编译进 exe，改动后必须同时重新生成 `src/native/build`（Release）和 `src/native/build-debug`（Debug）；开发模式优先加载 Debug 版，未重编会出现“Debug 仍按旧坐标工作”的假象；打包始终使用 Release 版。若改用 manifest 方案，注意 CMake 自动生成的默认 manifest 可能导致 `CVT1100` 资源重复或 Debug 链接 `LNK1220`，不要同时用 `.rc` 嵌入 `RT_MANIFEST`。
+3. **两版 native 都要重编**：DPI 感知调用随源码编译进 exe，改动后必须同时重新生成 `src/native/build`（Release）和 `src/native/build-debug`（Debug）；开发模式会加载两者中修改时间较新的 exe（`initEasyKM.js` 打印 `using DEBUG/RELEASE build`），未重编的另一版会因时间较旧被忽略；打包始终使用 Release 版。若改用 manifest 方案，注意 CMake 自动生成的默认 manifest 可能导致 `CVT1100` 资源重复或 Debug 链接 `LNK1220`，不要同时用 `.rc` 嵌入 `RT_MANIFEST`。
 4. **混合缩放多屏要复测**：例如主屏 150% + 副屏 100%、副屏位于主屏左侧带负原点，应确认 `getvirtualscreen` / `freezescreen` 返回完整并集、整体视图点击定位与放大镜取色一致。
 5. **不要给 native 加回基于 Electron DIP 的坐标换算**：native 与 Electron 的坐标空间相互独立；取色窗口需要屏幕大小时统一走 native `getvirtualscreen`，渲染层只消费其返回的宽高。
 6. **保持不变的限制**：独占全屏 / DirectX / DRM 画面仍可能取不到真实像素；gbil 对负坐标的限制仍是独立问题，不会因 DPI 修改消失。
@@ -561,4 +572,5 @@ Windows 10 1709 起，系统会按**光标所在显示器的缩放倍率**放大
 7. **录制粒度**：录制只保留物理键鼠事件和绝对坐标采样，不保留鼠标中间轨迹；左右修饰键统一为 Shift/Ctrl/Alt 通用 VK，无法区分左右键。注入事件和录制热键不会进入脚本。
 8. **录制高权限窗口需要管理员权限**：录制依赖 `WH_KEYBOARD_LL` / `WH_MOUSE_LL` 全局钩子，受 Windows UIPI（用户界面特权隔离）约束。以普通权限运行时，无法接收完整性级别更高的窗口（例如以管理员身份运行的程序）的键鼠事件，表现为录制启动成功但捕捉不到操作、生成的脚本为空。以管理员身份启动 EasyKM 后即可正常录制这类窗口。打包版每次进程启动时通过 `whoami /groups` 检测完整性级别，非管理员启动会在主窗口弹出「当前以普通权限运行」提示并可选「以管理员模式重启」（取消 UAC 则保持现状；开发模式不弹提示，沿用启动开发环境的权限）；为不影响标准用户，不强制以管理员身份启动，也没有在打包清单中声明 `requireAdministrator`，录制弹窗中仍会给出风险提示。
 9. **非 100% 缩放下的旧脚本**：自 v3.4.x 起 native 声明 Per-Monitor V2 DPI 感知，全部坐标统一为物理像素；此前在缩放屏幕上按逻辑坐标保存的旧脚本可能偏移，需要重新录制或换算。详见「DPI 感知与坐标约定」。
-10. **混合缩放多屏 / 系统缩放运行中调整**：需在 100%/150%/200% 混合 DPI、副屏负坐标下复测取色与鼠标定位；独占全屏 / DirectX / DRM 取不到真实像素和 gbil 负坐标限制仍然存在。
+10. **长耗时命令与停止（cancel）**：native RPC 默认不再设置 5 秒请求超时——鼠标轨迹的耗时由「设置鼠标移动延迟」决定（例如最大值 800ms × 几十步可持续数十秒），固定超时会在命令正常执行时误报 `native request timeout`，脚本已报错但 native 仍在移动。native 的 stdin 改由独立读取线程处理：主线程执行长命令时，`cancel` 请求仍会被立即读取、响应并唤醒等待，因此按停止快捷键（默认 F8）或启动新脚本时能马上中断进行中的操作；`cancel` 按 stdin 到达顺序编号，只作用于它之前发出的命令，随后的 `releaseallkey` / `releaseallmousebutton` 清理请求不受影响。Win32 后端的移动/按键/字符串输入在步间等待中检查取消，停止后光标停在当前位置并跳过落到目标；gbil 后端的 SDK 是单次阻塞调用，无法打断 DLL 内部的逐步上报，`cancel` 在其返回后生效（不再做闭环收尾），因此硬件后端下停止一个极大延迟的移动可能要等当前这次移动结束。Surface 实测（win32、延迟 800ms）：发送 cancel 后约 2~3ms 返回，光标停在原地不再移动。
+11. **混合缩放多屏 / 系统缩放运行中调整**：需在 100%/150%/200% 混合 DPI、副屏负坐标下复测取色与鼠标定位；独占全屏 / DirectX / DRM 取不到真实像素和 gbil 负坐标限制仍然存在。

@@ -641,15 +641,26 @@ async function handleRecordingFinished(payload) {
   if (payload.error) message.error(payload.error)
 }
 
+// 删除确认弹框同一时间只保留一个：重复触发时先销毁旧弹框再打开新的。
+let deleteConfirmModal = null
+
 async function removeSelected() {
   const record = selected.value
   if (!record || editingDisabled.value) return
-  Modal.confirm({
+  if (deleteConfirmModal) {
+    const previous = deleteConfirmModal
+    deleteConfirmModal = null
+    try { previous.destroy() } catch (_) { /* 已关闭的实例忽略 */ }
+  }
+  const modal = Modal.confirm({
     title: `删除脚本“${record.name}”？`,
     content: '删除后无法恢复。',
     okText: '删除',
     okButtonProps: { danger: true },
     cancelText: '取消',
+    afterClose: () => {
+      if (deleteConfirmModal === modal) deleteConfirmModal = null
+    },
     onOk: async () => {
       try {
         const key = recordKey(record)
@@ -666,6 +677,7 @@ async function removeSelected() {
       }
     },
   })
+  deleteConfirmModal = modal
 }
 
 function notifyDirectInsert(definition, type) {

@@ -13,6 +13,7 @@
 // 处理，不暴露给 Electron。
 
 #include "backend.h"
+#include "cancellation.h"
 #include "gbil_api.h"
 #include "recorder.h"
 #include "screenColor.h"
@@ -21,10 +22,14 @@
 #include <fmt/core.h>
 #include <nlohmann/json.hpp>
 
+#include <atomic>
+#include <condition_variable>
+#include <deque>
 #include <iostream>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -480,8 +485,74 @@ bool dispatch(const std::string& method, const json& params, json& result) {
     if (method == "setpressmousebuttondelay"){ auto [mind, maxd] = normalizedDelayRange(params); result = b.setpressmousebuttondelay(mind, maxd); return true; }
     if (method == "setmousemovementdelay")   { auto [mind, maxd] = normalizedDelayRange(params); result = b.setmousemovementdelay(mind, maxd); return true; }
     if (method == "setmousemovementspeed")   { result = b.setmousemovementspeed(requireInt(params, "speedvalue")); return true; }
+    if (method == "setmousemovementmode")    {
+        // 两个后端都要求 1-3，越界直接失败，与 SDK「其他值无效」一致。
+        const int mode = requireInt(params, "mode");
+        if (mode < 1 || mode > 3) { result = 0; return true; }
+        result = b.setmousemovementmode(mode);
+        return true;
+    }
 
     return false;
+}
+
+// ── stdin 读取线程与请求队列 ────────────────────────────────
+struct QueuedRequest {
+    long long seq;
+    json id;
+    std::string method;
+    json params;
+};
+
+std::mutex g_queueMutex;
+std::condition_variable g_queueCv;
+std::deque<QueuedRequest> g_queue;
+bool g_inputClosed = false;
+std::atomic<long long> g_requestSeq{1};
+
+void stdinReaderLoop() {
+    std::string line;
+    while (std::getline(std::cin, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.empty()) continue;
+
+        json req;
+        try {
+            req = json::parse(line);
+        } catch (const std::exception& e) {
+            respond(json(nullptr), false, std::string("invalid json: ") + e.what());
+            continue;
+        }
+        if (!req.contains("method")) {
+            respond(req.value("id", json(nullptr)), false, std::string("missing method"));
+            continue;
+        }
+
+        const long long seq = g_requestSeq.fetch_add(1, std::memory_order_relaxed);
+        try {
+            const std::string method = req["method"].get<std::string>();
+            const json id = req.value("id", json(nullptr));
+            const json params = req.value("params", json::object());
+            if (method == "cancel") {
+                // 立即生效、立即响应，不进入队列等待当前命令结束。
+                cancellation::request(seq);
+                respond(id, true, true);
+                continue;
+            }
+            {
+                std::lock_guard<std::mutex> lock(g_queueMutex);
+                g_queue.push_back(QueuedRequest{seq, id, method, params});
+            }
+            g_queueCv.notify_one();
+        } catch (const std::exception& e) {
+            respond(req.value("id", json(nullptr)), false, std::string("invalid request: ") + e.what());
+        }
+    }
+    {
+        std::lock_guard<std::mutex> lock(g_queueMutex);
+        g_inputClosed = true;
+    }
+    g_queueCv.notify_one();
 }
 
 } // namespace
@@ -537,39 +608,35 @@ int main(int argc, char** argv) {
     recorder::setEmitCallback(writeLine);
 
     // ── stdin/stdout JSON-RPC 长驻循环 ────────────────────
-    std::string line;
-    while (std::getline(std::cin, line)) {
-        if (line.empty()) continue;
+    // stdin 由独立线程读取：主线程执行长命令（带大延时的鼠标轨迹、字符串输入等）
+    // 时，后面的 cancel 请求仍能被立刻读到并置位取消标志，从而中断正在进行的操作；
+    // 其它请求进入队列，等当前命令结束后按顺序执行。
+    std::thread reader(stdinReaderLoop);
+    reader.detach();
 
-        json req;
-        try {
-            req = json::parse(line);
-        } catch (const std::exception& e) {
-            respond(json(nullptr), false, std::string("invalid json: ") + e.what());
-            continue;
+    for (;;) {
+        QueuedRequest req;
+        {
+            std::unique_lock<std::mutex> lock(g_queueMutex);
+            g_queueCv.wait(lock, [] { return !g_queue.empty() || g_inputClosed; });
+            if (g_queue.empty()) break;
+            req = std::move(g_queue.front());
+            g_queue.pop_front();
         }
 
-        if (!req.contains("method")) {
-            respond(req.value("id", json(nullptr)), false, std::string("missing method"));
-            continue;
-        }
-
-        const std::string method = req["method"].get<std::string>();
-        const json id = req.value("id", json(nullptr));
-        const json params = req.value("params", json::object());
-
-        if (method == "shutdown") {
+        if (req.method == "shutdown") {
             std::string recorderError;
             recorder::stop(recorderError);
-            respond(id, true, true);
+            respond(req.id, true, true);
             break;
         }
 
+        cancellation::beginCommand(req.seq);
         json result;
-        if (dispatch(method, params, result)) {
-            respond(id, true, result);
+        if (dispatch(req.method, req.params, result)) {
+            respond(req.id, true, result);
         } else {
-            respond(id, false, "unknown method: " + method);
+            respond(req.id, false, "unknown method: " + req.method);
         }
     }
 

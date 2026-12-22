@@ -53,4 +53,16 @@ export function validateField(field, params) {
       throw new Error('lastResult 是内置名称，不能作为变量名')
     }
   }
+  if (field.coordObject) {
+    let coord
+    try {
+      coord = JSON.parse(String(value ?? '').trim())
+    } catch (_) {
+      throw new Error(`${field.label}必须是合法 JSON，如 {"x": 100, "y": 200}`)
+    }
+    if (!coord || typeof coord !== 'object' || Array.isArray(coord)
+      || !Number.isInteger(coord.x) || !Number.isInteger(coord.y)) {
+      throw new Error(`${field.label}需包含整数 x、y，如 {"x": 100, "y": 200}`)
+    }
+  }
 }
