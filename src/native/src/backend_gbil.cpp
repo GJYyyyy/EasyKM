@@ -178,6 +178,10 @@ class GbilBackend final : public Backend {
 public:
     const char* name() const override { return "gbil"; }
 
+    // 记录当前移动模式：gbil SDK 的 mode2 在某个轴计数位移为 0（纯水平/纯垂直）时
+    // 会在 DLL 内触发整数除零崩溃，movemouseto 需要据此做保护。
+    int movementMode_ = 1;
+
     int presskeybyname(const std::string& key) override          { return gbilApi().presskeybyname(toGbilKeyName(key).c_str()); }
     int presskeybyvalue(int key) override {
         // gbil SDK 不支持右 Win 专用键（VK_RWIN），退回通用 Win 键。
@@ -253,12 +257,23 @@ public:
         // gbil 的绝对定位是开环实现：读取当前位置算差值，再分批发相对计数。
         // 高缩放时把目标换成“计数坐标”，抵消 Windows 按缩放倍率对相对输入的
         // 放大（保留 gbil 的轨迹/速度/延迟逻辑）；100% 缩放下仍按原值转发。
-        const int tx = scale > 1.0
+        int tx = scale > 1.0
             ? p.x + static_cast<int>(std::lround(static_cast<double>(x - p.x) / scale))
             : x;
-        const int ty = scale > 1.0
+        int ty = scale > 1.0
             ? p.y + static_cast<int>(std::lround(static_cast<double>(y - p.y) / scale))
             : y;
+        // gbil SDK mode2 在水平或垂直直线移动（任一轴计数差为 0）时 DLL 内部除零崩溃
+        // （实测 0xC0000094）。该轴偏移 1 个计数走一条极接近直线的弧线，随后仍由
+        // settleToPhysicalTarget 按原目标坐标精确收尾，避免调用方脚本直接中断。
+        if (movementMode_ == 2) {
+            const int screenRight = ::GetSystemMetrics(SM_XVIRTUALSCREEN)
+                + ::GetSystemMetrics(SM_CXVIRTUALSCREEN) - 1;
+            const int screenBottom = ::GetSystemMetrics(SM_YVIRTUALSCREEN)
+                + ::GetSystemMetrics(SM_CYVIRTUALSCREEN) - 1;
+            if (tx == p.x) tx += (x < screenRight ? 1 : -1);
+            if (ty == p.y) ty += (y < screenBottom ? 1 : -1);
+        }
 
         // 注意：硬件后端的 SDK 调用是单次阻塞调用，cancel 只能在其返回后生效，
         // 无法打断 DLL 内部的逐步上报；返回后若已取消则不再做闭环收尾。
@@ -291,7 +306,11 @@ public:
     int setpressmousebuttondelay(int mind, int maxd) override    { return gbilApi().setpressmousebuttondelay(mind, maxd); }
     int setmousemovementdelay(int mind, int maxd) override       { return gbilApi().setmousemovementdelay(mind, maxd); }
     int setmousemovementspeed(int speedvalue) override           { return gbilApi().setmousemovementspeed(speedvalue); }
-    int setmousemovementmode(int mode) override                   { return gbilApi().setmousemovementmode(mode); }
+    int setmousemovementmode(int mode) override {
+        const int result = gbilApi().setmousemovementmode(mode);
+        if (result > 0) movementMode_ = mode;
+        return result;
+    }
 };
 
 Backend* createGbilBackend() { return new GbilBackend(); }

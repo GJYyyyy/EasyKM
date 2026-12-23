@@ -23,6 +23,8 @@ const emit = defineEmits(['close', 'save'])
 const params = ref({})
 const moveMode = ref('moveMouseTo')
 const activeTemplateField = ref('message')
+const windowList = ref([])
+const windowsLoading = ref(false)
 const definition = computed(() => getCommandDefinition(props.command?.type))
 const moveModeOption = computed(() => {
   if (!definition.value?.modeSelector) return null
@@ -59,7 +61,86 @@ function filterVariableOption(input, option) {
   return String(option?.value ?? option?.label ?? '').toLowerCase().includes(keyword)
 }
 
-const visibleFields = computed(() => getVisibleFields(definition.value?.fields, params.value))
+function normalizeWindowList(list) {
+  return (Array.isArray(list) ? list : [])
+    .map((item) => ({ ...item, hwnd: Number(item.hwnd) || 0 }))
+    .filter((item) => item.hwnd)
+    .sort((a, b) => {
+      const proc = String(a.processName || '').localeCompare(String(b.processName || ''), 'zh-CN')
+      if (proc !== 0) return proc
+      return String(a.title || '').localeCompare(String(b.title || ''), 'zh-CN')
+    })
+}
+
+function windowOptionLabel(item) {
+  const title = item.title || '(无标题)'
+  const proc = item.processName || '未知进程'
+  return `${title} — ${proc}${item.minimized ? '（已最小化）' : ''}`
+}
+
+const windowOptions = computed(() => {
+  const options = windowList.value.map((item) => ({ value: Number(item.hwnd), label: windowOptionLabel(item) }))
+  const name = String(params.value.windowName ?? '').trim()
+  if (!name) return options
+  const proc = String(params.value.windowProcess ?? '').trim()
+  const matched = windowList.value.some((item) => item.title === name && (!proc || item.processName === proc))
+  if (!matched) {
+    options.unshift({ value: '__saved__', label: `${name}${proc ? ` — ${proc}` : ''}（当前未找到）` })
+  }
+  return options
+})
+
+const selectedWindowValue = computed(() => {
+  const name = String(params.value.windowName ?? '').trim()
+  if (!name) return undefined
+  const proc = String(params.value.windowProcess ?? '').trim()
+  const matched = windowList.value.find((item) => item.title === name && (!proc || item.processName === proc))
+  return matched ? Number(matched.hwnd) : '__saved__'
+})
+
+function onWindowSelectChange(value) {
+  if (value === '__saved__') return
+  const item = windowList.value.find((entry) => Number(entry.hwnd) === Number(value))
+  if (!item) return
+  // 参数只保存窗口名（标题）与进程名，不保存句柄；运行时按窗口名重新查找。
+  params.value.windowName = item.title || ''
+  params.value.windowProcess = item.processName || ''
+}
+
+async function refreshWindows() {
+  if (windowsLoading.value) return
+  windowsLoading.value = true
+  try {
+    const ret = await window.easykm.listPickerWindows()
+    if (ret && ret.ok) windowList.value = normalizeWindowList(ret.windows)
+  } catch (_) {
+    // 列表加载失败时保留已保存窗口名的占位选项，不阻塞保存。
+  } finally {
+    windowsLoading.value = false
+  }
+}
+
+function ensureWindows() {
+  if (!windowList.value.length) refreshWindows()
+}
+
+const activeFields = computed(() => definition.value?.fields)
+const visibleFields = computed(() => {
+  const fields = getVisibleFields(activeFields.value, params.value)
+  if (!definition.value?.modeSelector) return fields
+  // 同一套坐标字段在三种移动方式下含义不同，标签按当前方式显示（基点与落点偏移由全局命令设置）。
+  const labels = {
+    moveMouseTo: ['X 坐标', 'Y 坐标'],
+    moveMouseRelative: ['X 位移', 'Y 位移'],
+    moveMouseRelativeToBase: ['相对点 X 偏移', '相对点 Y 偏移'],
+  }[moveMode.value]
+  if (!labels) return fields
+  return fields.map((field) => {
+    if (field.key === 'x') return { ...field, label: labels[0] }
+    if (field.key === 'y') return { ...field, label: labels[1] }
+    return field
+  })
+})
 const inputFields = computed(() => visibleFields.value.filter((field) => field.type !== 'warning'))
 const warningFields = computed(() => visibleFields.value.filter((field) => field.type === 'warning'))
 // 条件命令（if/ifElse/while）的字段带 column 标记，弹窗用左/中/右三栏 + divider 展示。
@@ -100,6 +181,14 @@ watch(() => props.open, async (open) => {
   if (definition.value?.fields.some((field) => field.key === 'coordSource') && !params.value.coordSource) {
     params.value.coordSource = 'literal'
   }
+  if (props.command?.type === 'getWindowBase' && params.value.windowProcess === undefined) {
+    params.value.windowProcess = ''
+  }
+  // 打开含窗口选择字段的弹窗时重新加载当前窗口列表。
+  if ((definition.value?.fields || []).some((field) => field.type === 'windowSelect')) {
+    windowList.value = []
+    refreshWindows()
+  }
   // 兼容旧脚本：颜色相似条件早期没有容差字段，补默认值与执行器保持一致。
   if (params.value.tolerance === undefined && ['colorSimilar', 'colorNotSimilar'].includes(params.value.operator)) {
     params.value.tolerance = 10
@@ -123,9 +212,19 @@ function submit() {
     if (params.value.mind !== undefined && Number(params.value.mind) > Number(params.value.maxd)) {
       throw new Error('最小延迟不能大于最大延迟')
     }
+    if (params.value.minPx !== undefined && Number(params.value.minPx) > Number(params.value.maxPx)) {
+      throw new Error('最小过冲距离不能大于最大过冲距离')
+    }
     const result = cloneCommand(props.command)
     if (definition.value?.modeSelector) result.type = moveMode.value
     result.params = { ...params.value }
+    // 基点和落点偏移已改为脚本级全局命令，编辑旧脚本时清掉曾保存在移动命令内的对应参数。
+    for (const key of ['baseCoordSource', 'baseX', 'baseY', 'baseCoordVariable', 'baseCoordObject', 'targetJitter']) {
+      delete result.params[key]
+    }
+    if (result.type === 'getWindowBase' && result.params.windowProcess === undefined) {
+      result.params.windowProcess = ''
+    }
     emit('save', result)
   } catch (err) {
     message.error(err.message || String(err))
@@ -220,6 +319,19 @@ function submit() {
                   {{ option.label }}
                 </a-select-option>
               </a-select>
+              <a-select
+                v-else-if="field.type === 'windowSelect'"
+                :value="selectedWindowValue"
+                :options="windowOptions"
+                :loading="windowsLoading"
+                show-search
+                option-filter-prop="label"
+                :dropdown-match-select-width="false"
+                placeholder="输入窗口名搜索并选择"
+                style="width: 100%"
+                @focus="ensureWindows"
+                @change="onWindowSelectChange"
+              />
               <a-select
                 v-else-if="field.type === 'variable' && !field.allowCreate"
                 v-model:value="params[field.key]"

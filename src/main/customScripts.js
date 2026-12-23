@@ -37,11 +37,12 @@ const VALID_COMMAND_TYPES = new Set([
     'keyPress', 'keyDown', 'keyUp', 'releaseAllKeys', 'inputString',
     // 鼠标：主动操作鼠标
     'mouseClick', 'mouseDown', 'mouseUp', 'releaseAllMouseButtons',
-    'moveMouseTo', 'moveMouseRelative', 'mouseWheel',
+    'moveMouseTo', 'moveMouseRelative', 'moveMouseRelativeToBase', 'mouseWheel',
     // 其它 / 脚本级：查询、配置与流程控制
     'wait', 'isKeyPressed', 'isMouseButtonPressed', 'getMouseX', 'getMouseY',
-    'getCapsLock', 'getNumLock', 'getPixelColor', 'setCaseSensitive', 'setKeyDelay',
-    'setInputStringInterval', 'setMouseButtonDelay', 'setMouseMovementDelay', 'setMouseMovementSpeed', 'setMouseMovementMode',
+    'getCapsLock', 'getNumLock', 'getWindowBase', 'getPixelColor', 'setCaseSensitive', 'setKeyDelay',
+    'setInputStringInterval', 'setMouseButtonDelay', 'setMouseMovementDelay', 'setMouseMovementSpeed', 'setMouseMovementMode', 'setMouseOvershoot',
+    'setBaseCoord', 'setMouseJitter',
     // 编程命令：变量、判断、循环、分支与输出弹窗
     'if', 'ifElse', 'switch', 'while', 'for', 'break', 'continue', 'setVariable', 'showInfo', 'showConfirm', 'showInput',
 ]);

@@ -18,7 +18,28 @@ const DEFAULT_KEY_CONFIG = {
     durationMs: 5000,
 };
 
+// 与 SDK 文档一致的键鼠参数默认值。脚本未添加对应参数命令时也按这些值运行：
+// 每次自定义脚本开始执行前先重置为默认值，脚本里的参数命令再按需覆盖。
+const SCRIPT_DEFAULT_NATIVE_PARAMS = [
+    { method: 'setpresskeydelay', params: { mind: 30, maxd: 100 } },
+    { method: 'setinputstringintervaltime', params: { mind: 60, maxd: 200 } },
+    { method: 'setpressmousebuttondelay', params: { mind: 30, maxd: 100 } },
+    { method: 'setmousemovementdelay', params: { mind: 4, maxd: 8 } },
+    { method: 'setmousemovementspeed', params: { speedvalue: 7 } },
+    { method: 'setmousemovementmode', params: { mode: 1 } },
+];
+
 const VALID_SCRIPTS = new Set(['spamMouseClick', 'spamKeyPress']);
+const crypto = require('node:crypto');
+
+// [min, max] 闭区间随机整数（加密强随机源）。
+function randomIntInclusive(min, max) {
+    const lo = Number(min);
+    const hi = Number(max);
+    if (!Number.isFinite(lo) || !Number.isFinite(hi)) return 0;
+    if (hi <= lo) return Math.trunc(lo);
+    return crypto.randomInt(Math.trunc(lo), Math.trunc(hi) + 1);
+}
 
 function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = null, options = {}) {
     const requestDialog = options.requestDialog || null;
@@ -252,8 +273,15 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
             current.timer = setTimeout(tick, config.intervalMs);
         };
 
-        waitForStartDelay(config.delayMs, token).then((ready) => {
+        waitForStartDelay(config.delayMs, token).then(async (ready) => {
             if (!ready || !current || current.token !== token) return;
+            // 内置连点脚本也先从文档默认参数开始，避免受上一份自定义脚本遗留的延时设置影响。
+            const defaultsApplied = await applyScriptDefaultParams({ aborted: false });
+            if (!current || current.token !== token) return;
+            if (!defaultsApplied.ok) {
+                stopCurrent('error', defaultsApplied.error);
+                return;
+            }
             tick();
             if (config.durationMs > 0) {
                 current.durationTimer = setTimeout(() => {
@@ -487,6 +515,8 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
     const CONDITION_QUERY_TYPES = new Set([
         'getMouseX', 'getMouseY', 'getCapsLock', 'getNumLock',
         'isKeyPressed', 'isMouseButtonPressed', 'getPixelColor',
+        // getWindowBase 只用于「设置变量」的即时查询命令（会按需还原最小化窗口）。
+        'getWindowBase',
     ]);
 
     async function executeQueryCommand(type, params, signal, context) {
@@ -499,6 +529,10 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
             queryParams.coordX = params.coordX;
             queryParams.coordY = params.coordY;
             queryParams.coordVariable = params.coordVariable;
+        }
+        if (type === 'getWindowBase') {
+            queryParams.windowName = params.windowName;
+            queryParams.windowProcess = params.windowProcess;
         }
         // 直接调用 executeCommand，不写 lastResult，保持查询为纯读取。
         return await executeCommand({ type, params: queryParams }, signal, context);
@@ -656,17 +690,17 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
 
     // 移动鼠标坐标解析：兼容旧脚本的 x/y 数字，并支持坐标变量（{x,y} 对象）
     // 与坐标对象字面量（JSON 文本）。统一返回 { ok, value:{x,y} }。
-    function resolveMoveCoords(params, context) {
+    function resolveMoveCoords(params, context, label = '坐标') {
         const source = params.coordSource || 'literal';
         if (source === 'variable') {
             const name = String(params.coordVariable ?? '').trim();
-            if (!isValidVariableName(name)) return fail('坐标变量名不合法');
+            if (!isValidVariableName(name)) return fail(`${label}变量名不合法`);
             if (!Object.prototype.hasOwnProperty.call(context.variables, name)) {
-                return fail(`坐标变量 ${name} 未定义`);
+                return fail(`${label}变量 ${name} 未定义`);
             }
             const coord = context.variables[name];
             if (!isCoordObject(coord)) {
-                return fail(`坐标变量 ${name} 不是有效坐标对象（需含整数 x、y）`);
+                return fail(`${label}变量 ${name} 不是有效坐标对象（需含整数 x、y）`);
             }
             return ok({ x: coord.x, y: coord.y });
         }
@@ -675,15 +709,169 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
             try {
                 coord = JSON.parse(String(params.coordObject ?? '').trim());
             } catch (_) {
-                return fail('坐标对象格式不合法，应为 {"x": 100, "y": 200}');
+                return fail(`${label}对象格式不合法，应为 {"x": 100, "y": 200}`);
             }
             if (!isCoordObject(coord)) {
-                return fail('坐标对象需包含整数 x、y，如 {"x": 100, "y": 200}');
+                return fail(`${label}对象需包含整数 x、y，如 {"x": 100, "y": 200}`);
             }
             return ok({ x: coord.x, y: coord.y });
         }
-        if (source !== 'literal') return fail(`未知坐标来源: ${source}`);
+        if (source !== 'literal') return fail(`未知${label}来源: ${source}`);
         return ok({ x: requireNumber(params.x, 'x'), y: requireNumber(params.y, 'y') });
+    }
+
+    // 获取虚拟桌面矩形（物理像素）并缓存到脚本运行上下文；失败返回 null。
+    async function getVirtualScreenRect(context) {
+        if (context.virtualScreen) return context.virtualScreen;
+        const ret = await callNative('getvirtualscreen');
+        const v = ret.ok && ret.value;
+        if (!v || !Number.isFinite(Number(v.width)) || !Number.isFinite(Number(v.height))) return null;
+        context.virtualScreen = {
+            x: Number(v.originX) || 0,
+            y: Number(v.originY) || 0,
+            w: Number(v.width),
+            h: Number(v.height),
+        };
+        return context.virtualScreen;
+    }
+
+    // 落点随机偏移：以 (x, y) 为圆心、radius（全局设置，默认 0）为半径的圆内均匀取整数偏移点。
+    // 用拒绝采样保证 dx^2+dy^2 <= radius^2，结果钳制在虚拟桌面内。
+    async function jitterMoveTarget(x, y, rawRadius, context) {
+        const radius = rawRadius === undefined || rawRadius === null || rawRadius === '' ? 0 : Number(rawRadius);
+        if (!Number.isInteger(radius) || radius < 0) {
+            return fail('落点随机偏移半径必须是非负整数（像素）');
+        }
+        if (radius === 0) return ok({ x, y });
+        let offset = { x: 0, y: 0 };
+        for (let i = 0; i < 128; i += 1) {
+            const dx = randomIntInclusive(-radius, radius);
+            const dy = randomIntInclusive(-radius, radius);
+            if (dx * dx + dy * dy <= radius * radius) {
+                offset = { x: dx, y: dy };
+                break;
+            }
+        }
+        let tx = x + offset.x;
+        let ty = y + offset.y;
+        const screen = await getVirtualScreenRect(context);
+        if (screen) {
+            tx = Math.min(screen.x + screen.w - 1, Math.max(screen.x, tx));
+            ty = Math.min(screen.y + screen.h - 1, Math.max(screen.y, ty));
+        }
+        return ok({ x: tx, y: ty });
+    }
+
+    // 「移动鼠标到」的共用执行：接收已解析好的绝对坐标并交给 native。
+    // 「相对移动鼠标（相对基点）」先把基点坐标 + 相对点偏移换算成绝对坐标，再走同一个入口，
+    // 保证轨迹、移动延时、速度与模式与「移动鼠标到」共用同一实现。
+    // 过冲修正仅在当前移动模式为贝塞尔曲线（模式 2）且已开启时生效：拆为两段
+    // 「移动鼠标到」——先到起点→终点延长线后方随机的过冲点，再回拉到目标点；
+    // 每段都走现成的 movemouseto（两段各自生成贝塞尔轨迹），距离受行程一半与屏幕边界约束。
+    async function executeMoveMouseTo(x, y, context, signal) {
+        const overshoot = context && context.overshoot;
+        if (overshoot && overshoot.enabled && context.movementMode === 2
+            && overshoot.maxPx > 0 && !(signal && signal.aborted)) {
+            const rx = await callNative('getmousex');
+            const ry = rx.ok ? await callNative('getmousey') : rx;
+            const sx = rx.ok ? Number(rx.value) : NaN;
+            const sy = ry.ok ? Number(ry.value) : NaN;
+            if (Number.isFinite(sx) && Number.isFinite(sy)) {
+                const vx = x - sx;
+                const vy = y - sy;
+                const dist = Math.hypot(vx, vy);
+                if (dist >= 4) {
+                    const maxByDist = Math.max(1, Math.floor(dist * 0.5));
+                    const maxD = Math.min(overshoot.maxPx, maxByDist);
+                    const minD = Math.min(Math.max(1, overshoot.minPx), maxD);
+                    let d = randomIntInclusive(minD, maxD);
+                    const ux = vx / dist;
+                    const uy = vy / dist;
+                    const screen = await getVirtualScreenRect(context);
+                    let ox = Math.round(x + ux * d);
+                    let oy = Math.round(y + uy * d);
+                    while (d > 0 && screen
+                        && (ox < screen.x || ox > screen.x + screen.w - 1
+                            || oy < screen.y || oy > screen.y + screen.h - 1)) {
+                        d -= 1;
+                        ox = Math.round(x + ux * d);
+                        oy = Math.round(y + uy * d);
+                    }
+                    if (d >= 1 && (ox !== x || oy !== y) && !(signal && signal.aborted)) {
+                        await callNative('movemouseto', { x: ox, y: oy });
+                        if (signal && signal.aborted) return ok(0);
+                        return await callNative('movemouseto', { x, y });
+                    }
+                }
+            }
+        }
+        return await callNative('movemouseto', { x, y });
+    }
+
+    // 目标窗口查找：与参数弹窗的窗口列表保持同样排序（进程名、标题），按保存的窗口名匹配，
+    // 同标题优先匹配保存时的进程名，找不到再退回标题包含匹配；仍找不到返回 null。
+    function normalizeWindowList(list) {
+        return (Array.isArray(list) ? list : [])
+            .map((item) => ({
+                hwnd: Number(item && item.hwnd) || 0,
+                title: String((item && item.title) ?? ''),
+                processName: String((item && item.processName) ?? ''),
+                minimized: !!(item && item.minimized),
+            }))
+            .filter((item) => item.hwnd)
+            .sort((a, b) => {
+                const proc = a.processName.localeCompare(b.processName, 'zh-CN');
+                if (proc !== 0) return proc;
+                return a.title.localeCompare(b.title, 'zh-CN');
+            });
+    }
+
+    function pickWindowByName(windows, title, processName) {
+        const wanted = String(title ?? '').trim();
+        if (!wanted) return null;
+        const procWanted = String(processName ?? '').trim();
+        const sameProc = (w) => !procWanted || w.processName === procWanted;
+        const exact = windows.filter((w) => w.title === wanted);
+        const exactProc = exact.find(sameProc);
+        if (exactProc) return exactProc;
+        if (exact.length) return exact[0];
+        const lower = wanted.toLowerCase();
+        const contained = windows.filter((w) => w.title.toLowerCase().includes(lower));
+        const containedProc = contained.find(sameProc);
+        return containedProc || contained[0] || null;
+    }
+
+    // 「获取窗口基点」：按窗口名实时查找窗口并返回可见外框左上角 {x,y}（物理像素）。
+    // 最小化时先尝试还原，还原失败或窗口不存在则报错中止脚本。
+    async function getWindowBaseCoord(params, signal) {
+        const title = String(params.windowName ?? params.windowTitle ?? '').trim();
+        const processName = String(params.windowProcess ?? '').trim();
+        if (!title) return fail('请选择目标窗口');
+        const listed = await callNative('listwindows');
+        if (!listed.ok) return fail(`获取窗口列表失败：${listed.error || ''}`);
+        const windows = normalizeWindowList(listed.value && listed.value.windows);
+        const found = pickWindowByName(windows, title, processName);
+        if (!found) return fail(`未找到目标窗口：${title}`);
+        let info = await callNative('getwindowinfo', { hwnd: found.hwnd });
+        if (!info.ok) return fail('目标窗口不存在或已关闭');
+        if (info.value && info.value.minimized) {
+            const restored = await callNative('windowstate', { hwnd: found.hwnd, state: 'restore' });
+            if (!restored.ok) return fail('目标窗口已最小化且还原失败');
+            for (let i = 0; i < 20; i += 1) {
+                await waitMs(30, signal);
+                if (signal && signal.aborted) return fail('脚本已停止');
+                info = await callNative('getwindowinfo', { hwnd: found.hwnd });
+                if (!info.ok) return fail('目标窗口不存在或已关闭');
+                if (!info.value || !info.value.minimized) break;
+            }
+            if (!info.ok) return fail('目标窗口不存在或已关闭');
+            if (info.value && info.value.minimized) return fail('目标窗口已最小化且还原失败');
+        }
+        const rect = info.value && info.value.rect;
+        const bx = Number(rect && rect.x);
+        const by = Number(rect && rect.y);
+        if (!Number.isFinite(bx) || !Number.isFinite(by)) return fail('无法读取目标窗口基点');
+        return ok({ x: Math.round(bx), y: Math.round(by) });
     }
 
     async function executeCommand(command, signal, context) {
@@ -722,8 +910,32 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
                 case 'moveMouseRelative': {
                     const coord = resolveMoveCoords(p, context);
                     if (!coord.ok) return coord;
-                    const method = command.type === 'moveMouseTo' ? 'movemouseto' : 'movemouserelative';
-                    return await callNative(method, { x: coord.value.x, y: coord.value.y });
+                    if (command.type === 'moveMouseRelative') {
+                        return await callNative('movemouserelative', { x: coord.value.x, y: coord.value.y });
+                    }
+                    const target = await jitterMoveTarget(coord.value.x, coord.value.y, context.jitterRadius, context);
+                    if (!target.ok) return target;
+                    return await executeMoveMouseTo(target.value.x, target.value.y, context, signal);
+                }
+                case 'moveMouseRelativeToBase': {
+                    // 基点由全局「设置鼠标基点」设置，本命令只提供相对点坐标。
+                    if (!context.baseCoord) {
+                        return fail('未设置鼠标基点，请先执行「设置鼠标基点」命令');
+                    }
+                    const offset = resolveMoveCoords(p, context, '相对点');
+                    if (!offset.ok) return offset;
+                    if (!Number.isInteger(offset.value.x) || !Number.isInteger(offset.value.y)) {
+                        return fail('相对点偏移必须是整数');
+                    }
+                    // 目标 = 已设基点 + 相对点偏移；落点随机偏移取自全局设置，再走「移动鼠标到」共用的执行入口。
+                    const target = await jitterMoveTarget(
+                        context.baseCoord.x + offset.value.x,
+                        context.baseCoord.y + offset.value.y,
+                        context.jitterRadius,
+                        context,
+                    );
+                    if (!target.ok) return target;
+                    return await executeMoveMouseTo(target.value.x, target.value.y, context, signal);
                 }
                 case 'mouseWheel':
                     return await callNative('movemousewheel', { z: requireNumber(p.z, 'z') });
@@ -742,6 +954,8 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
                     return await callNative('getmousex');
                 case 'getMouseY':
                     return await callNative('getmousey');
+                case 'getWindowBase':
+                    return await getWindowBaseCoord(p, signal);
                 case 'getCapsLock':
                     return await callNative('getcapslock');
                 case 'getNumLock':
@@ -795,8 +1009,40 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
                 }
                 case 'setMouseMovementSpeed':
                     return await callNative('setmousemovementspeed', { speedvalue: requireNumber(p.speedvalue, 'speedvalue') });
-                case 'setMouseMovementMode':
-                    return await callNative('setmousemovementmode', { mode: requireNumber(p.mode, 'mode') });
+                case 'setBaseCoord': {
+                    const base = resolveMoveCoords(p, context, '基点');
+                    if (!base.ok) return base;
+                    if (!Number.isInteger(base.value.x) || !Number.isInteger(base.value.y)) {
+                        return fail('基点坐标必须是整数');
+                    }
+                    context.baseCoord = { x: base.value.x, y: base.value.y };
+                    return ok({ x: base.value.x, y: base.value.y });
+                }
+                case 'setMouseJitter': {
+                    const radius = requireNumber(p.radius, 'radius');
+                    if (!Number.isInteger(radius) || radius < 0) {
+                        return fail('落点随机偏移半径必须是非负整数（像素）');
+                    }
+                    context.jitterRadius = radius;
+                    return ok({ radius });
+                }
+                case 'setMouseMovementMode': {
+                    const mode = requireNumber(p.mode, 'mode');
+                    const res = await callNative('setmousemovementmode', { mode });
+                    if (res.ok) context.movementMode = mode;
+                    return res;
+                }
+                case 'setMouseOvershoot': {
+                    const enabled = Number(p.enabled) !== 0;
+                    const minPx = requireNumber(p.minPx, 'minPx');
+                    const maxPx = requireNumber(p.maxPx, 'maxPx');
+                    if (!Number.isInteger(minPx) || !Number.isInteger(maxPx) || minPx < 0 || maxPx < 0) {
+                        return fail('过冲距离必须是非负整数（像素）');
+                    }
+                    if (minPx > maxPx) return fail('最小过冲距离不能大于最大过冲距离');
+                    context.overshoot = { enabled, minPx, maxPx };
+                    return ok({ enabled, minPx, maxPx });
+                }
 
                 // 编程命令：变量与输出弹窗
                 case 'setVariable': {
@@ -924,14 +1170,34 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
         return { status: 'normal' };
     }
 
+    async function applyScriptDefaultParams(signal) {
+        for (const item of SCRIPT_DEFAULT_NATIVE_PARAMS) {
+            if (signal.aborted) return fail('脚本已停止');
+            const res = await callNative(item.method, item.params);
+            if (!res.ok) return fail(`应用默认参数失败（${item.method}）：${res.error || ''}`);
+        }
+        return ok(true);
+    }
+
     async function runCustomScript(record, signal, token) {
         const settings = customScripts.normalizeSettings(record.settings);
         const ready = await waitForStartDelay(settings.delayMs, token);
         if (!ready || signal.aborted) return { status: 'cancelled' };
-        // 变量表与 lastResult 每次运行重置一次；脚本级循环内共享同一份。
+        // 每次运行都从文档默认参数开始，避免上一份脚本遗留的参数影响本次运行；
+        // 脚本内显式添加的参数命令会在后续执行时覆盖这里设置的默认值。
+        const defaultsApplied = await applyScriptDefaultParams(signal);
+        if (signal.aborted) return { status: 'cancelled' };
+        if (!defaultsApplied.ok) return { status: 'error', error: defaultsApplied.error };
+        // 变量表、lastResult 与脚本级鼠标设置每次运行重置一次；脚本级循环内共享同一份。
         const context = {
             lastResult: null,
             variables: Object.create(null),
+            // 移动模式默认直线；落点偏移默认 0（精确落点）；基点默认未设置；过冲修正默认关闭。
+            movementMode: 1,
+            jitterRadius: 0,
+            baseCoord: null,
+            overshoot: { enabled: false, minPx: 0, maxPx: 0 },
+            virtualScreen: null,
         };
         let loop = 0;
         while (!signal.aborted && (settings.loopCount === 0 || loop < settings.loopCount)) {

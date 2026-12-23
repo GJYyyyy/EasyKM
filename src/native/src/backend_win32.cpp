@@ -450,12 +450,13 @@ private:
     }
 
     bool caseSensitive_ = false;
-    int keyDelayMin_ = 0;   // presskeydelay: 按下-释放间隔随机区间
-    int keyDelayMax_ = 0;
-    int stringIntervalMin_ = 0;  // inputstringintervaltime: 字符间随机区间
-    int stringIntervalMax_ = 0;
-    int mouseDelayMin_ = 0;  // pressmousebuttondelay: 按下-释放间隔随机区间
-    int mouseDelayMax_ = 0;
+    // SDK 文档默认值：按键延迟 30~100ms、输入字符串间隔 60~200ms、鼠标按键延迟 30~100ms。
+    int keyDelayMin_ = 30;   // presskeydelay: 按下-释放间隔随机区间
+    int keyDelayMax_ = 100;
+    int stringIntervalMin_ = 60;  // inputstringintervaltime: 字符间随机区间
+    int stringIntervalMax_ = 200;
+    int mouseDelayMin_ = 30;  // pressmousebuttondelay: 按下-释放间隔随机区间
+    int mouseDelayMax_ = 100;
     int moveDelayMin_ = 4;  // SDK 默认随机延时区间 4~8ms
     int moveDelayMax_ = 8;
     int speedLevel_ = 7;

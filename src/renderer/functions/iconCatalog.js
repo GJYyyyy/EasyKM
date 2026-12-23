@@ -30,6 +30,7 @@ const COMMAND_ICONS = {
   releaseAllMouseButtons: 'mouse-up',
   moveMouseTo: 'move-set',
   moveMouseRelative: 'move-rel',
+  moveMouseRelativeToBase: 'move-rel',
   mouseWheel: 'mouse-wheel',
 
   wait: 'wait',
@@ -37,6 +38,7 @@ const COMMAND_ICONS = {
   isMouseButtonPressed: 'search',
   getMouseX: 'search',
   getMouseY: 'search',
+  getWindowBase: 'search',
   getPixelColor: 'search',
   getCapsLock: 'search',
   getNumLock: 'search',
@@ -48,6 +50,9 @@ const COMMAND_ICONS = {
   setMouseMovementDelay: 'sliders',
   setMouseMovementSpeed: 'sliders',
   setMouseMovementMode: 'sliders',
+  setMouseOvershoot: 'sliders',
+  setBaseCoord: 'sliders',
+  setMouseJitter: 'sliders',
 
   if: 'if',
   ifElse: 'if',

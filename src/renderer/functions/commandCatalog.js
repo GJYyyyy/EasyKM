@@ -69,6 +69,31 @@ const moveCoordFields = [
   },
 ]
 
+// 全局「设置鼠标基点」与移动坐标共用 coordSource/x/y/... 字段，仅标签按基点语义显示。
+const baseCoordFields = moveCoordFields.map((field) => {
+  const labels = {
+    coordSource: '基点来源',
+    x: '基点 X 坐标',
+    y: '基点 Y 坐标',
+    coordVariable: '基点变量名',
+    coordObject: '基点坐标对象（可粘贴「窗口基点」）',
+  }
+  return {
+    ...field,
+    label: labels[field.key] || field.label,
+    ...(field.key === 'coordObject' ? { placeholder: '{"x": 100, "y": 200}' } : {}),
+  }
+})
+
+// 窗口选择字段：由参数弹窗加载当前顶层窗口列表（带搜索与排序），保存窗口标题与进程名。
+const windowSelectField = {
+  key: 'windowName',
+  label: '目标窗口',
+  type: 'windowSelect',
+  required: true,
+}
+
+
 // 三个输出弹窗统一使用模板插值：${lastResult} 与 ${变量名}。
 // 参数弹窗只提供可点击插入的变量按钮，不再保存额外的“来源”字段。
 
@@ -114,6 +139,11 @@ const conditionQueryOptions = [
   { value: 'isKeyPressed', label: '查询按键是否按下' },
   { value: 'isMouseButtonPressed', label: '查询鼠标键是否按下' },
   { value: 'getPixelColor', label: '取点颜色' },
+]
+// 设置变量的「即时查询命令」额外允许获取窗口基点（会按需还原最小化窗口，不放进条件纯查询列表）。
+const valueCommandOptions = [
+  ...conditionQueryOptions,
+  { value: 'getWindowBase', label: '获取窗口基点' },
 ]
 const conditionOperatorOptions = [
   { value: '==', label: '等于(==)' },
@@ -286,8 +316,9 @@ const expressionFields = [
   ...coordFields('expression', [{ key: 'expressionSource', value: 'command' }, { key: 'expressionCommand', in: ['getPixelColor'] }]),
 ]
 
-// 两个移动命令共用一个插入入口和参数弹窗，但保存时仍使用各自的 AST 类型。
-export const MOUSE_MOVE_TYPES = new Set(['moveMouseTo', 'moveMouseRelative'])
+// 三个移动命令共用一个插入入口和参数弹窗，但保存时仍使用各自的 AST 类型。
+// moveMouseRelative 是相对当前鼠标位置（瞬时），moveMouseRelativeToBase 是相对基准坐标（走轨迹）。
+export const MOUSE_MOVE_TYPES = new Set(['moveMouseTo', 'moveMouseRelative', 'moveMouseRelativeToBase'])
 
 // 分支 / 循环 / 跳转命令共用一套分类色：统一紫。
 export const BRANCH_COMMAND_TYPES = new Set(['if', 'ifElse', 'switch', 'while', 'for', 'break', 'continue'])
@@ -299,12 +330,17 @@ export const MOUSE_MOVE_MODE_OPTIONS = [
   {
     value: 'moveMouseTo',
     label: '移动鼠标到',
-    hint: '按绝对坐标移动，鼠标会沿轨迹分步到达目标位置；移动速度设置对它生效。',
+    hint: '按绝对坐标移动，鼠标会沿轨迹分步到达目标位置；移动速度与移动模式设置对它生效。',
   },
   {
     value: 'moveMouseRelative',
-    label: '相对移动鼠标',
-    hint: 'X、Y 表示相对当前位置的位移，鼠标会瞬时移动，没有轨迹；移动速度设置对它无效。',
+    label: '相对移动鼠标（相对鼠标）',
+    hint: 'X、Y 表示相对当前鼠标位置的位移，鼠标会瞬时移动，没有轨迹；移动速度与移动模式设置对它无效。',
+  },
+  {
+    value: 'moveMouseRelativeToBase',
+    label: '相对移动鼠标（相对基点）',
+    hint: '只设置相对点坐标：实际目标 = 已设置的鼠标基点 + 相对点偏移。请先用「设置鼠标基点」命令设置基点（可配合「获取窗口基点」），落点随机偏移由「设置鼠标落点偏移」统一控制。轨迹、移动速度与移动模式设置与「移动鼠标到」一致。',
   },
 ]
 
@@ -346,11 +382,19 @@ export const COMMAND_GROUPS = [
       { type: 'isMouseButtonPressed', label: '查询鼠标键是否按下', fields: [mouseButtonField] },
       { type: 'getMouseX', label: '获取鼠标 X 坐标', fields: [] },
       { type: 'getMouseY', label: '获取鼠标 Y 坐标', fields: [] },
+      { type: 'getWindowBase', label: '获取窗口基点', fields: [windowSelectField], hint: '按窗口名查找目标窗口，返回其可见外框左上角的屏幕坐标 {x,y}（物理像素），与取点取色窗口的「窗口基点」一致。窗口最小化时会先尝试还原，还原失败或找不到窗口则报错并中止脚本；运行时按保存的窗口标题匹配（同标题有多个时取窗口列表排序后的第一个）。' },
       { type: 'getPixelColor', label: '取点颜色', fields: pixelColorFields },
       { type: 'setMouseButtonDelay', label: '设置鼠标按键延迟', fields: delayRangeFields },
       { type: 'setMouseMovementDelay', label: '设置鼠标移动延迟', fields: movementDelayFields, hint: '最小延迟不得低于 4 毫秒（gbil 的贝塞尔曲线在最小延迟为 0 时可能出现折返乱跳）。' },
       { type: 'setMouseMovementSpeed', label: '设置鼠标移动速度', fields: [{ key: 'speedvalue', label: '速度等级（1-10）', type: 'number', min: 1, max: 10, required: true }] },
-      { type: 'setMouseMovementMode', label: '设置鼠标移动模式', hint: '作用于「移动鼠标到」。直线为默认；贝塞尔曲线为弧线轨迹；极速以最少步数快速到达，仍有轨迹、仍受移动延时影响。该设置无记忆，脚本每次运行都要设置一次。', fields: [{ key: 'mode', label: '移动模式', type: 'select', options: movementModeOptions, required: true }] },
+      { type: 'setMouseMovementMode', label: '设置鼠标移动模式', hint: '作用于「移动鼠标到」与「相对移动鼠标（相对基点）」。直线为默认；贝塞尔曲线为弧线轨迹；极速以最少步数快速到达，仍有轨迹、仍受移动延时影响。该设置无记忆，脚本每次运行都要设置一次。', fields: [{ key: 'mode', label: '移动模式', type: 'select', options: movementModeOptions, required: true }] },
+      { type: 'setBaseCoord', label: '设置鼠标基点', fields: baseCoordFields, hint: '设置「相对移动鼠标（相对基点）」使用的基准坐标（实际目标 = 基点 + 相对点）。支持单独填写 X/Y、坐标变量或坐标对象（可直接粘贴「窗口基点」或 getWindowBase 得到的坐标对象）。未设置时执行相对基点移动会报错中止。该设置无记忆，每次运行脚本默认未设置，需在脚本内设置一次。' },
+      { type: 'setMouseJitter', label: '设置鼠标落点偏移', fields: [{ key: 'radius', label: '落点随机偏移半径（像素）', type: 'number', min: 0, precision: 0, required: true }], hint: '作用于「移动鼠标到」与「相对移动鼠标（相对基点）」：0（默认）表示精确移动到目标；大于 0 时每次执行在目标为圆心、该值为半径的圆内均匀随机取一个整数偏移，落点钳制在虚拟桌面内。「相对移动鼠标（相对鼠标）」不受影响。该设置无记忆，每次运行脚本默认 0，需在脚本内设置。' },
+      { type: 'setMouseOvershoot', label: '设置鼠标过冲修正', hint: '仅在「移动鼠标到」「相对移动鼠标（相对基点）」且当前移动模式为贝塞尔曲线（模式 2）时生效：先移动到终点后方（起点→终点延长线上）的过冲点，再回拉到目标，两段都按贝塞尔轨迹移动。每次在最小~最大过冲距离间随机取值（不超过本次行程的一半，且受屏幕边界限制）；该设置无记忆，脚本每次运行需设置一次（未设置时不启用）。', fields: [
+        { key: 'enabled', label: '过冲修正', type: 'select', options: [{ value: 1, label: '开启' }, { value: 0, label: '关闭' }], required: true },
+        { key: 'minPx', label: '最小过冲距离（像素）', type: 'number', min: 1, max: 100, required: true },
+        { key: 'maxPx', label: '最大过冲距离（像素）', type: 'number', min: 1, max: 100, required: true },
+      ] },
     ],
   },
   {
@@ -395,7 +439,7 @@ export const COMMAND_GROUPS = [
             key: 'command',
             label: '即时查询命令',
             type: 'select',
-            options: conditionQueryOptions,
+            options: valueCommandOptions,
             visibleWhen: { key: 'source', value: 'command' },
             required: true,
           },
@@ -414,6 +458,7 @@ export const COMMAND_GROUPS = [
             required: true,
           },
           ...coordFields('', [{ key: 'source', value: 'command' }, { key: 'command', in: ['getPixelColor'] }]),
+          { ...windowSelectField, visibleWhenAll: [{ key: 'source', value: 'command' }, { key: 'command', value: 'getWindowBase' }] },
         ],
       },
       {
@@ -513,7 +558,7 @@ export function defaultParams(type) {
     else if (field.type === 'mouseButton') params[field.key] = 1
     else if (field.type === 'caseSensitive') params[field.key] = 1
     else if (field.type === 'select') params[field.key] = field.options?.[0]?.value ?? ''
-    else if (field.type === 'textarea' || field.type === 'text' || field.type === 'variable') params[field.key] = ''
+    else if (field.type === 'textarea' || field.type === 'text' || field.type === 'variable' || field.type === 'windowSelect') params[field.key] = ''
     else params[field.key] = field.min !== undefined ? field.min : 0
   }
   if (type === 'if' || type === 'ifElse') {
@@ -542,8 +587,49 @@ export function defaultParams(type) {
     params.coordX = 0
     params.coordY = 0
   }
-  if (type === 'moveMouseTo' || type === 'moveMouseRelative') {
+  if (MOUSE_MOVE_TYPES.has(type)) {
     params.coordSource = 'literal'
+  }
+  if (type === 'setBaseCoord') {
+    params.coordSource = 'literal'
+    params.x = 0
+    params.y = 0
+  }
+  if (type === 'setMouseJitter') {
+    params.radius = 0
+  }
+  if (type === 'getWindowBase') {
+    params.windowName = ''
+    params.windowProcess = ''
+  }
+  if (type === 'setMouseOvershoot') {
+    params.enabled = 1
+    params.minPx = 2
+    params.maxPx = 6
+  }
+  // 键鼠参数命令的默认值与 SDK 文档及 native 后端初始值保持一致
+  // （脚本未插入这些命令时也按同一组默认值运行）。
+  if (type === 'setKeyDelay') {
+    params.mind = 30
+    params.maxd = 100
+  }
+  if (type === 'setInputStringInterval') {
+    params.mind = 60
+    params.maxd = 200
+  }
+  if (type === 'setMouseButtonDelay') {
+    params.mind = 30
+    params.maxd = 100
+  }
+  if (type === 'setMouseMovementDelay') {
+    params.mind = 4
+    params.maxd = 8
+  }
+  if (type === 'setMouseMovementSpeed') {
+    params.speedvalue = 7
+  }
+  if (type === 'setMouseMovementMode') {
+    params.mode = 1
   }
   return params
 }
@@ -591,11 +677,13 @@ function moveCoordSegments(params) {
 }
 
 function queryCommandSegments(type, params = {}, prefix = '') {
-  const option = conditionQueryOptions.find((item) => item.value === type)
+  // 设置变量的即时查询命令比条件查询多「获取窗口基点」，这里用合并后的选项查标签。
+  const option = valueCommandOptions.find((item) => item.value === type)
   const base = option?.label || type || '未知命令'
   if (type === 'isKeyPressed') return [t(`${base} `), v(vkDisplayName(params.key))]
   if (type === 'isMouseButtonPressed') return [t(base), v(mouseButtonName(params.mbtn))]
   if (type === 'getPixelColor') return [t(`${base} `), ...pixelCoordSegments(params, prefix)]
+  if (type === 'getWindowBase') return [t(`${base} `), v(shortText(params.windowName || '?'))]
   return [t(base)]
 }
 
@@ -646,9 +734,13 @@ export function commandSummarySegments(command) {
     case 'isMouseButtonPressed': return [t('查询鼠标'), v(mouseButtonName(p.mbtn)), t(' 是否按下')]
     case 'releaseAllMouseButtons': return [t('释放所有鼠标键')]
     case 'moveMouseTo': return concat([t('移动鼠标到 ')], moveCoordSegments(p))
-    case 'moveMouseRelative': return concat([t('相对移动鼠标 ')], moveCoordSegments(p))
+    case 'moveMouseRelative': return concat([t('相对移动鼠标（相对鼠标） ')], moveCoordSegments(p))
+    case 'moveMouseRelativeToBase': return concat([t('相对移动鼠标（相对基点） 相对点 ')], moveCoordSegments(p))
     case 'getMouseX': return [t('获取鼠标 X 坐标')]
     case 'getMouseY': return [t('获取鼠标 Y 坐标')]
+    case 'getWindowBase': return [t('获取窗口基点 '), v(shortText(p.windowName || '?'))]
+    case 'setBaseCoord': return concat([t('设置鼠标基点 ')], moveCoordSegments(p))
+    case 'setMouseJitter': return [t('设置鼠标落点偏移 半径 '), v(p.radius ?? 0), t(' 像素')]
     case 'getPixelColor': return concat([t('取点颜色 ')], pixelCoordSegments(p, ''))
     case 'mouseWheel': return [t('滚轮'), v(Number(p.z) < 0 ? '向下' : '向上'), t(' '), v(Math.abs(Number(p.z) || 0)), t(' 格')]
     case 'wait': return [t('等待 '), v(p.durationMs), t(' 毫秒')]
@@ -661,6 +753,7 @@ export function commandSummarySegments(command) {
     case 'setMouseMovementDelay': return [t('设置鼠标移动延迟 '), v(`${p.mind}~${p.maxd}`), t(' 毫秒')]
     case 'setMouseMovementSpeed': return [t('设置鼠标移动速度 '), v(p.speedvalue)]
     case 'setMouseMovementMode': return [t('设置鼠标移动模式 '), v(MOVEMENT_MODE_NAMES[Number(p.mode)] || String(p.mode ?? ''))]
+    case 'setMouseOvershoot': return [t('设置鼠标过冲修正 '), v(Number(p.enabled) ? '开启' : '关闭'), t(' '), v(`${p.minPx ?? 0}~${p.maxPx ?? 0}`), t(' 像素')]
     case 'if': return concat([t('如果 ')], conditionSummarySegments(p))
     case 'ifElse': return concat([t('如果 ')], conditionSummarySegments(p))
     case 'while': return concat([t('当 ')], conditionSummarySegments(p), [t(' 时循环')])
@@ -700,7 +793,7 @@ export function commandSummarySegments(command) {
 export const COMPACT_COMMAND_TYPES = new Set([
   'keyPress', 'keyDown', 'keyUp', 'releaseAllKeys',
   'mouseClick', 'mouseDown', 'mouseUp', 'releaseAllMouseButtons', 'mouseWheel',
-  'moveMouseTo', 'moveMouseRelative',
+  'moveMouseTo', 'moveMouseRelative', 'moveMouseRelativeToBase',
   'wait',
 ])
 
@@ -776,6 +869,8 @@ export function compactCommandView(command) {
       return { icon: 'move-set', param: moveCoordCompactParam(p, false), tone: 'mouse' }
     case 'moveMouseRelative':
       return { icon: 'move-rel', param: moveCoordCompactParam(p, true), tone: 'mouse' }
+    case 'moveMouseRelativeToBase':
+      return { icon: 'move-rel', param: moveCoordCompactParam(p, true), tone: 'mouse' }
     case 'wait':
       return { icon: 'wait', param: `${p.durationMs ?? 0}ms`, tone: 'other' }
     default:
@@ -791,7 +886,7 @@ export function commandTone(type) {
     keyPress: 'key', keyDown: 'key', keyUp: 'key', releaseAllKeys: 'key',
     mouseClick: 'mouse', mouseDown: 'mouse', mouseUp: 'mouse',
     releaseAllMouseButtons: 'mouse', mouseWheel: 'mouse',
-    moveMouseTo: 'mouse', moveMouseRelative: 'mouse',
+    moveMouseTo: 'mouse', moveMouseRelative: 'mouse', moveMouseRelativeToBase: 'mouse',
     wait: 'other',
   }
   return tones[type] || 'neutral'
