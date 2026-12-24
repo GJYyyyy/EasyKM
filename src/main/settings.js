@@ -4,6 +4,7 @@
 const path = require('node:path');
 const fs = require('node:fs');
 const { app } = require('electron/main');
+const { DEFAULT_PORT: DEFAULT_LOG_PORT, MIN_PORT: MIN_LOG_PORT, MAX_PORT: MAX_LOG_PORT } = require('./logServer');
 
 const DEFAULTS = {
     recordStartHotkey: 'F5',
@@ -22,6 +23,8 @@ const DEFAULTS = {
     commandViewMode: 'normal',
     // 最长脚本运行时间（小时）：0 表示不限制；超限自动停止并提示。
     maxRuntimeHours: 24,
+    // 本地 HTTP 日志服务端口：启动时被占用会自动向上顺延到可用端口。
+    logPort: DEFAULT_LOG_PORT,
 };
 
 // 老配置缺失或写入非法值时按默认值处理。
@@ -62,6 +65,12 @@ function createSettings() {
                     maxRuntimeHours: (() => {
                         const hours = Number(raw.maxRuntimeHours);
                         return Number.isFinite(hours) && hours >= 0 ? hours : DEFAULTS.maxRuntimeHours;
+                    })(),
+                    logPort: (() => {
+                        const port = Number(raw.logPort);
+                        return Number.isInteger(port) && port >= MIN_LOG_PORT && port <= MAX_LOG_PORT
+                            ? port
+                            : DEFAULTS.logPort;
                     })(),
                 };
             }

@@ -6,8 +6,8 @@ const delayRangeFields = [
   { key: 'mind', label: '最小延迟（毫秒）', type: 'number', min: 0, required: true },
   { key: 'maxd', label: '最大延迟（毫秒）', type: 'number', min: 0, required: true },
 ]
-// 鼠标移动延迟：gbil 的 mode2 在最小延迟为 0 时会出现时序折返（已知缺陷），
-// 因此命令层把最小值下限抬到 4ms；录制默认也写 4~8。
+// 鼠标移动延迟：gbil 在最小延迟为 0 时可能出现时序折返，命令层要求最小延迟不低于 4ms。
+// 新建命令默认 4~8；录制脚本固定写入 4~4 以隔离全局设置。
 const movementDelayFields = [
   { key: 'mind', label: '最小延迟（毫秒）', type: 'number', min: 4, required: true },
   { key: 'maxd', label: '最大延迟（毫秒）', type: 'number', min: 4, required: true },
@@ -28,15 +28,20 @@ const valueSourceOptions = [
   { value: 'variable', label: '其它变量' },
   { value: 'lastResult', label: '上一条命令结果' },
 ]
+// 返回命令额外支持「不返回任何值」。
+const returnValueSourceOptions = [
+  { value: 'none', label: '不返回（空值）' },
+  ...valueSourceOptions,
+]
 const variableNamePattern = '^[A-Za-z_][A-Za-z0-9_]*$'
 const variableNameMessage = '变量名只能包含字母、数字和下划线，且不能以数字开头'
 
-// 移动鼠标坐标来源：沿用旧脚本单独填写 x/y，也可引用坐标变量（值为 {x,y}）
-// 或直接填写坐标对象字面量（如 {"x": 100, "y": 200}）。
+// 移动鼠标坐标来源：沿用旧脚本单独填写 x/y，也可引用变量（值为 {x,y}）
+// 或直接填写对象字面量（如 {"x": 100, "y": 200}）。
 const moveCoordSourceOptions = [
   { value: 'literal', label: '单独填写 X/Y' },
-  { value: 'variable', label: '坐标变量' },
-  { value: 'object', label: '坐标对象' },
+  { value: 'variable', label: '变量' },
+  { value: 'object', label: '对象' },
 ]
 const moveCoordFields = [
   { key: 'coordSource', label: '坐标来源', type: 'select', options: moveCoordSourceOptions, required: true },
@@ -50,7 +55,7 @@ const moveCoordFields = [
   },
   {
     key: 'coordVariable',
-    label: '坐标变量名',
+    label: '变量名',
     type: 'variable',
     placeholder: '搜索或选择变量名',
     pattern: variableNamePattern,
@@ -60,7 +65,7 @@ const moveCoordFields = [
   },
   {
     key: 'coordObject',
-    label: '坐标对象',
+    label: '对象',
     type: 'text',
     coordObject: true,
     placeholder: '{"x": 100, "y": 200}',
@@ -76,7 +81,7 @@ const baseCoordFields = moveCoordFields.map((field) => {
     x: '基点 X 坐标',
     y: '基点 Y 坐标',
     coordVariable: '基点变量名',
-    coordObject: '基点坐标对象（可粘贴「窗口基点」）',
+    coordObject: '基点对象（可粘贴「窗口基点坐标对象」）',
   }
   return {
     ...field,
@@ -97,10 +102,10 @@ const windowSelectField = {
 // 三个输出弹窗统一使用模板插值：${lastResult} 与 ${变量名}。
 // 参数弹窗只提供可点击插入的变量按钮，不再保存额外的“来源”字段。
 
-// 取色坐标来源：固定 x/y 或坐标对象变量（如 {x,y}），供 getPixelColor 使用。
+// 取色坐标来源：固定 x/y 或变量（值为 {x,y} 对象），供 getPixelColor 使用。
 const coordSourceOptions = [
   { value: 'literal', label: '固定坐标' },
-  { value: 'variable', label: '坐标变量' },
+  { value: 'variable', label: '变量' },
 ]
 
 // 按 prefix 生成一套取色坐标字段，供独立取色命令、condition 左右值、switch 匹配值共用。
@@ -117,7 +122,7 @@ function coordFields(prefix, gate) {
     { key: k('CoordY'), label: 'Y 坐标', type: 'number', visibleWhenAll: [...gate, { key: sourceKey, value: 'literal' }], required: true },
     {
       key: k('CoordVariable'),
-      label: '坐标变量名',
+      label: '变量名',
       type: 'variable',
       placeholder: '搜索或选择变量名',
       pattern: variableNamePattern,
@@ -139,12 +144,105 @@ const conditionQueryOptions = [
   { value: 'isKeyPressed', label: '查询按键是否按下' },
   { value: 'isMouseButtonPressed', label: '查询鼠标键是否按下' },
   { value: 'getPixelColor', label: '取点颜色' },
+  { value: 'isScriptExists', label: '查询脚本是否存在' },
+  { value: 'isProgramRunning', label: '查询程序是否已启动' },
 ]
 // 设置变量的「即时查询命令」额外允许获取窗口基点（会按需还原最小化窗口，不放进条件纯查询列表）。
 const valueCommandOptions = [
   ...conditionQueryOptions,
   { value: 'getWindowBase', label: '获取窗口基点' },
 ]
+
+// 「查询脚本是否存在」的脚本选择字段：无 prefix => scriptId；left/right/expression => leftScriptId 等。
+// 弹窗保存时会同步写入同级 scriptName（仅用于摘要与报错文案），运行时以 scriptId 为准。
+function scriptQueryFields(prefix, gate) {
+  const k = (name) => prefix ? `${prefix}${name}` : name.charAt(0).toLowerCase() + name.slice(1)
+  return [
+    {
+      key: k('ScriptId'),
+      label: '要查询的脚本',
+      type: 'scriptSelect',
+      visibleWhenAll: [...gate, { key: k('Command'), value: 'isScriptExists' }],
+      required: true,
+    },
+  ]
+}
+
+// 「查询程序是否已启动」的程序字段：无 prefix => programPath；left/right/expression => leftProgramPath 等。
+function programQueryFields(prefix, gate) {
+  const k = (name) => prefix ? `${prefix}${name}` : name.charAt(0).toLowerCase() + name.slice(1)
+  return [
+    {
+      key: k('ProgramPath'),
+      label: '程序路径或进程名',
+      type: 'text',
+      placeholder: '例如 C:\\...\\app.exe、快捷方式 .lnk 或 notepad.exe',
+      visibleWhenAll: [...gate, { key: k('Command'), value: 'isProgramRunning' }],
+      required: true,
+    },
+  ]
+}
+
+// 「设置变量 / 设置形参 / 返回」共用的取值来源字段：来源 + 固定值/其它变量/即时命令结果
+// （含各查询命令的附加参数与脚本选择）。nameField 可选，放在来源之后。
+function valueSourceFields({
+  sourceOptions = valueSourceOptions,
+  sourceLabel = '来源',
+  nameField = null,
+  literalLabel = '固定值',
+  variableLabel = '来源变量名',
+  commandLabel = '即时查询命令',
+} = {}) {
+  return [
+    { key: 'source', label: sourceLabel, type: 'select', options: sourceOptions, required: true },
+    ...(nameField ? [nameField] : []),
+    {
+      key: 'literal',
+      label: literalLabel,
+      type: 'text',
+      placeholder: '支持 123、true、false 或普通文本',
+      showLiteralType: true,
+      visibleWhenAll: [{ key: 'source', value: 'literal' }],
+      required: true,
+    },
+    {
+      key: 'variable',
+      label: variableLabel,
+      type: 'variable',
+      placeholder: '搜索或选择变量名',
+      pattern: variableNamePattern,
+      patternMessage: variableNameMessage,
+      visibleWhenAll: [{ key: 'source', value: 'variable' }],
+      required: true,
+    },
+    {
+      key: 'command',
+      label: commandLabel,
+      type: 'select',
+      options: valueCommandOptions,
+      visibleWhenAll: [{ key: 'source', value: 'command' }],
+      required: true,
+    },
+    {
+      key: 'key',
+      label: '查询按键',
+      type: 'key',
+      visibleWhenAll: [{ key: 'source', value: 'command' }, { key: 'command', in: ['isKeyPressed'] }],
+      required: true,
+    },
+    {
+      key: 'mbtn',
+      label: '查询鼠标键',
+      type: 'mouseButton',
+      visibleWhenAll: [{ key: 'source', value: 'command' }, { key: 'command', in: ['isMouseButtonPressed'] }],
+      required: true,
+    },
+    ...coordFields('', [{ key: 'source', value: 'command' }, { key: 'command', in: ['getPixelColor'] }]),
+    { ...windowSelectField, visibleWhenAll: [{ key: 'source', value: 'command' }, { key: 'command', value: 'getWindowBase' }] },
+    ...scriptQueryFields('', [{ key: 'source', value: 'command' }]),
+    ...programQueryFields('', [{ key: 'source', value: 'command' }]),
+  ]
+}
 const conditionOperatorOptions = [
   { value: '==', label: '等于(==)' },
   { value: '!=', label: '不等于(!=)' },
@@ -204,6 +302,8 @@ function buildConditionFields(isLoop) {
       required: true,
     },
     ...coordFields('left', [{ key: 'leftSource', value: 'command' }, { key: 'leftCommand', in: ['getPixelColor'] }]),
+    ...scriptQueryFields('left', [{ key: 'leftSource', value: 'command' }]),
+    ...programQueryFields('left', [{ key: 'leftSource', value: 'command' }]),
   ]
   const operatorFields = [
     { key: 'operator', label: '比较方式', type: 'select', options: conditionOperatorOptions, required: true },
@@ -256,6 +356,8 @@ function buildConditionFields(isLoop) {
       required: true,
     },
     ...coordFields('right', [{ key: 'rightSource', value: 'command' }, { key: 'rightCommand', in: ['getPixelColor'] }, noUnaryOperator]),
+    ...scriptQueryFields('right', [{ key: 'rightSource', value: 'command' }, noUnaryOperator]),
+    ...programQueryFields('right', [{ key: 'rightSource', value: 'command' }, noUnaryOperator]),
   ]
   return [
     ...tagColumn(leftFields, 'left'),
@@ -276,6 +378,12 @@ function buildConditionFields(isLoop) {
 
 const conditionFields = buildConditionFields(false)
 const loopConditionFields = buildConditionFields(true)
+// while / for 的「每次循环等待时间」：每轮进入循环体前随机等待 min~max 毫秒（含两端）。
+// 新命令默认 50~50；旧脚本缺少这两个字段时执行器按 0 处理（不等待）。
+const loopWaitFields = [
+  { key: 'loopWaitMinMs', label: '每次循环等待最短时间（毫秒）', type: 'number', min: 0, precision: 0, required: true },
+  { key: 'loopWaitMaxMs', label: '每次循环等待最长时间（毫秒）', type: 'number', min: 0, precision: 0, required: true },
+]
 
 // switch 的匹配表达式：复用条件单侧操作数的来源（固定值/即时命令/其它变量/上一条结果），
 // 字段名统一用 expression 前缀，与执行器 operandValue(p, 'expression', ...) 对应。
@@ -314,14 +422,16 @@ const expressionFields = [
     required: true,
   },
   ...coordFields('expression', [{ key: 'expressionSource', value: 'command' }, { key: 'expressionCommand', in: ['getPixelColor'] }]),
+  ...scriptQueryFields('expression', [{ key: 'expressionSource', value: 'command' }]),
+  ...programQueryFields('expression', [{ key: 'expressionSource', value: 'command' }]),
 ]
 
 // 三个移动命令共用一个插入入口和参数弹窗，但保存时仍使用各自的 AST 类型。
-// moveMouseRelative 是相对当前鼠标位置（瞬时），moveMouseRelativeToBase 是相对基准坐标（走轨迹）。
+// 相对基点移动鼠标（moveMouseRelativeToBase）走轨迹；相对鼠标移动鼠标（moveMouseRelative）是瞬时位移。
 export const MOUSE_MOVE_TYPES = new Set(['moveMouseTo', 'moveMouseRelative', 'moveMouseRelativeToBase'])
 
 // 分支 / 循环 / 跳转命令共用一套分类色：统一紫。
-export const BRANCH_COMMAND_TYPES = new Set(['if', 'ifElse', 'switch', 'while', 'for', 'break', 'continue'])
+export const BRANCH_COMMAND_TYPES = new Set(['if', 'ifElse', 'switch', 'while', 'for', 'break', 'continue', 'return'])
 export function isBranchCommand(type) {
   return BRANCH_COMMAND_TYPES.has(type)
 }
@@ -333,14 +443,14 @@ export const MOUSE_MOVE_MODE_OPTIONS = [
     hint: '按绝对坐标移动，鼠标会沿轨迹分步到达目标位置；移动速度与移动模式设置对它生效。',
   },
   {
-    value: 'moveMouseRelative',
-    label: '相对移动鼠标（相对鼠标）',
-    hint: 'X、Y 表示相对当前鼠标位置的位移，鼠标会瞬时移动，没有轨迹；移动速度与移动模式设置对它无效。',
+    value: 'moveMouseRelativeToBase',
+    label: '相对基点移动鼠标',
+    hint: '只设置相对点坐标：实际目标 = 已设置的鼠标基点 + 相对点偏移。请先用「设置鼠标基点」命令设置基点（可配合「获取窗口基点」），落点随机偏移由「设置鼠标落点偏移」统一控制。轨迹、移动速度与移动模式设置与「移动鼠标到」一致。',
   },
   {
-    value: 'moveMouseRelativeToBase',
-    label: '相对移动鼠标（相对基点）',
-    hint: '只设置相对点坐标：实际目标 = 已设置的鼠标基点 + 相对点偏移。请先用「设置鼠标基点」命令设置基点（可配合「获取窗口基点」），落点随机偏移由「设置鼠标落点偏移」统一控制。轨迹、移动速度与移动模式设置与「移动鼠标到」一致。',
+    value: 'moveMouseRelative',
+    label: '相对鼠标移动鼠标',
+    hint: 'X、Y 表示相对当前鼠标位置的位移，鼠标会瞬时移动，没有轨迹；移动速度与移动模式设置对它无效。',
   },
 ]
 
@@ -381,6 +491,62 @@ export const COMMAND_GROUPS = [
           { key: 'maxMs', label: '最大等待时间（毫秒）', type: 'number', min: 0, precision: 0, required: true },
         ],
       },
+      {
+        type: 'isProgramRunning',
+        label: '查询程序是否已启动',
+        hint: '查询对应程序当前是否正在运行（结果为 true / false），常用于“程序已启动就不再重复启动”。支持 .exe/.com 路径、快捷方式（.lnk，取其目标）或直接填写进程名（如 notepad.exe，可省略 .exe）。按进程映像名匹配：同一映像名的程序即使路径不同也视为已启动；文档、批处理、URL 等没有唯一进程名，不支持查询。可在条件、switch 匹配值以及「设置变量 / 返回」的即时查询命令中使用。',
+        fields: [
+          { key: 'programPath', label: '程序路径或进程名', type: 'text', placeholder: '例如 C:\\...\\app.exe、快捷方式 .lnk 或 notepad.exe', required: true },
+        ],
+      },
+      {
+        type: 'launchProgram',
+        label: '启动程序',
+        hint: '由系统 Shell 打开程序、文件、快捷方式或网址（类似在资源管理器中双击），立即继续执行后续命令、不等待其退出。填写参数时，exe/com 会以独立进程启动并传入参数（未填工作目录时默认取程序所在目录）；快捷方式、批处理、文档与网址带参数或工作目录时通过 PowerShell Start-Process 启动。支持用双引号包裹含空格的参数。',
+        fields: [
+          {
+            key: 'programPath',
+            label: '程序或文件路径',
+            type: 'text',
+            placeholder: '例如 C:\\Program Files\\App\\app.exe、D:\\文档\\a.docx 或 https://example.com',
+            required: true,
+          },
+          {
+            key: 'args',
+            label: '启动参数（可选）',
+            type: 'text',
+            placeholder: '例如 --fullscreen "D:\\我的 文件.txt"；含空格的参数请用双引号',
+          },
+          {
+            key: 'workingDir',
+            label: '工作目录（可选）',
+            type: 'text',
+            placeholder: '留空时使用程序所在目录',
+          },
+        ],
+      },
+      { type: 'getCapsLock', label: '查询 CapsLock 状态', fields: [] },
+      { type: 'getNumLock', label: '查询 NumLock 状态', fields: [] },
+      { type: 'setCaseSensitive', label: '设置大小写敏感', fields: [{ key: 'cs', label: '大小写敏感', type: 'caseSensitive', required: true }] },
+      { type: 'isKeyPressed', label: '查询按键是否按下', fields: [keyField] },
+      { type: 'setKeyDelay', label: '设置按键延迟', fields: delayRangeFields },
+      { type: 'setInputStringInterval', label: '设置输入字符串间隔', fields: delayRangeFields },
+      { type: 'isMouseButtonPressed', label: '查询鼠标键是否按下', fields: [mouseButtonField] },
+      { type: 'getMouseX', label: '获取鼠标 X 坐标', fields: [] },
+      { type: 'getMouseY', label: '获取鼠标 Y 坐标', fields: [] },
+      { type: 'getWindowBase', label: '获取窗口基点', fields: [windowSelectField], hint: '按窗口名查找目标窗口，返回其可见外框左上角的屏幕坐标 {x,y}（物理像素），与取点取色窗口的「窗口基点坐标对象」一致。窗口最小化时会先尝试还原，还原失败或找不到窗口则报错并中止脚本；运行时按保存的窗口标题匹配（同标题有多个时取窗口列表排序后的第一个）。' },
+      { type: 'setBaseCoord', label: '设置鼠标基点', fields: baseCoordFields, hint: '设置「相对基点移动鼠标」使用的基准坐标（实际目标 = 基点 + 相对点）。支持单独填写 X/Y、变量或对象（可直接粘贴「窗口基点坐标对象」或 getWindowBase 的结果）。未设置时执行相对基点移动会报错中止。该设置无记忆，每次运行脚本默认未设置，需在脚本内设置一次。' },
+      { type: 'getPixelColor', label: '取点颜色', fields: pixelColorFields },
+      { type: 'setMouseButtonDelay', label: '设置鼠标按键延迟', fields: delayRangeFields },
+      { type: 'setMouseMovementDelay', label: '设置鼠标移动延迟', fields: movementDelayFields, hint: '两次移动之间的随机延时区间（毫秒），最小延迟不得低于 4 毫秒（gbil 在过小延迟下可能出现时序折返）。新建命令默认 4~8，录制脚本默认写入 4~4。' },
+      { type: 'setMouseMovementSpeed', label: '设置鼠标移动速度', fields: [{ key: 'speedvalue', label: '速度等级（1-10）', type: 'number', min: 1, max: 10, required: true }] },
+      { type: 'setMouseMovementMode', label: '设置鼠标移动模式', hint: '作用于「移动鼠标到」与「相对基点移动鼠标」。直线为默认；贝塞尔曲线为弧线轨迹；极速以最少步数快速到达，仍有轨迹、仍受移动延时影响。该设置无记忆，脚本每次运行都要设置一次。', fields: [{ key: 'mode', label: '移动模式', type: 'select', options: movementModeOptions, required: true }] },
+      { type: 'setMouseJitter', label: '设置鼠标落点偏移', fields: [{ key: 'radius', label: '落点随机偏移半径（像素）', type: 'number', min: 0, precision: 0, required: true }], hint: '作用于「移动鼠标到」与「相对基点移动鼠标」：0（默认）表示精确移动到目标；大于 0 时每次执行在目标为圆心、该值为半径的圆内均匀随机取一个整数偏移，落点钳制在虚拟桌面内。「相对鼠标移动鼠标」不受影响。该设置无记忆，每次运行脚本默认 0，需在脚本内设置。' },
+      { type: 'setMouseOvershoot', label: '设置鼠标过冲修正', hint: '对「移动鼠标到」「相对基点移动鼠标」生效，直线、贝塞尔曲线、极速三种移动模式均适用：先移动到终点后方（起点→终点延长线上）的过冲点，再回拉到目标，两段都沿用当前移动模式与移动参数。每次在最小~最大过冲距离间随机取值（不超过本次行程的一半，且受屏幕边界限制）；该设置无记忆，脚本每次运行需设置一次（未设置时不启用）。', fields: [
+        { key: 'enabled', label: '过冲修正', type: 'select', options: [{ value: 1, label: '开启' }, { value: 0, label: '关闭' }], required: true },
+        { key: 'minPx', label: '最小过冲距离（像素）', type: 'number', min: 1, max: 100, required: true },
+        { key: 'maxPx', label: '最大过冲距离（像素）', type: 'number', min: 1, max: 100, required: true },
+      ] },
       {
         type: 'setRandomLongRest',
         label: '设置随机长等待',
@@ -436,28 +602,6 @@ export const COMMAND_GROUPS = [
           },
         ],
       },
-      { type: 'getCapsLock', label: '查询 CapsLock 状态', fields: [] },
-      { type: 'getNumLock', label: '查询 NumLock 状态', fields: [] },
-      { type: 'setCaseSensitive', label: '设置大小写敏感', fields: [{ key: 'cs', label: '大小写敏感', type: 'caseSensitive', required: true }] },
-      { type: 'isKeyPressed', label: '查询按键是否按下', fields: [keyField] },
-      { type: 'setKeyDelay', label: '设置按键延迟', fields: delayRangeFields },
-      { type: 'setInputStringInterval', label: '设置输入字符串间隔', fields: delayRangeFields },
-      { type: 'isMouseButtonPressed', label: '查询鼠标键是否按下', fields: [mouseButtonField] },
-      { type: 'getMouseX', label: '获取鼠标 X 坐标', fields: [] },
-      { type: 'getMouseY', label: '获取鼠标 Y 坐标', fields: [] },
-      { type: 'getWindowBase', label: '获取窗口基点', fields: [windowSelectField], hint: '按窗口名查找目标窗口，返回其可见外框左上角的屏幕坐标 {x,y}（物理像素），与取点取色窗口的「窗口基点」一致。窗口最小化时会先尝试还原，还原失败或找不到窗口则报错并中止脚本；运行时按保存的窗口标题匹配（同标题有多个时取窗口列表排序后的第一个）。' },
-      { type: 'getPixelColor', label: '取点颜色', fields: pixelColorFields },
-      { type: 'setMouseButtonDelay', label: '设置鼠标按键延迟', fields: delayRangeFields },
-      { type: 'setMouseMovementDelay', label: '设置鼠标移动延迟', fields: movementDelayFields, hint: '最小延迟不得低于 4 毫秒（gbil 的贝塞尔曲线在最小延迟为 0 时可能出现折返乱跳）。' },
-      { type: 'setMouseMovementSpeed', label: '设置鼠标移动速度', fields: [{ key: 'speedvalue', label: '速度等级（1-10）', type: 'number', min: 1, max: 10, required: true }] },
-      { type: 'setMouseMovementMode', label: '设置鼠标移动模式', hint: '作用于「移动鼠标到」与「相对移动鼠标（相对基点）」。直线为默认；贝塞尔曲线为弧线轨迹；极速以最少步数快速到达，仍有轨迹、仍受移动延时影响。该设置无记忆，脚本每次运行都要设置一次。', fields: [{ key: 'mode', label: '移动模式', type: 'select', options: movementModeOptions, required: true }] },
-      { type: 'setBaseCoord', label: '设置鼠标基点', fields: baseCoordFields, hint: '设置「相对移动鼠标（相对基点）」使用的基准坐标（实际目标 = 基点 + 相对点）。支持单独填写 X/Y、坐标变量或坐标对象（可直接粘贴「窗口基点」或 getWindowBase 得到的坐标对象）。未设置时执行相对基点移动会报错中止。该设置无记忆，每次运行脚本默认未设置，需在脚本内设置一次。' },
-      { type: 'setMouseJitter', label: '设置鼠标落点偏移', fields: [{ key: 'radius', label: '落点随机偏移半径（像素）', type: 'number', min: 0, precision: 0, required: true }], hint: '作用于「移动鼠标到」与「相对移动鼠标（相对基点）」：0（默认）表示精确移动到目标；大于 0 时每次执行在目标为圆心、该值为半径的圆内均匀随机取一个整数偏移，落点钳制在虚拟桌面内。「相对移动鼠标（相对鼠标）」不受影响。该设置无记忆，每次运行脚本默认 0，需在脚本内设置。' },
-      { type: 'setMouseOvershoot', label: '设置鼠标过冲修正', hint: '仅在「移动鼠标到」「相对移动鼠标（相对基点）」且当前移动模式为贝塞尔曲线（模式 2）时生效：先移动到终点后方（起点→终点延长线上）的过冲点，再回拉到目标，两段都按贝塞尔轨迹移动。每次在最小~最大过冲距离间随机取值（不超过本次行程的一半，且受屏幕边界限制）；该设置无记忆，脚本每次运行需设置一次（未设置时不启用）。', fields: [
-        { key: 'enabled', label: '过冲修正', type: 'select', options: [{ value: 1, label: '开启' }, { value: 0, label: '关闭' }], required: true },
-        { key: 'minPx', label: '最小过冲距离（像素）', type: 'number', min: 1, max: 100, required: true },
-        { key: 'maxPx', label: '最大过冲距离（像素）', type: 'number', min: 1, max: 100, required: true },
-      ] },
     ],
   },
   {
@@ -467,9 +611,8 @@ export const COMMAND_GROUPS = [
       {
         type: 'setVariable',
         label: '设置变量',
-        fields: [
-          { key: 'source', label: '来源', type: 'select', options: valueSourceOptions, required: true },
-          {
+        fields: valueSourceFields({
+          nameField: {
             key: 'name',
             label: '变量名',
             type: 'variable',
@@ -479,49 +622,41 @@ export const COMMAND_GROUPS = [
             patternMessage: variableNameMessage,
             required: true,
           },
-          {
-            key: 'literal',
-            label: '固定值',
-            type: 'text',
-            placeholder: '支持 123、true、false 或普通文本',
-            showLiteralType: true,
-            visibleWhen: { key: 'source', value: 'literal' },
-            required: true,
-          },
-          {
-            key: 'variable',
-            label: '来源变量名',
+        }),
+      },
+      {
+        type: 'setParam',
+        label: '设置形参',
+        hint: '在函数脚本中声明形参及未传入时的默认值：被其它脚本用「调用其它脚本」调用时，若调用方传入了同名实参则直接使用传入值并忽略这里的来源，未传入时按这里的来源得到默认值；函数脚本直接启动运行时按默认值生效，在普通脚本中执行等同于设置变量。',
+        fields: valueSourceFields({
+          sourceLabel: '默认值来源',
+          nameField: {
+            key: 'name',
+            label: '形参名',
             type: 'variable',
-            placeholder: '搜索或选择变量名',
+            allowCreate: true,
+            placeholder: '输入或选择形参名，例如 count',
             pattern: variableNamePattern,
             patternMessage: variableNameMessage,
-            visibleWhen: { key: 'source', value: 'variable' },
             required: true,
           },
-          {
-            key: 'command',
-            label: '即时查询命令',
-            type: 'select',
-            options: valueCommandOptions,
-            visibleWhen: { key: 'source', value: 'command' },
-            required: true,
-          },
-          {
-            key: 'key',
-            label: '查询按键',
-            type: 'key',
-            visibleWhenAll: [{ key: 'source', value: 'command' }, { key: 'command', in: ['isKeyPressed'] }],
-            required: true,
-          },
-          {
-            key: 'mbtn',
-            label: '查询鼠标键',
-            type: 'mouseButton',
-            visibleWhenAll: [{ key: 'source', value: 'command' }, { key: 'command', in: ['isMouseButtonPressed'] }],
-            required: true,
-          },
-          ...coordFields('', [{ key: 'source', value: 'command' }, { key: 'command', in: ['getPixelColor'] }]),
-          { ...windowSelectField, visibleWhenAll: [{ key: 'source', value: 'command' }, { key: 'command', value: 'getWindowBase' }] },
+          literalLabel: '默认值（固定值）',
+          variableLabel: '默认值来源变量名',
+          commandLabel: '默认值即时查询命令',
+        }),
+      },
+      {
+        type: 'isScriptExists',
+        label: '查询脚本是否存在',
+        hint: '按所选脚本查询它当前是否仍存在于脚本列表中（结果为 true / false）。脚本按 ID 匹配：脚本被删除后返回 false，改名不影响结果。可在条件、switch 匹配值以及「设置变量 / 返回」的即时查询命令中使用。',
+        fields: [{ key: 'scriptId', label: '要查询的脚本', type: 'scriptSelect', required: true }],
+      },
+      {
+        type: 'callScript',
+        label: '调用其它脚本',
+        hint: '运行期调用一个函数脚本（非宏展开）：执行被调用脚本的命令，并把其「返回」命令的值作为本次命令结果（写入上一条命令结果）；未执行返回命令时结果为 null。每次调用拥有独立变量，可在参数弹窗中为函数脚本声明的形参赋值（不传的形参使用函数脚本内默认值）。仅能调用脚本类型为「函数脚本」的脚本，支持函数脚本嵌套调用（最多 64 层）；被调用脚本不存在或不是函数脚本时命令报错并中止。',
+        fields: [
+          { key: 'scriptId', label: '函数脚本', type: 'scriptSelect', functionOnly: true, required: true },
         ],
       },
       {
@@ -545,13 +680,13 @@ export const COMMAND_GROUPS = [
       {
         type: 'while',
         label: 'while',
-        hint: '每轮先判断条件，成立时执行“循环体”。需要实时查询请用“即时命令结果”；可用“跳出循环”和“继续下一轮”控制流程。',
-        fields: [...loopConditionFields],
+        hint: '每轮先判断条件，成立时执行“循环体”。需要实时查询请用“即时命令结果”；可用“跳出循环”和“继续下一轮”控制流程。每轮可设置“每次循环等待时间”（随机区间毫秒，默认 50~50，设为 0 不等待），用于防止忘记在循环体内添加等待命令导致空转阻塞；该等待在条件成立后、执行循环体前进行，不改变上一条命令结果，可被停止。',
+        fields: [...loopConditionFields, ...loopWaitFields],
       },
       {
         type: 'for',
         label: 'for',
-        hint: '从起始值开始按步长递增或递减，结束值不包含。计数变量会写入变量表，可在循环体内直接引用；支持“跳出循环”和“继续下一轮”。',
+        hint: '从起始值开始按步长递增或递减，结束值不包含。计数变量会写入变量表，可在循环体内直接引用；支持“跳出循环”和“继续下一轮”。每轮可设置“每次循环等待时间”（随机区间毫秒，默认 50~50，设为 0 不等待），在确认本轮有效后、执行循环体前等待，可被停止。',
         fields: [
           {
             key: 'name',
@@ -566,10 +701,31 @@ export const COMMAND_GROUPS = [
           { key: 'start', label: '起始值（包含）', type: 'number', required: true },
           { key: 'end', label: '结束值（不包含）', type: 'number', required: true },
           { key: 'step', label: '步长', type: 'number', notZero: true, required: true },
+          ...loopWaitFields,
         ],
       },
       { type: 'break', label: 'break', hint: '结束当前所在的最内层循环；在 switch 分支内则只跳出 switch 本身。', fields: [] },
       { type: 'continue', label: 'continue', hint: '跳过本轮剩余命令，立即进入下一次循环，只能在循环的命令块中使用。', fields: [] },
+      {
+        type: 'return',
+        label: 'return',
+        hint: 'return：普通脚本立即结束整个脚本，跳过剩余命令与剩余循环；函数脚本结束本次调用并把返回值交给调用方（调用命令的结果即该值，写入调用方的上一条命令结果）；不选择返回值时返回空值。函数脚本被直接启动测试时等同于普通脚本立即结束。',
+        fields: valueSourceFields({
+          sourceOptions: returnValueSourceOptions,
+          sourceLabel: '返回值来源',
+          literalLabel: '返回值',
+          variableLabel: '返回值变量名',
+          commandLabel: '返回值即时查询命令',
+        }),
+      },
+      {
+        type: 'comment',
+        label: '注释',
+        hint: '仅用于说明脚本：不执行任何操作、不改变上一条命令结果、不触发长等待统计，也不影响循环或返回。',
+        fields: [
+          { key: 'text', label: '注释内容', type: 'textarea', placeholder: '输入注释说明，不会被执行' },
+        ],
+      },
       {
         type: 'showInfo',
         label: '信息框',
@@ -621,8 +777,11 @@ export function defaultParams(type) {
     else if (field.type === 'mouseButton') params[field.key] = 1
     else if (field.type === 'caseSensitive') params[field.key] = 1
     else if (field.type === 'select') params[field.key] = field.options?.[0]?.value ?? ''
-    else if (field.type === 'textarea' || field.type === 'text' || field.type === 'variable' || field.type === 'windowSelect') params[field.key] = ''
+    else if (field.type === 'textarea' || field.type === 'text' || field.type === 'variable' || field.type === 'windowSelect' || field.type === 'scriptSelect') params[field.key] = ''
     else params[field.key] = field.min !== undefined ? field.min : 0
+  }
+  if (type === 'callScript') {
+    params.args = []
   }
   if (type === 'if' || type === 'ifElse') {
     params.leftSource = 'lastResult'
@@ -635,12 +794,16 @@ export function defaultParams(type) {
     params.operator = '<'
     params.rightSource = 'literal'
     params.rightLiteral = '1000'
+    params.loopWaitMinMs = 50
+    params.loopWaitMaxMs = 50
   }
   if (type === 'for') {
     params.name = 'i'
     params.start = 0
     params.end = 10
     params.step = 1
+    params.loopWaitMinMs = 50
+    params.loopWaitMaxMs = 50
   }
   if (type === 'switch') {
     params.expressionSource = 'lastResult'
@@ -727,6 +890,44 @@ const v = (value) => ({ text: String(value ?? ''), kind: 'value' })
 const concat = (...groups) => groups.flat()
 const textOf = (segments) => segments.map((s) => s.text).join('')
 
+// 脚本 ID → 当前名称的查表函数（由自定义脚本页注入），仅用于摘要展示与脚本重命名后的刷新型显示。
+let scriptNameLookup = null
+export function setScriptNameLookup(lookup) {
+  scriptNameLookup = typeof lookup === 'function' ? lookup : null
+}
+function scriptDisplayName(scriptId, fallback = '') {
+  const id = String(scriptId ?? '').trim()
+  let name = ''
+  if (id && scriptNameLookup) {
+    try { name = String(scriptNameLookup(id) || '') } catch (_) { name = '' }
+  }
+  return name || String(fallback ?? '').trim() || id || '?'
+}
+
+// 取值来源摘要（设置变量 / 设置形参 / 返回共用）。
+function valueSourceSegments(p) {
+  if (p.source === 'literal') return [t('固定值 '), v(shortText(p.literal))]
+  if (p.source === 'variable') return [t('变量 '), v(p.variable || '?')]
+  if (p.source === 'command') return queryCommandSegments(p.command, p, '')
+  if (p.source === 'lastResult') return [t('上一条命令结果')]
+  if (!p.source || p.source === 'none') return [t('空值')]
+  return [t(variableSourceLabel(p.source))]
+}
+
+// 调用函数脚本时的实参摘要。
+function callArgsText(args) {
+  const list = Array.isArray(args) ? args.filter((arg) => arg && arg.source && arg.source !== 'unset' && arg.source !== 'none') : []
+  if (!list.length) return ''
+  const parts = list.map((arg) => {
+    const name = String(arg.name ?? '?')
+    if (arg.source === 'literal') return `${name}=${shortText(arg.literal, 14)}`
+    if (arg.source === 'variable') return `${name}=变量 ${arg.variable || '?'}`
+    if (arg.source === 'lastResult') return `${name}=上一条结果`
+    return `${name}=?`
+  })
+  return shortText(parts.join('，'), 72)
+}
+
 function variableSourceLabel(source) {
   return ({
     lastResult: '上一条命令结果',
@@ -744,7 +945,7 @@ function pixelCoordSegments(params, prefix = '') {
   return [v(`${params[k('CoordX')] ?? 0},${params[k('CoordY')] ?? 0}`)]
 }
 
-// 移动鼠标坐标摘要：固定 x/y、坐标变量或坐标对象字面量。
+// 移动鼠标坐标摘要：固定 x/y、变量或对象字面量。
 function moveCoordSegments(params) {
   const source = params.coordSource || 'literal'
   if (source === 'variable') return [t('变量 '), v(params.coordVariable || '?')]
@@ -760,6 +961,16 @@ function queryCommandSegments(type, params = {}, prefix = '') {
   if (type === 'isMouseButtonPressed') return [t(base), v(mouseButtonName(params.mbtn))]
   if (type === 'getPixelColor') return [t(`${base} `), ...pixelCoordSegments(params, prefix)]
   if (type === 'getWindowBase') return [t(`${base} `), v(shortText(params.windowName || '?'))]
+  if (type === 'isScriptExists') {
+    // 空 prefix 时字段名是 scriptId/scriptName，带 prefix 时是 leftScriptId 等。
+    const k = (name) => prefix ? `${prefix}${name}` : name.charAt(0).toLowerCase() + name.slice(1)
+    const name = scriptDisplayName(params[k('ScriptId')], params[k('ScriptName')])
+    return [t(`${base} `), v(shortText(name))]
+  }
+  if (type === 'isProgramRunning') {
+    const k = (name) => prefix ? `${prefix}${name}` : name.charAt(0).toLowerCase() + name.slice(1)
+    return [t(`${base} `), v(shortText(params[k('ProgramPath')] || '?', 60))]
+  }
   return [t(base)]
 }
 
@@ -787,6 +998,16 @@ function operatorLabel(operator) {
   return conditionOperatorOptions.find((item) => item.value === operator)?.label || operator || '等于'
 }
 
+function loopWaitSummarySegments(params) {
+  const hasMin = params.loopWaitMinMs !== undefined && params.loopWaitMinMs !== null && params.loopWaitMinMs !== ''
+  const hasMax = params.loopWaitMaxMs !== undefined && params.loopWaitMaxMs !== null && params.loopWaitMaxMs !== ''
+  if (!hasMin && !hasMax) return []
+  const lo = Number(params.loopWaitMinMs)
+  const hi = Number(params.loopWaitMaxMs)
+  if (!Number.isFinite(lo) || !Number.isFinite(hi) || (lo <= 0 && hi <= 0)) return []
+  return [t(lo === hi ? `（每轮等待 ${lo}ms）` : `（每轮等待 ${lo}~${hi}ms）`)]
+}
+
 function conditionSummarySegments(params) {
   const operator = params.operator || '=='
   const left = conditionOperandSegments(params, 'left')
@@ -810,8 +1031,8 @@ export function commandSummarySegments(command) {
     case 'isMouseButtonPressed': return [t('查询鼠标'), v(mouseButtonName(p.mbtn)), t(' 是否按下')]
     case 'releaseAllMouseButtons': return [t('释放所有鼠标键')]
     case 'moveMouseTo': return concat([t('移动鼠标到 ')], moveCoordSegments(p))
-    case 'moveMouseRelative': return concat([t('相对移动鼠标（相对鼠标） ')], moveCoordSegments(p))
-    case 'moveMouseRelativeToBase': return concat([t('相对移动鼠标（相对基点） 相对点 ')], moveCoordSegments(p))
+    case 'moveMouseRelative': return concat([t('相对鼠标移动鼠标 ')], moveCoordSegments(p))
+    case 'moveMouseRelativeToBase': return concat([t('相对基点移动鼠标 相对点 ')], moveCoordSegments(p))
     case 'getMouseX': return [t('获取鼠标 X 坐标')]
     case 'getMouseY': return [t('获取鼠标 Y 坐标')]
     case 'getWindowBase': return [t('获取窗口基点 '), v(shortText(p.windowName || '?'))]
@@ -843,7 +1064,7 @@ export function commandSummarySegments(command) {
     case 'setMouseOvershoot': return [t('设置鼠标过冲修正 '), v(Number(p.enabled) ? '开启' : '关闭'), t(' '), v(`${p.minPx ?? 0}~${p.maxPx ?? 0}`), t(' 像素')]
     case 'if': return concat([t('如果 ')], conditionSummarySegments(p))
     case 'ifElse': return concat([t('如果 ')], conditionSummarySegments(p))
-    case 'while': return concat([t('当 ')], conditionSummarySegments(p), [t(' 时循环')])
+    case 'while': return concat([t('当 ')], conditionSummarySegments(p), [t(' 时循环')], loopWaitSummarySegments(p))
     case 'switch': {
       const cases = Array.isArray(command.cases) ? command.cases : []
       const parts = cases.flatMap((item) => [t('当 '), v(shortText(item?.value ?? ''))])
@@ -857,16 +1078,44 @@ export function commandSummarySegments(command) {
       const end = p.end ?? 0
       const stepValue = Number(p.step)
       const step = Number.isFinite(stepValue) ? stepValue : 1
-      return concat([t('for '), v(name), t('：从 '), v(start), t(' 到 '), v(end), t('（不含 '), v(end), t('），步长 '), v(step)])
+      return concat([t('for '), v(name), t('：从 '), v(start), t(' 到 '), v(end), t('（不含 '), v(end), t('），步长 '), v(step)], loopWaitSummarySegments(p))
     }
     case 'break': return [t('跳出循环')]
     case 'continue': return [t('继续下一轮')]
+    case 'return': {
+      const p = command.params || {}
+      if (!p.source || p.source === 'none') return [t('return 空值')]
+      return concat([t('return ')], valueSourceSegments(p))
+    }
+    case 'comment': return [t('// '), t(shortText(command.params?.text || '', 120))]
+    case 'isProgramRunning': {
+      const p = command.params || {}
+      return [t('查询程序 '), v(shortText(p.programPath || '?', 60)), t(' 是否已启动')]
+    }
+    case 'launchProgram': {
+      const p = command.params || {}
+      const segs = [t('启动程序 '), v(shortText(p.programPath || '?', 80))]
+      if (p.args) segs.push(t(' 参数 '), v(shortText(p.args, 40)))
+      if (p.workingDir) segs.push(t(' 工作目录 '), v(shortText(p.workingDir, 40)))
+      return segs
+    }
+    case 'isScriptExists': {
+      const p = command.params || {}
+      return [t('查询脚本 '), v(shortText(scriptDisplayName(p.scriptId, p.scriptName))), t(' 是否存在')]
+    }
     case 'setVariable': {
-      const head = [t('设置变量 '), v(p.name), t(' = ')]
-      if (p.source === 'literal') return concat(head, [v(shortText(p.literal))])
-      if (p.source === 'variable') return concat(head, [t('变量 '), v(p.variable)])
-      if (p.source === 'command') return concat(head, queryCommandSegments(p.command, p, ''))
-      return concat(head, [t('上一条命令结果')])
+      const head = [t('设置变量 '), v(p.name || '?'), t(' = ')]
+      return concat(head, valueSourceSegments(p))
+    }
+    case 'setParam': {
+      const head = [t('设置形参 '), v(p.name || '?'), t(' = ')]
+      return concat(head, valueSourceSegments(p))
+    }
+    case 'callScript': {
+      const p = command.params || {}
+      const head = [t('调用函数脚本 '), v(scriptDisplayName(p.scriptId, p.scriptName))]
+      const argsText = callArgsText(p.args)
+      return argsText ? concat(head, [t('（'), v(argsText), t('）')]) : head
     }
     case 'showInfo': return [t('信息框：'), v(shortText(p.message))]
     case 'showConfirm': return [t('确认框：'), v(shortText(p.message))]

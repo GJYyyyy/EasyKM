@@ -1,7 +1,8 @@
 // 将 native 上报的全局键鼠事件转换为自定义脚本 AST。
 // 录制结果只使用按下/释放、等待、滚轮和“移动鼠标到”绝对定位命令，不生成“点击”类命令。
-// 录到鼠标移动时，开头补上 SDK 默认语义参数（延时 0~0、速度 7、直线模式 1），
-// 避免回放受 native 长驻设置影响；不录移动时不添加。
+// 按键/鼠标按键/滚轮命令不读取移动参数，只有鼠标移动类命令会受 native 长驻设置影响；
+// 录到鼠标移动时，开头补上“极速 + 4~4 延时”的移动参数，保持原操作节奏、避免回放添油加醋；
+// 不录移动时不添加。
 
 const RECORDING_MODES = new Set(['all', 'keyboard', 'mouse', 'mouseNoMove']);
 
@@ -114,14 +115,15 @@ function createRecorder() {
             }
         }
 
-        // 录到鼠标移动才写入默认参数命令：延时 4~8、速度 7、直线模式 1，
-        // 避免回放被遗留设置污染；最小延迟用 4ms，规避 gbil 贝塞尔在 0 延时的时序折返。
+        // 录到鼠标移动才写入移动参数命令：延时 4~4、速度 7、极速模式 3。
+        // 按键、鼠标按键、滚轮命令不受这些移动参数影响；极速模式不读取速度等级，
+        // 4~4 是命令层允许的最小延迟下限，兼顾回放节奏与 gbil 时序稳定性。
         const hasMouseMove = commands.some((command) => command.type === 'moveMouseTo');
         if (hasMouseMove) {
             commands.unshift(
-                { type: 'setMouseMovementDelay', params: { mind: 4, maxd: 8 } },
+                { type: 'setMouseMovementDelay', params: { mind: 4, maxd: 4 } },
                 { type: 'setMouseMovementSpeed', params: { speedvalue: 7 } },
-                { type: 'setMouseMovementMode', params: { mode: 1 } },
+                { type: 'setMouseMovementMode', params: { mode: 3 } },
             );
         }
 

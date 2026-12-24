@@ -81,7 +81,7 @@ const customNames = new Set([
   'key-press', 'key-down', 'key-up', 'key-release-all',
   'mouse-click', 'mouse-down', 'mouse-up', 'mouse-release-all', 'mouse-wheel',
   'coord-x', 'coord-y', 'caps-lock', 'num-lock', 'case-sensitive', 'variable',
-  'if', 'sliders', 'import', 'export',
+  'if', 'sliders', 'import', 'export', 'comment', 'return',
   'wait', 'move-set', 'move-to', 'move-rel', 'move-base',
 ])
 const isCustom = computed(() => customNames.has(props.name))
@@ -99,6 +99,7 @@ const textIcons = {
   'num-lock': 'NUM',
   'case-sensitive': 'Aa',
   variable: 'V',
+  comment: '//',
 }
 
 // 高亮矩形需要裁剪进鼠标轮廓；每个实例用独立 id，避免多个图标相互覆盖。
@@ -259,6 +260,10 @@ const mouseHighlight = computed(() => {
       <path d="M12 13V3" />
       <path d="m8 7 4-4 4 4" />
       <path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" />
+    </g>
+    <g v-else-if="name === 'return'">
+      <path d="M20 5v6a4 4 0 0 1-4 4H5" />
+      <path d="m9 11-4 4 4 4" />
     </g>
     <g v-else-if="textIcons[name]">
       <rect x="3" y="6" width="18" height="12" rx="3" />

@@ -25,6 +25,7 @@ const form = reactive({
   hideWindowOnRun: false,
   autoStart: false,
   maxRuntimeHours: 24,
+  logPort: 4466,
 })
 
 // 只有探针确认硬件存在时才显示后端切换项；脚本运行时整张表单只读。
@@ -32,6 +33,8 @@ const hasHardware = computed(() => !!settingsInfo.backend.hardware)
 const disabled = computed(() => !!scriptRunning.value)
 const hotkeySaving = ref(false)
 const behaviorSaving = ref(false)
+const maxRuntimeSaving = ref(false)
+const logPortSaving = ref(false)
 const scriptsDirInfo = computed(() => settingsInfo.scriptsDir || { currentDir: '', defaultDir: '', isCustom: false })
 
 // 设置页使用独立滚动容器：内容小于屏幕高度时窗口贴合内容，超过时窗口限高并内部滚动。
@@ -87,6 +90,7 @@ async function load() {
     form.hideWindowOnRun = !!r.settings.hideWindowOnRun
     form.autoStart = !!r.settings.autoStart
     form.maxRuntimeHours = Number(r.settings.maxRuntimeHours ?? 24)
+    form.logPort = Number(r.settings.logPort ?? 4466)
   }
   fitSettingsWindow()
 }
@@ -109,14 +113,17 @@ async function changeAutoStart(checked) {
 }
 
 async function saveMaxRuntime() {
-  if (disabled.value || behaviorSaving.value) return
-  const hours = Number(form.maxRuntimeHours)
-  if (!Number.isFinite(hours) || hours < 0) {
+  if (disabled.value || maxRuntimeSaving.value) return
+  const raw = form.maxRuntimeHours
+  const hours = Number(raw)
+  const current = Number(settingsInfo.settings.maxRuntimeHours ?? 24)
+  if (raw === null || raw === undefined || raw === '' || !Number.isFinite(hours) || hours < 0) {
     message.error('最长脚本运行时间必须是非负数字（小时）')
-    form.maxRuntimeHours = Number(settingsInfo.settings.maxRuntimeHours ?? 24)
+    form.maxRuntimeHours = current
     return
   }
-  behaviorSaving.value = true
+  if (hours === current) return
+  maxRuntimeSaving.value = true
   try {
     const r = await window.easykm.setMaxRuntimeHours(hours)
     if (!r || !r.ok) {
@@ -127,11 +134,52 @@ async function saveMaxRuntime() {
   } catch (err) {
     message.error(err.message || String(err))
   } finally {
-    behaviorSaving.value = false
+    maxRuntimeSaving.value = false
   }
   await loadSettingsInfo()
   form.maxRuntimeHours = Number(settingsInfo.settings.maxRuntimeHours ?? 24)
   fitSettingsWindow()
+}
+
+function onMaxRuntimeChange(value) {
+  form.maxRuntimeHours = value
+  saveMaxRuntime()
+}
+
+async function saveLogPort() {
+  if (disabled.value || logPortSaving.value) return
+  const raw = form.logPort
+  const port = Number(raw)
+  const current = Number(settingsInfo.settings.logPort ?? 4466)
+  if (raw === null || raw === undefined || raw === '' || !Number.isInteger(port) || port < 1024 || port > 65535) {
+    message.error('日志端口必须是 1024 到 65535 之间的整数')
+    form.logPort = current
+    return
+  }
+  if (port === current) return
+  logPortSaving.value = true
+  try {
+    const r = await window.easykm.setLogPort(port)
+    if (!r || !r.ok) {
+      message.error((r && r.error) || '保存日志端口失败')
+    } else if (r.changed) {
+      message.warning(`端口 ${port} 已被占用，已改用最近可用端口 ${r.port} 并保存`)
+    } else {
+      message.success(`日志端口已保存：${r.port}`)
+    }
+  } catch (err) {
+    message.error(err.message || String(err))
+  } finally {
+    logPortSaving.value = false
+  }
+  await loadSettingsInfo()
+  form.logPort = Number(settingsInfo.settings.logPort ?? 4466)
+  fitSettingsWindow()
+}
+
+function onLogPortChange(value) {
+  form.logPort = value
+  saveLogPort()
 }
 
 async function chooseScriptsDir() {
@@ -341,22 +389,43 @@ onUnmounted(() => {
       </a-form-item>
 
       <a-form-item label="最长脚本运行时间">
-        <a-space>
-          <a-input-number
-            v-model:value="form.maxRuntimeHours"
-            :min="0"
-            :max="87600"
-            :step="1"
-            :precision="2"
-            addon-after="小时"
-            style="width: 180px"
-            :disabled="disabled || behaviorSaving"
-          />
-          <a-button :disabled="disabled || behaviorSaving" @click="saveMaxRuntime">保存</a-button>
-        </a-space>
+        <a-input-number
+          v-model:value="form.maxRuntimeHours"
+          :min="0"
+          :max="87600"
+          :step="1"
+          :precision="2"
+          addon-after="小时"
+          style="width: 180px"
+          :disabled="disabled || maxRuntimeSaving"
+          @change="onMaxRuntimeChange"
+        />
         <div class="setting-hint narrow-hint">
-          默认 24 小时，设为 0 表示不限制。脚本开始执行后计时（不含启动倒计时），
+          默认 24 小时，设为 0 表示不限制。修改后立即保存。脚本开始执行后计时（不含启动倒计时），
           超限自动停止并提示“脚本已超限停止”。
+        </div>
+      </a-form-item>
+
+      <a-form-item label="日志端口">
+        <a-input-number
+          v-model:value="form.logPort"
+          :min="1024"
+          :max="65535"
+          :step="1"
+          :precision="0"
+          style="width: 180px"
+          :disabled="disabled || logPortSaving"
+          @change="onLogPortChange"
+        />
+        <div class="setting-hint narrow-hint">
+          默认 4466。EasyKM 启动时探测该端口，若被占用则依次加 1 直到找到可用端口；
+          修改后立即重新探测并保存，被占用时顺延到最近可用端口并提示。
+          网页实时显示 easymkm-native.exe 的输出，仅在内存中保留、不写入文件。
+        </div>
+        <div v-if="settingsInfo.logUrls.length" class="log-url-list">
+          <div class="log-url-label">当前访问地址：</div>
+          <div v-for="url in settingsInfo.logUrls" :key="url" class="log-url">{{ url }}</div>
+          <div class="setting-hint narrow-hint">局域网内其它设备也可通过上方对应地址访问；若系统防火墙弹窗请允许访问。</div>
         </div>
       </a-form-item>
 
@@ -438,5 +507,26 @@ onUnmounted(() => {
   display: flex;
   gap: 8px;
   margin-top: 8px;
+}
+.log-url-list {
+  margin-top: 8px;
+  max-width: 420px;
+}
+.log-url-label {
+  color: #595959;
+  font-size: 12px;
+  margin-bottom: 4px;
+}
+.log-url {
+  padding: 3px 8px;
+  margin-top: 4px;
+  border: 1px solid #d9d9d9;
+  border-radius: 6px;
+  background: #fafafa;
+  font-family: Consolas, 'Courier New', monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  word-break: break-all;
+  user-select: text;
 }
 </style>

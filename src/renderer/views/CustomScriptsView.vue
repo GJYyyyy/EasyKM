@@ -7,7 +7,7 @@ import CommandParamsModal from '../components/CommandParamsModal.vue'
 import CommandList from '../components/CommandList.vue'
 import ScriptSettingsModal from '../components/ScriptSettingsModal.vue'
 import RecordScriptModal from '../components/RecordScriptModal.vue'
-import { defaultParams, getCommandDefinition } from '../functions/commandCatalog'
+import { defaultParams, getCommandDefinition, setScriptNameLookup } from '../functions/commandCatalog'
 import { cloneCommandTreeWithNewIds, commandId, ensureNestedBlock, ensureSwitchBranches, replaceCommandInList } from '../functions/commandTree'
 import { buildCommandCascaderOptions } from '../functions/commandOptions'
 import { recordKey, sortRecords, upsertRecord } from '../functions/scriptRecord'
@@ -107,6 +107,49 @@ const commandScrollMaxHeight = ref(180)
 const COMMAND_CASCADER_OPTIONS = buildCommandCascaderOptions()
 
 const selected = computed(() => records.value.find((record) => recordKey(record) === selectedKey.value) || null)
+const selectedIsFunction = computed(() => isFunctionScript(selected.value))
+
+function isFunctionScript(record) {
+  return record?.settings?.scriptType === 'function'
+}
+
+// 列表与摘要中区分普通脚本 / 函数脚本：函数脚本名称显示为灰色。
+function scriptTooltip(record) {
+  if (isFunctionScript(record)) {
+    return `函数脚本 · ${record.commands.length} 条命令 · 可被其它脚本调用或直接启动测试`
+  }
+  return `${record.commands.length} 条命令 · 循环 ${record.settings.loopCount === 0 ? '无限' : record.settings.loopCount} 次`
+}
+
+// 统计其它脚本中对该脚本的引用（调用函数脚本、查询脚本是否存在等 ScriptId 参数）。
+function countScriptReferences(targetId) {
+  if (!targetId) return 0
+  let count = 0
+  const visitParams = (params) => {
+    if (!params || typeof params !== 'object') return
+    for (const [key, value] of Object.entries(params)) {
+      if (key.endsWith('ScriptId') && value === targetId) count += 1
+    }
+  }
+  const visitCommands = (list) => {
+    if (!Array.isArray(list)) return
+    for (const command of list) {
+      if (!command || typeof command !== 'object') continue
+      visitParams(command.params)
+      for (const field of ['thenCommands', 'elseCommands', 'bodyCommands', 'defaultCommands', 'commands']) {
+        visitCommands(command[field])
+      }
+      if (Array.isArray(command.cases)) {
+        for (const branch of command.cases) visitCommands(branch?.commands)
+      }
+    }
+  }
+  for (const record of records.value) {
+    if (record.id === targetId) continue
+    visitCommands(record.commands)
+  }
+  return count
+}
 const running = computed(() => !!scriptRunning.value)
 const selectedSaving = computed(() => !!selectedKey.value && savingKeys.has(selectedKey.value))
 const editingDisabled = computed(() => running.value || selectedSaving.value)
@@ -654,7 +697,11 @@ async function removeSelected() {
   }
   const modal = Modal.confirm({
     title: `删除脚本“${record.name}”？`,
-    content: '删除后无法恢复。',
+    content: (() => {
+      const references = countScriptReferences(record.id)
+      if (!references) return '删除后无法恢复。'
+      return `删除后无法恢复。当前有 ${references} 处调用或查询引用了该脚本，删除后这些命令会报错（脚本不存在）或返回不存在。`
+    })(),
     okText: '删除',
     okButtonProps: { danger: true },
     cancelText: '取消',
@@ -878,6 +925,8 @@ watch(selectedKey, () => resetHistory(), { flush: 'sync' })
 
 onMounted(async () => {
   clearError()
+  // 命令摘要按当前脚本列表把 scriptId 显示为最新脚本名（重命名后无需刷新已保存的缓存名）。
+  setScriptNameLookup((id) => records.value.find((record) => record.id === id)?.name || '')
   await loadRecords()
   window.addEventListener('keydown', onHistoryKeydown)
   // 自定义脚本页采用固定视口布局，不再按内容高度调整窗口。
@@ -906,6 +955,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  setScriptNameLookup(null)
   if (unsubRecordingHotkey) unsubRecordingHotkey()
   if (unsubRecordingStarted) unsubRecordingStarted()
   if (unsubRecordingFinished) unsubRecordingFinished()
@@ -963,11 +1013,11 @@ onUnmounted(() => {
                 @click="chooseRecord(item)"
               >
                 <a-tooltip
-                  :title="`${item.commands.length} 条命令 · 循环 ${item.settings.loopCount === 0 ? '无限' : item.settings.loopCount} 次`"
+                  :title="scriptTooltip(item)"
                   placement="right"
                 >
                   <div class="script-name">
-                    <span class="name-text">{{ item.name }}</span>
+                    <span class="name-text" :class="{ 'is-function': isFunctionScript(item) }">{{ item.name }}</span>
                   </div>
                 </a-tooltip>
               </a-list-item>
@@ -991,6 +1041,7 @@ onUnmounted(() => {
                 <span>{{ selected.name }}</span>
               </div>
               <div class="editor-subtitle">
+                <template v-if="selectedIsFunction">函数脚本 · </template>
                 延迟 {{ selected.settings.delayMs }}ms ·
                 间隔 {{ selected.settings.intervalMs }}ms · {{ saveStatus }}
               </div>
@@ -1496,6 +1547,11 @@ onUnmounted(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* 函数脚本名称用灰色与普通脚本区分 */
+.name-text.is-function {
+  color: #8c8c8c;
 }
 
 .script-meta,

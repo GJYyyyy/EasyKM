@@ -41,6 +41,7 @@ export const settingsInfo = reactive({
     scriptsDir: '',
     commandViewMode: 'normal',
     maxRuntimeHours: 24,
+    logPort: 4466,
   },
   backend: {
     backend: null,
@@ -58,6 +59,7 @@ export const settingsInfo = reactive({
     defaultDir: '',
     isCustom: false,
   },
+  logUrls: [],
 })
 
 function applySettingsPayload(payload) {
@@ -68,6 +70,7 @@ function applySettingsPayload(payload) {
   settingsInfo.isAdmin = !!payload.isAdmin
   if (typeof payload.isPackaged === 'boolean') settingsInfo.isPackaged = payload.isPackaged
   if (payload.scriptsDir) settingsInfo.scriptsDir = payload.scriptsDir
+  if (Array.isArray(payload.logUrls)) settingsInfo.logUrls = payload.logUrls
   if (payload.hotkeys) {
     hotkeys.recordStart = payload.hotkeys.recordStart
     hotkeys.recordStop = payload.hotkeys.recordStop

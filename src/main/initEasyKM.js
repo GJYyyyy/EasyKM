@@ -5,12 +5,14 @@ const { spawn } = require('node:child_process')
 
 // 只负责 C++ 子进程的生命周期与 JSON-RPC 调用。
 // IPC 注册、窗口管理、脚本逻辑都由调用方负责。
-function createEasyKM() {
+function createEasyKM(options = {}) {
+    const onLog = typeof options.onLog === 'function' ? options.onLog : null;
     let nativeProc = null;
     let nativeReady = false;
     let nextId = 1;
-    const pending = new Map();       // id -> { resolve, reject, timer }
+    const pending = new Map();       // id -> { resolve, reject, timer, method }
     let stdoutBuffer = '';
+    let stderrBuffer = '';
     const eventHandlers = new Map();
     let resolveReady = null;
     const readyPromise = new Promise((resolve) => { resolveReady = resolve; });
@@ -21,6 +23,23 @@ function createEasyKM() {
         available: [],
         preference: 'gbil',
     };
+
+    // 日志只保留在内存中，供本地 HTTP 日志页实时查看 native 输出；回调异常不影响主流程。
+    function emitLog(entry) {
+        if (!onLog) return;
+        try { onLog(entry); } catch (_) { /* 忽略日志回调异常 */ }
+    }
+
+    function compactJson(value, maxLen = 1200) {
+        let text;
+        try {
+            text = typeof value === 'string' ? value : JSON.stringify(value);
+        } catch (_) {
+            text = String(value);
+        }
+        if (text === undefined) text = String(value);
+        return text.length > maxLen ? `${text.slice(0, maxLen)}…` : text;
+    }
 
     function nativeExePath() {
         const exeName = 'easymkm-native.exe';
@@ -65,11 +84,13 @@ function createEasyKM() {
             msg = JSON.parse(line);
         } catch (e) {
             console.error('[native] invalid JSON:', line);
+            emitLog({ kind: 'stdout', text: `无法解析的输出：${compactJson(line)}` });
             return;
         }
 
         // native 主动事件（ready / 录制事件）不是 RPC 响应
         if (msg.event && msg.event !== 'ready') {
+            emitLog({ kind: 'event', event: msg.event, text: `${msg.event} ${compactJson(msg)}` });
             for (const handler of eventHandlers.get(msg.event) || []) {
                 try { handler(msg); } catch (err) { console.error('[native] event handler failed:', err); }
             }
@@ -78,6 +99,7 @@ function createEasyKM() {
 
         // 首行是 ready 事件，不是 RPC 响应
         if (msg.event === 'ready') {
+            emitLog({ kind: 'event', event: 'ready', text: `ready ${compactJson(msg)}` });
             nativeReady = true;
             backendInfo = {
                 backend: msg.backend || null,
@@ -94,10 +116,19 @@ function createEasyKM() {
         const entry = pending.get(msg.id);
         if (!entry) {
             console.warn('[native] no pending request for id', msg.id, msg);
+            emitLog({ kind: 'response', id: msg.id, text: `#${msg.id} 未匹配的响应 ${compactJson(msg)}` });
             return;
         }
         if (entry.timer) clearTimeout(entry.timer);
         pending.delete(msg.id);
+        const payload = msg.ok ? msg.result : msg.error;
+        emitLog({
+            kind: 'response',
+            id: msg.id,
+            method: entry.method || '',
+            ok: !!msg.ok,
+            text: `#${msg.id} ${entry.method || '?'} ${msg.ok ? 'OK' : 'ERROR'} ${compactJson(payload)}`,
+        });
         if (msg.ok) entry.resolve(msg.result);
         else entry.reject(new Error(msg.error || 'native error'));
     }
@@ -108,6 +139,8 @@ function createEasyKM() {
         backendInfo.preference = pref;
         const exe = nativeExePath();
         console.log('[native] spawning', exe, `--backend=${pref}`);
+        emitLog({ kind: 'system', text: `启动 native：${exe} --backend=${pref}` });
+        stderrBuffer = '';
         nativeProc = spawn(exe, [`--backend=${pref}`], { stdio: ['pipe', 'pipe', 'pipe'] });
 
         nativeProc.stdout.setEncoding('utf8');
@@ -124,10 +157,23 @@ function createEasyKM() {
         nativeProc.stderr.setEncoding('utf8');
         nativeProc.stderr.on('data', (chunk) => {
             process.stderr.write(`[native] ${chunk}`);
+            stderrBuffer += chunk;
+            let idx;
+            while ((idx = stderrBuffer.search(/\r?\n/)) >= 0) {
+                const line = stderrBuffer.slice(0, idx).trim();
+                const newlineLen = stderrBuffer[idx] === '\r' ? 2 : 1;
+                stderrBuffer = stderrBuffer.slice(idx + newlineLen);
+                if (line) emitLog({ kind: 'stderr', text: line });
+            }
         });
 
         nativeProc.on('exit', (code, signal) => {
+            if (stderrBuffer.trim()) {
+                emitLog({ kind: 'stderr', text: stderrBuffer.trim() });
+                stderrBuffer = '';
+            }
             console.log(`[native] exited code=${code} signal=${signal}`);
+            emitLog({ kind: 'system', text: `native 已退出 code=${code} signal=${signal}` });
             nativeProc = null;
             nativeReady = false;
             for (const [id, entry] of pending) {
@@ -139,6 +185,7 @@ function createEasyKM() {
 
         nativeProc.on('error', (err) => {
             console.error('[native] spawn error:', err);
+            emitLog({ kind: 'system', text: `native 启动失败：${err?.message || err}` });
         });
     }
 
@@ -160,7 +207,14 @@ function createEasyKM() {
                     reject(new Error(`native request timeout: ${method}`));
                 }, timeoutMs);
             }
-            pending.set(id, { resolve, reject, timer });
+            pending.set(id, { resolve, reject, timer, method });
+            emitLog({
+                kind: 'request',
+                id,
+                method,
+                params,
+                text: `#${id} ${method} ${compactJson(params)}`,
+            });
             nativeProc.stdin.write(JSON.stringify({ id, method, params }) + '\n');
         });
     }

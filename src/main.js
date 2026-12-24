@@ -5,7 +5,9 @@ const { createBaseScripts } = require('./main/baseScript')
 const { createSettings } = require('./main/settings')
 const { createCustomScripts } = require('./main/customScripts')
 const { createRecorder, RECORDING_MODES } = require('./main/recorder')
+const { createLogServer } = require('./main/logServer')
 const { createCommandDialog } = require('./main/commandDialog')
+const { launchProgram, isProgramRunning } = require('./main/launchProgram')
 const { isAdmin } = require('./main/adminStatus')
 const singleInstance = require('./main/singleInstance')
 const { startInstallerWatcher } = require('./main/installerWatcher')
@@ -16,7 +18,8 @@ if (require('electron-squirrel-startup')) {
 } else {
     Menu.setApplicationMenu(null); // 隐藏菜单栏
 
-    const easykm = createEasyKM();
+    const logServer = createLogServer();
+    const easykm = createEasyKM({ onLog: (entry) => logServer.push(entry) });
     const settings = createSettings();
     const customScripts = createCustomScripts({ getConfiguredDir: () => settings.get().scriptsDir });
     const recorder = createRecorder();
@@ -91,6 +94,7 @@ if (require('electron-squirrel-startup')) {
             isAdmin: isAdmin(),
             isPackaged: app.isPackaged,
             scriptsDir: customScripts.getDirInfo(),
+            logUrls: logServer.urls(),
         };
     }
 
@@ -103,6 +107,7 @@ if (require('electron-squirrel-startup')) {
             isAdmin: isAdmin(),
             isPackaged: app.isPackaged,
             scriptsDir: customScripts.getDirInfo(),
+            logUrls: logServer.urls(),
         });
     }
 
@@ -126,6 +131,8 @@ if (require('electron-squirrel-startup')) {
         },
         requestDialog: commandDialog.request,
         cancelDialog: commandDialog.cancelAll,
+        launchProgram,
+        isProgramRunning,
         onCountdownChanged: (payload) => {
             if (payload) {
                 showMainWindow();
@@ -1183,6 +1190,35 @@ if (require('electron-squirrel-startup')) {
         return { ok: true, settings: settings.get() };
     });
 
+    ipcMain.handle('settings:setLogPort', async (_event, value) => {
+        if (scripts.isRunning()) {
+            return { ok: false, error: '脚本运行中不能修改设置', settings: settings.get() };
+        }
+        const port = Number(value);
+        if (!Number.isInteger(port) || port < logServer.MIN_PORT || port > logServer.MAX_PORT) {
+            return {
+                ok: false,
+                error: `日志端口必须是 ${logServer.MIN_PORT} 到 ${logServer.MAX_PORT} 之间的整数`,
+                settings: settings.get(),
+            };
+        }
+        try {
+            const started = await logServer.restart(port);
+            settings.save({ logPort: started.port });
+            broadcastSettingsChanged();
+            return {
+                ok: true,
+                port: started.port,
+                requested: port,
+                changed: started.changed,
+                urls: started.urls,
+                settings: settings.get(),
+            };
+        } catch (err) {
+            return { ok: false, error: err?.message || '日志端口设置失败', settings: settings.get() };
+        }
+    });
+
     // 命令区视图模式：纯显示设置，脚本运行中也可切换，不触碰 AST 与执行逻辑。
     ipcMain.handle('settings:setCommandViewMode', async (_event, mode) => {
         const next = mode === 'compact' ? 'compact' : 'normal';
@@ -1628,6 +1664,18 @@ if (require('electron-squirrel-startup')) {
         });
 
         const saved = settings.get();
+        try {
+            const started = await logServer.start(saved.logPort);
+            if (started.changed) {
+                settings.save({ logPort: started.port });
+                console.log(`[log] 端口 ${saved.logPort} 已被占用，已改用 ${started.port}`);
+            }
+            const urls = started.urls.join('  ');
+            console.log(`[log] HTTP 日志服务已启动：${urls}`);
+            logServer.push({ kind: 'system', text: `HTTP 日志服务已启动：${urls}` });
+        } catch (err) {
+            console.error('[log] HTTP 日志服务启动失败:', err?.message || err);
+        }
         easykm.startNative(saved.backend);
         const hotkeyResult = applyHotkeys(
             saved.recordStartHotkey,
@@ -1662,6 +1710,7 @@ if (require('electron-squirrel-startup')) {
             easykm.invokeNative('stopRecording').catch(() => {});
         }
         easykm.shutdownNative();
+        logServer.stop().catch(() => {});
     })
 
     app.on('will-quit', () => {

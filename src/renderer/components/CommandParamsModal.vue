@@ -8,7 +8,7 @@ import {
   MOUSE_MOVE_TYPES,
   MOUSE_MOVE_MODE_OPTIONS,
 } from '../functions/commandCatalog'
-import { cloneCommand } from '../functions/commandTree'
+import { cloneCommand, collectFunctionParams } from '../functions/commandTree'
 import { getVisibleFields, validateField } from '../functions/formFields'
 import { classifyLiteralType } from '../functions/literalType'
 
@@ -26,6 +26,35 @@ const activeTemplateField = ref('message')
 const windowList = ref([])
 const windowsLoading = ref(false)
 const definition = computed(() => getCommandDefinition(props.command?.type))
+// 「调用其它脚本」与「查询脚本是否存在」需要读取当前脚本列表（函数脚本选择与形参展示）。
+const scripts = ref([])
+const scriptsLoading = ref(false)
+let scriptsRequestSeq = 0
+const isCallScript = computed(() => props.command?.type === 'callScript')
+const hasScriptSelect = computed(() => (definition.value?.fields || []).some((field) => field.type === 'scriptSelect'))
+const selectedFunction = computed(() => {
+  if (!isCallScript.value) return null
+  const id = String(params.value.scriptId ?? '').trim()
+  if (!id) return null
+  return scripts.value.find((item) => item.id === id) || null
+})
+const functionParams = computed(() => (selectedFunction.value ? collectFunctionParams(selectedFunction.value.commands) : []))
+const functionArgs = ref({})
+const ARG_SOURCE_OPTIONS = [
+  { value: 'unset', label: '不传（用默认值）' },
+  { value: 'literal', label: '固定值' },
+  { value: 'variable', label: '其它变量' },
+  { value: 'lastResult', label: '上一条命令结果' },
+]
+
+function isFunctionScript(record) {
+  return record?.settings?.scriptType === 'function'
+}
+
+function argSourceHint(source) {
+  if (source === 'lastResult') return '使用调用方上一条命令结果'
+  return '不传该形参，使用函数脚本内「设置形参」的默认值'
+}
 const moveModeOption = computed(() => {
   if (!definition.value?.modeSelector) return null
   return MOUSE_MOVE_MODE_OPTIONS.find((option) => option.value === moveMode.value) || null
@@ -124,6 +153,98 @@ function ensureWindows() {
   if (!windowList.value.length) refreshWindows()
 }
 
+function scriptFieldNameKey(field) {
+  return String(field.key || '').replace(/Id$/, 'Name')
+}
+
+function scriptOptions(field) {
+  const list = scripts.value.filter((item) => !field.functionOnly || isFunctionScript(item))
+  const options = list.map((item) => ({
+    value: item.id,
+    label: field.functionOnly
+      ? item.name
+      : `${item.name}${isFunctionScript(item) ? '（函数脚本）' : ''}`,
+  }))
+  const current = String(params.value[field.key] ?? '').trim()
+  if (current && !options.some((option) => option.value === current)) {
+    const fallback = String(params.value[scriptFieldNameKey(field)] ?? '').trim()
+    options.unshift({
+      value: current,
+      label: `${fallback || current}（${field.functionOnly ? '不存在或不是函数脚本' : '不存在或已删除'}）`,
+    })
+  }
+  return options
+}
+
+function syncScriptNamesFromList() {
+  for (const field of definition.value?.fields || []) {
+    if (field.type !== 'scriptSelect') continue
+    const id = String(params.value[field.key] ?? '').trim()
+    if (!id) continue
+    const record = scripts.value.find((item) => item.id === id)
+    if (record) params.value[scriptFieldNameKey(field)] = record.name
+  }
+}
+
+async function refreshScripts() {
+  const seq = ++scriptsRequestSeq
+  scriptsLoading.value = true
+  try {
+    const ret = await window.easykm.listCustomScripts()
+    if (seq !== scriptsRequestSeq) return
+    if (ret && ret.ok) {
+      scripts.value = Array.isArray(ret.scripts) ? ret.scripts : []
+      syncScriptNamesFromList()
+    }
+  } catch (_) {
+    // 脚本列表加载失败时保留已保存脚本名的占位选项，不阻塞其它字段编辑。
+  } finally {
+    if (seq === scriptsRequestSeq) scriptsLoading.value = false
+  }
+}
+
+function ensureScripts() {
+  if (!scripts.value.length && !scriptsLoading.value) refreshScripts()
+}
+
+function onScriptSelectChange(field, value) {
+  const id = value ? String(value) : ''
+  params.value[field.key] = id
+  const record = id ? scripts.value.find((item) => item.id === id) : null
+  params.value[scriptFieldNameKey(field)] = record ? record.name : ''
+  if (isCallScript.value) functionArgs.value = {}
+}
+
+function initFunctionArgs(args) {
+  const map = {}
+  if (Array.isArray(args)) {
+    for (const arg of args) {
+      if (!arg || typeof arg !== 'object') continue
+      const name = String(arg.name ?? '').trim()
+      if (!name) continue
+      map[name] = {
+        source: ARG_SOURCE_OPTIONS.some((option) => option.value === arg.source) ? arg.source : 'unset',
+        literal: arg.literal === undefined || arg.literal === null ? '' : String(arg.literal),
+        variable: String(arg.variable ?? ''),
+      }
+    }
+  }
+  functionArgs.value = map
+}
+
+watch(functionParams, (names) => {
+  if (!isCallScript.value) return
+  const next = { ...functionArgs.value }
+  let changed = false
+  for (const name of names) {
+    if (!next[name]) {
+      next[name] = { source: 'unset', literal: '', variable: '' }
+      changed = true
+    }
+  }
+  if (changed) functionArgs.value = next
+}, { immediate: true })
+
 const activeFields = computed(() => definition.value?.fields)
 const visibleFields = computed(() => {
   const fields = getVisibleFields(activeFields.value, params.value)
@@ -145,6 +266,8 @@ const inputFields = computed(() => visibleFields.value.filter((field) => field.t
 const warningFields = computed(() => visibleFields.value.filter((field) => field.type === 'warning'))
 // 条件命令（if/ifElse/while）的字段带 column 标记，弹窗用左/中/右三栏 + divider 展示。
 const conditionLayout = computed(() => (definition.value?.fields || []).some((field) => field.column))
+// 条件三栏布局之外的无列字段（如 while 的「每次循环等待时间」）在网格下方整行显示。
+const extraFields = computed(() => (conditionLayout.value ? inputFields.value.filter((field) => !field.column) : []))
 const modalWidth = computed(() => (conditionLayout.value ? 800 : 520))
 const formSections = computed(() => {
   if (!conditionLayout.value) {
@@ -154,6 +277,9 @@ const formSections = computed(() => {
     { key: 'left', title: '左值', fields: inputFields.value.filter((field) => field.column === 'left') },
     { key: 'operator', title: '比较', fields: inputFields.value.filter((field) => field.column === 'operator') },
     { key: 'right', title: '右值', fields: inputFields.value.filter((field) => field.column === 'right'), emptyText: '当前比较方式不需要右值' },
+    ...(extraFields.value.length
+      ? [{ key: 'extra', title: '循环等待', fields: extraFields.value, emptyText: '' }]
+      : []),
   ]
 })
 
@@ -190,6 +316,12 @@ watch(() => props.open, async (open) => {
     params.value.minMs = fixed
     params.value.maxMs = fixed
   }
+  // 兼容旧循环脚本：缺少「每次循环等待时间」时按 0（不等待）显示，保存后显式写入 0。
+  if ((props.command?.type === 'while' || props.command?.type === 'for')
+    && params.value.loopWaitMinMs === undefined && params.value.loopWaitMaxMs === undefined) {
+    params.value.loopWaitMinMs = 0
+    params.value.loopWaitMaxMs = 0
+  }
   // 打开含窗口选择字段的弹窗时重新加载当前窗口列表。
   if ((definition.value?.fields || []).some((field) => field.type === 'windowSelect')) {
     windowList.value = []
@@ -208,13 +340,51 @@ watch(() => props.open, async (open) => {
   moveMode.value = definition.value?.modeSelector && MOUSE_MOVE_TYPES.has(props.command?.type)
     ? props.command.type
     : 'moveMouseTo'
+  initFunctionArgs(props.command?.type === 'callScript' ? params.value.args : null)
+  // 每次打开都重新读取脚本列表，避免在其它地方新增/改名/删除后仍显示旧列表。
+  if (hasScriptSelect.value) {
+    scripts.value = []
+    refreshScripts()
+  }
   await nextTick()
 })
+
+function validateCallScript() {
+  const id = String(params.value.scriptId ?? '').trim()
+  if (!id) throw new Error('请选择要调用的函数脚本')
+  const record = scripts.value.find((item) => item.id === id)
+  if (!record) throw new Error('所选函数脚本不存在，请重新选择')
+  if (!isFunctionScript(record)) throw new Error(`「${record.name}」不是函数脚本，不能被调用`)
+  for (const name of functionParams.value) {
+    const entry = functionArgs.value[name] || { source: 'unset' }
+    if (entry.source !== 'variable') continue
+    const variable = String(entry.variable ?? '').trim()
+    if (!variable) throw new Error(`请为形参 ${name} 选择来源变量，或将来源改为「不传（用默认值）」`)
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(variable)) throw new Error(`形参 ${name} 的来源变量名不合法`)
+  }
+}
+
+function buildCallScriptArgs() {
+  const args = []
+  for (const name of functionParams.value) {
+    const entry = functionArgs.value[name]
+    if (!entry || entry.source === 'unset' || entry.source === 'none') continue
+    if (entry.source === 'literal') {
+      args.push({ name, source: 'literal', literal: String(entry.literal ?? '') })
+    } else if (entry.source === 'variable') {
+      args.push({ name, source: 'variable', variable: String(entry.variable ?? '').trim() })
+    } else if (entry.source === 'lastResult') {
+      args.push({ name, source: 'lastResult' })
+    }
+  }
+  return args
+}
 
 function submit() {
   try {
     if (!definition.value || !props.command) return
     for (const field of inputFields.value) validateField(field, params.value)
+    if (isCallScript.value) validateCallScript()
     if (params.value.mind !== undefined && Number(params.value.mind) > Number(params.value.maxd)) {
       throw new Error('最小延迟不能大于最大延迟')
     }
@@ -226,6 +396,12 @@ function submit() {
       const max = Number(params.value.maxMs)
       if (!Number.isInteger(min) || !Number.isInteger(max)) throw new Error('等待时间必须是整数（毫秒）')
       if (min > max) throw new Error('最小等待时间不能大于最大等待时间')
+    }
+    if (props.command?.type === 'while' || props.command?.type === 'for') {
+      const min = Number(params.value.loopWaitMinMs)
+      const max = Number(params.value.loopWaitMaxMs)
+      if (!Number.isInteger(min) || !Number.isInteger(max)) throw new Error('每次循环等待时间必须是整数（毫秒）')
+      if (min > max) throw new Error('每次循环等待的最短时间不能大于最长时间')
     }
     if (props.command?.type === 'setRandomLongRest') {
       for (const key of ['restMinMinutes', 'restMaxMinutes']) {
@@ -256,6 +432,11 @@ function submit() {
     const result = cloneCommand(props.command)
     if (definition.value?.modeSelector) result.type = moveMode.value
     result.params = { ...params.value }
+    if (isCallScript.value) {
+      result.params.scriptId = String(params.value.scriptId ?? '').trim()
+      result.params.scriptName = selectedFunction.value?.name || String(params.value.scriptName ?? '')
+      result.params.args = buildCallScriptArgs()
+    }
     if (result.type === 'wait') delete result.params.durationMs
     // 基点和落点偏移已改为脚本级全局命令，编辑旧脚本时清掉曾保存在移动命令内的对应参数。
     for (const key of ['baseCoordSource', 'baseX', 'baseY', 'baseCoordVariable', 'baseCoordObject', 'targetJitter']) {
@@ -325,11 +506,11 @@ function submit() {
       <div :class="conditionLayout ? 'condition-grid' : ''">
         <template v-for="(section, index) in formSections" :key="section.key">
           <a-divider
-            v-if="conditionLayout && index > 0"
+            v-if="conditionLayout && index > 0 && section.key !== 'extra'"
             type="vertical"
             class="condition-divider"
           />
-          <div :class="conditionLayout ? 'condition-col' : ''">
+          <div :class="conditionLayout ? (section.key === 'extra' ? 'condition-col condition-extra' : 'condition-col') : ''">
             <div v-if="section.title" class="condition-col-title">{{ section.title }}</div>
             <a-form-item
               v-for="field in section.fields"
@@ -370,6 +551,20 @@ function submit() {
                 style="width: 100%"
                 @focus="ensureWindows"
                 @change="onWindowSelectChange"
+              />
+              <a-select
+                v-else-if="field.type === 'scriptSelect'"
+                :value="params[field.key] || undefined"
+                :options="scriptOptions(field)"
+                :loading="scriptsLoading"
+                show-search
+                option-filter-prop="label"
+                :dropdown-match-select-width="false"
+                allow-clear
+                :placeholder="field.placeholder || '搜索并选择脚本'"
+                style="width: 100%"
+                @focus="ensureScripts"
+                @change="onScriptSelectChange(field, $event)"
               />
               <a-select
                 v-else-if="field.type === 'variable' && !field.allowCreate"
@@ -424,6 +619,41 @@ function submit() {
           </div>
         </template>
       </div>
+      <div v-if="isCallScript" class="function-args-section">
+        <div class="function-args-title">形参赋值</div>
+        <template v-if="selectedFunction">
+          <div v-if="!functionParams.length" class="function-args-empty">
+            该函数脚本未声明形参（可在函数脚本中使用「设置形参」命令声明）。
+          </div>
+          <a-form-item v-for="name in functionParams" :key="name" :label="`形参 ${name}`">
+            <div class="function-arg-row">
+              <a-select
+                v-model:value="functionArgs[name].source"
+                :options="ARG_SOURCE_OPTIONS"
+                style="width: 168px; flex: none"
+              />
+              <a-input
+                v-if="functionArgs[name].source === 'literal'"
+                v-model:value="functionArgs[name].literal"
+                placeholder="支持 123、true、false 或普通文本"
+              />
+              <a-select
+                v-else-if="functionArgs[name].source === 'variable'"
+                v-model:value="functionArgs[name].variable"
+                show-search
+                :options="variableOptions"
+                :filter-option="filterVariableOption"
+                placeholder="搜索或选择变量名"
+                style="flex: 1; min-width: 0"
+              />
+              <div v-else class="function-arg-hint">{{ argSourceHint(functionArgs[name].source) }}</div>
+            </div>
+          </a-form-item>
+        </template>
+        <div v-else class="function-args-empty">
+          {{ params.scriptId ? '所选函数脚本不存在或已不是函数脚本，请重新选择。' : '请先选择函数脚本，再为其形参赋值。' }}
+        </div>
+      </div>
     </a-form>
     <template #footer>
       <a-space>
@@ -465,12 +695,21 @@ function submit() {
 
 .condition-grid {
   display: flex;
+  flex-wrap: wrap;
+  row-gap: 14px;
   align-items: stretch;
 }
 
 .condition-col {
   flex: 1 1 0;
   min-width: 0;
+}
+
+/* 条件三栏下方的整行额外字段（例如 while 的每次循环等待时间）。 */
+.condition-extra {
+  flex: 1 1 100%;
+  padding-top: 14px;
+  border-top: 1px solid var(--ant-color-border-secondary);
 }
 
 .condition-grid :deep(.condition-divider.ant-divider-vertical) {
@@ -501,6 +740,44 @@ function submit() {
   border-radius: 6px;
   color: var(--ant-color-text-tertiary);
   font-size: 12px;
+  text-align: center;
+}
+
+.function-args-section {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--ant-color-border-secondary);
+}
+
+.function-args-title {
+  margin-bottom: 10px;
+  color: var(--ant-color-text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.function-arg-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.function-arg-hint {
+  flex: 1;
+  min-width: 0;
+  color: var(--ant-color-text-tertiary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.function-args-empty {
+  padding: 12px 10px;
+  border: 1px dashed var(--ant-color-border);
+  border-radius: 6px;
+  color: var(--ant-color-text-tertiary);
+  font-size: 12px;
+  line-height: 1.6;
   text-align: center;
 }
 </style>

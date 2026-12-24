@@ -46,8 +46,14 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
     const cancelDialog = options.cancelDialog || (() => 0);
     const onFinished = options.onFinished || (() => {});
     const onCountdownChanged = options.onCountdownChanged || (() => {});
+    // 启动程序命令（主进程 Shell/子进程实现）；未提供时该命令报错。
+    const launchProgram = typeof options.launchProgram === 'function' ? options.launchProgram : null;
+    // 查询程序是否已启动（主进程 tasklist 进程查询）；未提供时该命令报错。
+    const isProgramRunning = typeof options.isProgramRunning === 'function' ? options.isProgramRunning : null;
     // 最长脚本运行时间（毫秒，0 表示不限）；由主进程按设置页配置提供。
     const getMaxRuntimeMs = typeof options.getMaxRuntimeMs === 'function' ? options.getMaxRuntimeMs : (() => 0);
+    // 运行期调用函数脚本的最大嵌套深度，防止无限递归耗尽栈。
+    const MAX_FUNCTION_CALL_DEPTH = 64;
     let current = null; // { kind, token, timer, durationTimer, runtimeTimer, countdownTimer, delayResolve, abortController }
     let selectedKind = null; // string | { type:'custom', id } | null
     const configs = {
@@ -361,6 +367,33 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
         return { ok: true, minMs: lo, maxMs: hi };
     }
 
+    // 循环命令（while / for）的「每次循环等待时间」：新命令默认 50~50ms，
+    // 旧脚本两个字段都缺失时按 0（不等待）处理，保持升级前的运行速度。
+    function resolveLoopWaitRange(params) {
+        const hasMin = params.loopWaitMinMs !== undefined && params.loopWaitMinMs !== null && params.loopWaitMinMs !== '';
+        const hasMax = params.loopWaitMaxMs !== undefined && params.loopWaitMaxMs !== null && params.loopWaitMaxMs !== '';
+        if (!hasMin && !hasMax) return { ok: true, minMs: 0, maxMs: 0 };
+        if (!hasMin || !hasMax) {
+            return { ok: false, error: '每次循环等待时间需要同时填写最短和最长时间（毫秒）' };
+        }
+        const lo = Number(params.loopWaitMinMs);
+        const hi = Number(params.loopWaitMaxMs);
+        if (!Number.isFinite(lo) || !Number.isFinite(hi)) return { ok: false, error: '每次循环等待时间必须是数字' };
+        if (!Number.isInteger(lo) || !Number.isInteger(hi)) return { ok: false, error: '每次循环等待时间必须是整数（毫秒）' };
+        if (lo < 0 || hi < 0) return { ok: false, error: '每次循环等待时间不能为负数' };
+        if (lo > hi) return { ok: false, error: '每次循环等待的最短时间不能大于最长时间' };
+        return { ok: true, minMs: lo, maxMs: hi };
+    }
+
+    // 每轮进入循环体前等待一次随机时长（含两端）；可被停止信号立即中断。
+    // 不修改 lastResult，也不计入随机长等待的按命令数统计。
+    async function waitLoopInterval(range, signal) {
+        const delay = randomIntInclusive(range.minMs, range.maxMs);
+        if (delay <= 0) return true;
+        await waitMs(delay, signal);
+        return !signal.aborted;
+    }
+
     // 随机长等待只统计鼠标/键盘操作类命令（不含查询、等待、变量、弹窗与流程控制）。
     const LONG_REST_OPERATION_TYPES = new Set([
         'keyPress', 'keyDown', 'keyUp', 'releaseAllKeys', 'inputString',
@@ -487,6 +520,161 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
         return ok(value);
     }
 
+    // ── 脚本帧与共享运行状态 ─────────────────────────────
+    // 每次自定义脚本运行创建一份共享运行状态：移动模式、落点偏移、基点、过冲、长等待、
+    // 虚拟桌面缓存、函数调用深度与脚本记录缓存。函数脚本每次被调用拥有独立帧
+    // （自己的 variables / lastResult / passedArgs），但共享上述运行状态与同一取消信号。
+    const SHARED_CONTEXT_KEYS = [
+        'movementMode', 'jitterRadius', 'baseCoord', 'overshoot', 'longRest', 'virtualScreen',
+    ];
+
+    function createSharedRunState() {
+        return {
+            movementMode: 1,
+            jitterRadius: 0,
+            baseCoord: null,
+            overshoot: { enabled: false, minPx: 0, maxPx: 0 },
+            longRest: null,
+            virtualScreen: null,
+            callDepth: 0,
+            recordCache: new Map(),
+        };
+    }
+
+    function createScriptFrame(shared, passedArgs = null) {
+        const frame = {
+            lastResult: null,
+            variables: Object.create(null),
+            passedArgs,
+        };
+        for (const key of SHARED_CONTEXT_KEYS) {
+            Object.defineProperty(frame, key, {
+                enumerable: true,
+                get() { return shared[key]; },
+                set(value) { shared[key] = value; },
+            });
+        }
+        Object.defineProperty(frame, 'shared', { value: shared, enumerable: false });
+        return frame;
+    }
+
+    // 递归收集脚本内「设置形参」声明的参数名（与 UI 的 collectFunctionParams 规则一致）。
+    const NESTED_PARAM_FIELDS = ['thenCommands', 'elseCommands', 'bodyCommands', 'defaultCommands', 'commands'];
+    function collectParamNames(commands, out = []) {
+        if (!Array.isArray(commands)) return out;
+        for (const command of commands) {
+            if (!command || typeof command !== 'object') continue;
+            if (command.type === 'setParam') {
+                const name = String(command.params?.name ?? '').trim();
+                if (isValidVariableName(name) && name !== 'lastResult' && !out.includes(name)) out.push(name);
+            }
+            for (const field of NESTED_PARAM_FIELDS) collectParamNames(command[field], out);
+            if (Array.isArray(command.cases)) {
+                for (const branch of command.cases) collectParamNames(branch?.commands, out);
+            }
+        }
+        return out;
+    }
+
+    // 统一解析「设置变量 / 设置形参 / 返回」的取值来源。
+    async function resolveValueSource(p, signal, context, { allowNone = false } = {}) {
+        const source = p.source || (allowNone ? 'none' : '');
+        if (source === 'none') return ok(null);
+        if (source === 'lastResult') return ok(context.lastResult);
+        if (source === 'literal') return parseVariableLiteral(p.literal, '固定值');
+        if (source === 'variable') {
+            const sourceName = String(p.variable ?? '').trim();
+            if (!isValidVariableName(sourceName)) return fail('来源变量名不合法');
+            if (!Object.prototype.hasOwnProperty.call(context.variables, sourceName)) {
+                return fail(`变量 ${sourceName} 未定义`);
+            }
+            return ok(context.variables[sourceName]);
+        }
+        if (source === 'command') {
+            const query = await executeQueryCommand(p.command, p, signal, context);
+            if (!query.ok) return query;
+            return ok(query.value);
+        }
+        return fail(`未知变量来源: ${source}`);
+    }
+
+    async function resolveReturnValue(p, signal, context) {
+        if (!p.source || p.source === 'none') return ok(null);
+        return await resolveValueSource(p, signal, context, { allowNone: true });
+    }
+
+    // 「调用其它脚本」：以运行期调用的方式执行函数脚本（非宏展开）。
+    // - 被调用脚本必须是函数脚本；
+    // - 每次调用新建独立变量帧，形参由「设置形参」默认值/传入值决定；
+    // - 函数内「返回」命令结束函数并把值作为本次调用命令结果写入调用方 lastResult；
+    // - 未执行「返回」命令时返回 null；错误/停止按原链路向上传播，深度超限报错。
+    async function callUserScriptFunction(p, signal, context) {
+        if (!customScripts) return fail('自定义脚本不可用');
+        const scriptId = String(p.scriptId ?? '').trim();
+        if (!scriptId || !/^[A-Za-z0-9_-]+$/.test(scriptId)) return fail('请选择要调用的函数脚本');
+        const shared = context.shared || createSharedRunState();
+        let record = shared.recordCache.get(scriptId) || null;
+        if (!record) {
+            record = customScripts.get(scriptId);
+            if (record) shared.recordCache.set(scriptId, record);
+        }
+        if (!record) {
+            const label = String(p.scriptName ?? '').trim();
+            return fail(`被调用的脚本不存在${label ? `：${label}` : ''}`);
+        }
+        const settings = customScripts.normalizeSettings(record.settings);
+        if (settings.scriptType !== 'function') {
+            return fail(`「${record.name}」不是函数脚本，不能被调用`);
+        }
+        if (shared.callDepth >= MAX_FUNCTION_CALL_DEPTH) {
+            return fail(`函数调用层级过深（最多 ${MAX_FUNCTION_CALL_DEPTH} 层），请检查是否存在无限递归`);
+        }
+
+        // 只接收目标函数声明的形参；未指定来源或来源为「不传」的形参不传入，由函数内默认值生效。
+        const passed = Object.create(null);
+        const declared = new Set(collectParamNames(record.commands));
+        const args = Array.isArray(p.args) ? p.args : [];
+        for (const arg of args) {
+            if (!arg || typeof arg !== 'object') continue;
+            const name = String(arg.name ?? '').trim();
+            if (!declared.has(name)) continue;
+            const source = arg.source || 'unset';
+            if (source === 'unset' || source === 'none') continue;
+            if (source === 'literal') {
+                const parsed = parseVariableLiteral(arg.literal, `形参 ${name} 的固定值`);
+                if (!parsed.ok) return parsed;
+                passed[name] = parsed.value;
+            } else if (source === 'variable') {
+                const varName = String(arg.variable ?? '').trim();
+                if (!isValidVariableName(varName)) return fail(`形参 ${name} 的变量名不合法`);
+                if (!Object.prototype.hasOwnProperty.call(context.variables, varName)) {
+                    return fail(`形参 ${name} 的来源变量 ${varName} 未定义`);
+                }
+                passed[name] = context.variables[varName];
+            } else if (source === 'lastResult') {
+                passed[name] = context.lastResult;
+            } else {
+                return fail(`未知形参来源: ${source}`);
+            }
+        }
+
+        const frame = createScriptFrame(shared, passed);
+        shared.callDepth += 1;
+        try {
+            const outcome = await executeCommandList(record.commands, signal, frame);
+            if (signal.aborted || outcome.status === 'cancelled') return fail('脚本已停止');
+            if (outcome.status === 'return') return ok(outcome.value ?? null);
+            if (outcome.status === 'error') return fail(outcome.error);
+            if (outcome.status === 'break' || outcome.status === 'continue') {
+                const label = outcome.status === 'break' ? '跳出循环' : '继续下一轮';
+                return fail(`${label}只能用在循环中`);
+            }
+            return ok(null);
+        } finally {
+            shared.callDepth -= 1;
+        }
+    }
+
     function formatTemplateValue(value) {
         if (value === undefined) return '<未定义>';
         if (value === null) return 'null';
@@ -599,6 +787,8 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
         'isKeyPressed', 'isMouseButtonPressed', 'getPixelColor',
         // getWindowBase 只用于「设置变量」的即时查询命令（会按需还原最小化窗口）。
         'getWindowBase',
+        'isScriptExists',
+        'isProgramRunning',
     ]);
 
     async function executeQueryCommand(type, params, signal, context) {
@@ -606,6 +796,11 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
         const queryParams = {};
         if (type === 'isKeyPressed') queryParams.key = params.key;
         if (type === 'isMouseButtonPressed') queryParams.mbtn = params.mbtn;
+        if (type === 'isScriptExists') {
+            queryParams.scriptId = params.scriptId;
+            queryParams.scriptName = params.scriptName;
+        }
+        if (type === 'isProgramRunning') queryParams.programPath = params.programPath;
         if (type === 'getPixelColor') {
             queryParams.coordSource = params.coordSource;
             queryParams.coordX = params.coordX;
@@ -642,6 +837,9 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
                 coordX: params[`${prefix}CoordX`],
                 coordY: params[`${prefix}CoordY`],
                 coordVariable: params[`${prefix}CoordVariable`],
+                scriptId: params[`${prefix}ScriptId`],
+                scriptName: params[`${prefix}ScriptName`],
+                programPath: params[`${prefix}ProgramPath`],
             }, signal, context);
         }
         return fail(`未知${label}来源: ${source}`);
@@ -719,6 +917,8 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
             return { status: 'error', error: err.message };
         }
         if (step === 0) return { status: 'error', error: '循环步长不能为 0' };
+        const loopWait = resolveLoopWaitRange(p);
+        if (!loopWait.ok) return { status: 'error', error: loopWait.error };
 
         // 即使一次都不执行，也让调用方能在循环后读到起始值。
         context.variables[name] = start;
@@ -726,6 +926,8 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
         while (!signal.aborted) {
             if (step > 0 ? current >= end : current <= end) break;
             context.variables[name] = current;
+            // 每次循环等待时间：确认本轮有效后、执行循环体前等待一次。
+            if (!(await waitLoopInterval(loopWait, signal))) return { status: 'cancelled' };
             const outcome = await executeCommandList(command.bodyCommands, signal, context);
             if (outcome.status === 'break') break;
             if (outcome.status !== 'normal' && outcome.status !== 'continue') return outcome;
@@ -770,8 +972,8 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
         return { status: 'normal' };
     }
 
-    // 移动鼠标坐标解析：兼容旧脚本的 x/y 数字，并支持坐标变量（{x,y} 对象）
-    // 与坐标对象字面量（JSON 文本）。统一返回 { ok, value:{x,y} }。
+    // 移动鼠标坐标解析：兼容旧脚本的 x/y 数字，并支持变量（值为 {x,y} 对象）
+    // 与对象字面量（JSON 文本）。统一返回 { ok, value:{x,y} }。
     function resolveMoveCoords(params, context, label = '坐标') {
         const source = params.coordSource || 'literal';
         if (source === 'variable') {
@@ -845,14 +1047,14 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
     }
 
     // 「移动鼠标到」的共用执行：接收已解析好的绝对坐标并交给 native。
-    // 「相对移动鼠标（相对基点）」先把基点坐标 + 相对点偏移换算成绝对坐标，再走同一个入口，
+    // 「相对基点移动鼠标」先把基点坐标 + 相对点偏移换算成绝对坐标，再走同一个入口，
     // 保证轨迹、移动延时、速度与模式与「移动鼠标到」共用同一实现。
-    // 过冲修正仅在当前移动模式为贝塞尔曲线（模式 2）且已开启时生效：拆为两段
-    // 「移动鼠标到」——先到起点→终点延长线后方随机的过冲点，再回拉到目标点；
-    // 每段都走现成的 movemouseto（两段各自生成贝塞尔轨迹），距离受行程一半与屏幕边界约束。
+    // 过冲修正对所有移动模式生效（直线 / 贝塞尔曲线 / 极速）：
+    // 拆为两段「移动鼠标到」——先到起点→终点延长线后方随机的过冲点，再回拉到目标点；
+    // 每段各自按当前移动模式与移动参数执行，距离受行程一半与屏幕边界约束。
     async function executeMoveMouseTo(x, y, context, signal) {
         const overshoot = context && context.overshoot;
-        if (overshoot && overshoot.enabled && context.movementMode === 2
+        if (overshoot && overshoot.enabled
             && overshoot.maxPx > 0 && !(signal && signal.aborted)) {
             const rx = await callNative('getmousex');
             const ry = rx.ok ? await callNative('getmousey') : rx;
@@ -1023,6 +1225,52 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
                     return await callNative('movemousewheel', { z: requireNumber(p.z, 'z') });
 
                 // 其它 / 脚本级：查询、配置与流程控制
+                case 'comment':
+                    // 注释不产生副作用，也不改写 lastResult（正常由 executeCommandList 直接跳过）。
+                    return ok(context.lastResult);
+                case 'isProgramRunning': {
+                    const programPath = String(p.programPath ?? '').trim();
+                    if (!programPath) return fail('请填写程序路径或进程名');
+                    if (!isProgramRunning) return fail('查询程序是否已启动功能不可用');
+                    let running;
+                    try {
+                        running = await isProgramRunning({ programPath });
+                    } catch (err) {
+                        return fail(err?.message || err);
+                    }
+                    if (!running || running.ok === false) {
+                        return fail(running?.error || '查询程序是否已启动失败');
+                    }
+                    return ok(!!running.value);
+                }
+                case 'launchProgram': {
+                    const programPath = String(p.programPath ?? '').trim();
+                    if (!programPath) return fail('请填写程序路径');
+                    if (!launchProgram) return fail('启动程序功能不可用');
+                    let launched;
+                    try {
+                        launched = await launchProgram({
+                            programPath,
+                            args: String(p.args ?? ''),
+                            workingDir: String(p.workingDir ?? ''),
+                        });
+                    } catch (err) {
+                        return fail(err?.message || err);
+                    }
+                    if (!launched || launched.ok === false) {
+                        return fail(launched?.error || '启动程序失败');
+                    }
+                    return ok(launched.value ?? programPath);
+                }
+                case 'isScriptExists': {
+                    if (!customScripts) return fail('自定义脚本不可用');
+                    const scriptId = String(p.scriptId ?? '').trim();
+                    const scriptName = String(p.scriptName ?? '').trim();
+                    if (scriptId) return ok(!!customScripts.get(scriptId));
+                    if (!scriptName) return fail('请选择或填写要查询的脚本');
+                    const wanted = scriptName.toLowerCase();
+                    return ok(customScripts.list().some((record) => record.name.trim().toLowerCase() === wanted));
+                }
                 case 'wait': {
                     const range = resolveWaitRange(p);
                     if (!range.ok) return fail(range.error);
@@ -1051,14 +1299,14 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
                     const coordSource = p.coordSource || 'literal';
                     if (coordSource === 'variable') {
                         const name = String(p.coordVariable ?? '').trim();
-                        if (!isValidVariableName(name)) return fail('取色坐标变量名不合法');
+                        if (!isValidVariableName(name)) return fail('取色变量名不合法');
                         if (!Object.prototype.hasOwnProperty.call(context.variables, name)) {
-                            return fail(`取色坐标变量 ${name} 未定义`);
+                            return fail(`取色变量 ${name} 未定义`);
                         }
                         const coord = context.variables[name];
                         if (!coord || typeof coord !== 'object'
                             || typeof coord.x !== 'number' || typeof coord.y !== 'number') {
-                            return fail(`取色坐标变量 ${name} 不是有效坐标对象（需含数值 x、y）`);
+                            return fail(`取色变量 ${name} 不是有效坐标对象（需含整数 x、y）`);
                         }
                         x = coord.x;
                         y = coord.y;
@@ -1088,6 +1336,9 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
                 case 'setMouseMovementDelay': {
                     const mind = requireNumber(p.mind, 'mind');
                     const maxd = requireNumber(p.maxd, 'maxd');
+                    if (!Number.isInteger(mind) || !Number.isInteger(maxd) || mind < 0 || maxd < 0) {
+                        return fail('鼠标移动延迟必须是非负整数（毫秒）');
+                    }
                     if (mind < 4) return fail('鼠标移动延迟的最小值不能低于 4 毫秒');
                     if (maxd < mind) return fail('鼠标移动延迟的最大值不能小于最小值');
                     return await callNative('setmousemovementdelay', { mind, maxd });
@@ -1178,7 +1429,7 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
                     return ok({ enabled, minPx, maxPx });
                 }
 
-                // 编程命令：变量与输出弹窗
+                // 编程命令：变量、形参、函数调用、返回与输出弹窗
                 case 'setVariable': {
                     const name = String(p.name ?? '').trim();
                     if (!isValidVariableName(name)) {
@@ -1187,29 +1438,38 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
                     if (name === 'lastResult') {
                         return fail('lastResult 是内置名称，不能作为变量名');
                     }
+                    const resolved = await resolveValueSource(p, signal, context);
+                    if (!resolved.ok) return resolved;
+                    context.variables[name] = resolved.value;
+                    return ok(resolved.value);
+                }
+                case 'setParam': {
+                    const name = String(p.name ?? '').trim();
+                    if (!isValidVariableName(name)) {
+                        return fail('形参名只能包含字母、数字和下划线，且不能以数字开头');
+                    }
+                    if (name === 'lastResult') {
+                        return fail('lastResult 是内置名称，不能作为形参名');
+                    }
                     let value;
-                    if (p.source === 'lastResult') {
-                        value = context.lastResult;
-                    } else if (p.source === 'literal') {
-                        const parsed = parseVariableLiteral(p.literal, '固定值');
-                        if (!parsed.ok) return parsed;
-                        value = parsed.value;
-                    } else if (p.source === 'variable') {
-                        const sourceName = String(p.variable ?? '').trim();
-                        if (!isValidVariableName(sourceName)) return fail('来源变量名不合法');
-                        if (!Object.prototype.hasOwnProperty.call(context.variables, sourceName)) {
-                            return fail(`变量 ${sourceName} 未定义`);
-                        }
-                        value = context.variables[sourceName];
-                    } else if (p.source === 'command') {
-                        const query = await executeQueryCommand(p.command, p, signal, context);
-                        if (!query.ok) return query;
-                        value = query.value;
+                    if (context.passedArgs && Object.prototype.hasOwnProperty.call(context.passedArgs, name)) {
+                        // 调用方传入了同名实参：直接使用传入值，不计算默认值来源。
+                        value = context.passedArgs[name];
                     } else {
-                        return fail(`未知变量来源: ${p.source}`);
+                        const resolved = await resolveValueSource(p, signal, context);
+                        if (!resolved.ok) return resolved;
+                        value = resolved.value;
                     }
                     context.variables[name] = value;
                     return ok(value);
+                }
+                case 'callScript':
+                    return await callUserScriptFunction(p, signal, context);
+                case 'return': {
+                    // 正常由 executeCommandList 拦截为 return 状态向上传递；此处兜底解析返回值。
+                    const ret = await resolveReturnValue(p, signal, context);
+                    if (!ret.ok) return ret;
+                    return ok(ret.value);
                 }
                 case 'showInfo': {
                     const message = resolveTemplate(p.message, context);
@@ -1250,8 +1510,17 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
             if (!command || typeof command !== 'object') {
                 return { status: 'error', error: '无效命令' };
             }
+            // 注释命令不参与执行、不触发长等待检查、不改变上一条命令结果。
+            if (command.type === 'comment') continue;
             if (command.type === 'break') return { status: 'break' };
             if (command.type === 'continue') return { status: 'continue' };
+            if (command.type === 'return') {
+                const ret = await resolveReturnValue(command.params || {}, signal, context);
+                if (signal.aborted) return { status: 'cancelled' };
+                if (!ret.ok) return { status: 'error', error: ret.error };
+                context.lastResult = ret.value ?? null;
+                return { status: 'return', value: ret.value ?? null };
+            }
             // 按时间触发的随机长等待：在每条命令执行前检查是否到点。
             if (context.longRest && context.longRest.triggerMode === 'time') {
                 if (await maybeLongRest(context, signal, null)) return { status: 'cancelled' };
@@ -1284,12 +1553,16 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
             }
 
             if (command.type === 'while') {
+                const loopWait = resolveLoopWaitRange(command.params || {});
+                if (!loopWait.ok) return { status: 'error', error: loopWait.error };
                 while (!signal.aborted) {
                     const condition = await evaluateCondition(command.params || {}, context, signal);
                     if (signal.aborted) return { status: 'cancelled' };
                     if (!condition.ok) return { status: 'error', error: condition.error };
                     context.lastResult = condition.value;
                     if (!truthy(condition.value)) break;
+                    // 每次循环等待时间：条件成立后、执行循环体前等待一次。
+                    if (!(await waitLoopInterval(loopWait, signal))) return { status: 'cancelled' };
                     if (!Array.isArray(command.bodyCommands)) continue;
                     const outcome = await executeCommandList(command.bodyCommands, signal, context);
                     if (outcome.status === 'break') break;
@@ -1331,22 +1604,15 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
         if (signal.aborted) return { status: 'cancelled' };
         if (!defaultsApplied.ok) return { status: 'error', error: defaultsApplied.error };
         armRuntimeLimit(token);
-        // 变量表、lastResult 与脚本级鼠标设置每次运行重置一次；脚本级循环内共享同一份。
-        const context = {
-            lastResult: null,
-            variables: Object.create(null),
-            // 移动模式默认直线；落点偏移默认 0（精确落点）；基点默认未设置；过冲修正默认关闭。
-            movementMode: 1,
-            jitterRadius: 0,
-            baseCoord: null,
-            overshoot: { enabled: false, minPx: 0, maxPx: 0 },
-            // 随机长等待默认关闭，仅在脚本内执行「设置随机长等待」命令后生效。
-            longRest: null,
-            virtualScreen: null,
-        };
+        // 每次运行新建共享运行状态与根脚本帧：变量表、lastResult 每次运行重置；
+        // 脚本级鼠标/长等待设置跨帧共享，函数脚本每次调用新建独立变量帧。
+        const shared = createSharedRunState();
+        const context = createScriptFrame(shared);
         let loop = 0;
         while (!signal.aborted && (settings.loopCount === 0 || loop < settings.loopCount)) {
             const outcome = await executeCommandList(record.commands, signal, context);
+            // 返回命令：普通脚本直接结束整个脚本（跳过剩余循环/命令），函数脚本单独运行时同样正常结束。
+            if (outcome.status === 'return') return signal.aborted ? { status: 'cancelled' } : { status: 'success' };
             if (outcome.status === 'break' || outcome.status === 'continue') {
                 return { status: 'error', error: `${outcome.status} 只能用在循环中` };
             }

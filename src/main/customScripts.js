@@ -14,6 +14,7 @@ const fflate = require('fflate');
 const { app } = require('electron/main');
 
 const DEFAULT_SETTINGS = {
+    scriptType: 'normal',
     loopCount: 1,
     delayMs: 3000,
     intervalMs: 3000,
@@ -40,11 +41,13 @@ const VALID_COMMAND_TYPES = new Set([
     'moveMouseTo', 'moveMouseRelative', 'moveMouseRelativeToBase', 'mouseWheel',
     // 其它 / 脚本级：查询、配置与流程控制
     'wait', 'isKeyPressed', 'isMouseButtonPressed', 'getMouseX', 'getMouseY',
-    'getCapsLock', 'getNumLock', 'getWindowBase', 'getPixelColor', 'setCaseSensitive', 'setKeyDelay',
+    'getCapsLock', 'getNumLock', 'getWindowBase', 'getPixelColor', 'isScriptExists',
+    'launchProgram', 'isProgramRunning', 'setCaseSensitive', 'setKeyDelay',
     'setInputStringInterval', 'setMouseButtonDelay', 'setMouseMovementDelay', 'setMouseMovementSpeed', 'setMouseMovementMode', 'setMouseOvershoot',
     'setBaseCoord', 'setMouseJitter', 'setRandomLongRest',
-    // 编程命令：变量、判断、循环、分支与输出弹窗
-    'if', 'ifElse', 'switch', 'while', 'for', 'break', 'continue', 'setVariable', 'showInfo', 'showConfirm', 'showInput',
+    // 编程命令：变量、形参、函数调用、返回、注释、判断、循环、分支与输出弹窗
+    'if', 'ifElse', 'switch', 'while', 'for', 'break', 'continue', 'return', 'comment',
+    'setVariable', 'setParam', 'callScript', 'showInfo', 'showConfirm', 'showInput',
 ]);
 
 // 判断/循环/分支命令会带嵌套命令块；保存时递归校验白名单，避免非法类型进入脚本文件。
@@ -318,7 +321,13 @@ function createCustomScripts(options = {}) {
 
     function normalizeSettings(input) {
         const s = input && typeof input === 'object' ? input : {};
+        const scriptType = s.scriptType === 'function' ? 'function' : 'normal';
+        // 函数脚本由「调用其它脚本」在运行期调用（也可直接启动测试），循环/启动延迟/循环间隔固定为 1/0/0。
+        if (scriptType === 'function') {
+            return { scriptType, loopCount: 1, delayMs: 0, intervalMs: 0 };
+        }
         return {
+            scriptType,
             loopCount: Number.isInteger(s.loopCount) && s.loopCount >= 0 ? s.loopCount : DEFAULT_SETTINGS.loopCount,
             delayMs: Number.isFinite(s.delayMs) && s.delayMs >= 0 ? s.delayMs : DEFAULT_SETTINGS.delayMs,
             intervalMs: Number.isFinite(s.intervalMs) && s.intervalMs >= 0 ? s.intervalMs : DEFAULT_SETTINGS.intervalMs,
@@ -339,6 +348,33 @@ function createCustomScripts(options = {}) {
                 && params.minMs === undefined && params.maxMs === undefined) {
                 params = { ...params, minMs: params.durationMs, maxMs: params.durationMs };
                 delete params.durationMs;
+            }
+            // 兼容旧循环脚本：缺少「每次循环等待时间」时显式写入 0（不等待），保持升级前行为。
+            if ((command.type === 'while' || command.type === 'for')
+                && params.loopWaitMinMs === undefined && params.loopWaitMaxMs === undefined) {
+                params = { ...params, loopWaitMinMs: 0, loopWaitMaxMs: 0 };
+            }
+            // 调用其它脚本的实参列表只保留结构合法的条目，避免导入/手改文件带入脏数据。
+            if (command.type === 'callScript') {
+                const rawArgs = Array.isArray(params.args) ? params.args : [];
+                const args = [];
+                for (const item of rawArgs) {
+                    if (!item || typeof item !== 'object') continue;
+                    const name = typeof item.name === 'string' ? item.name.trim() : '';
+                    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) || name === 'lastResult') continue;
+                    const source = item.source === 'literal' || item.source === 'variable' || item.source === 'lastResult'
+                        ? item.source
+                        : 'unset';
+                    if (source === 'unset') continue;
+                    const entry = { name, source };
+                    if (source === 'literal') entry.literal = item.literal === undefined || item.literal === null ? '' : String(item.literal);
+                    if (source === 'variable') {
+                        entry.variable = typeof item.variable === 'string' ? item.variable.trim() : '';
+                        if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(entry.variable)) continue;
+                    }
+                    args.push(entry);
+                }
+                params = { ...params, args };
             }
             const normalized = { id, type: command.type, params };
             for (const field of NESTED_COMMAND_FIELDS) {

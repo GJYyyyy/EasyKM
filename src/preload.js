@@ -58,6 +58,7 @@ contextBridge.exposeInMainWorld('easykm', {
     setBackend: (backend) => ipcRenderer.invoke('settings:setBackend', backend),
     setHideWindowOnRun: (value) => ipcRenderer.invoke('settings:setHideWindowOnRun', !!value),
     setMaxRuntimeHours: (hours) => ipcRenderer.invoke('settings:setMaxRuntimeHours', hours),
+    setLogPort: (port) => ipcRenderer.invoke('settings:setLogPort', port),
     setCommandViewMode: (mode) => ipcRenderer.invoke('settings:setCommandViewMode', mode),
     setAutoStart: (value) => ipcRenderer.invoke('settings:setAutoStart', !!value),
     chooseScriptsDir: () => ipcRenderer.invoke('scriptsDir:choose'),

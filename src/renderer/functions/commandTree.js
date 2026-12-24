@@ -22,15 +22,42 @@ export function ensureSwitchBranches(command) {
   return command.cases
 }
 
-// 收集当前命令之前可用的变量名：内置 lastResult + 外部传入 + 前面的 setVariable。
+// 收集当前命令之前可用的变量名：内置 lastResult + 外部传入 + 前面的 setVariable/setParam。
 export function collectVariablesBefore(commands, index, availableVariables = []) {
   const names = [...availableVariables]
   for (const command of (commands || []).slice(0, index)) {
     const name = command?.params?.name
-    if (command?.type === 'setVariable' && name && name !== 'lastResult' && !names.includes(name)) {
+    if ((command?.type === 'setVariable' || command?.type === 'setParam')
+      && name && name !== 'lastResult' && !names.includes(name)) {
       names.push(name)
     }
   }
+  return names
+}
+
+// 递归收集函数脚本中「设置形参」声明的参数名（保持出现顺序、去重）。
+// 供「调用其它脚本」参数弹窗展示可赋值形参，运行时也按同一规则筛选传入值。
+export function collectFunctionParams(commands) {
+  const names = []
+  const visit = (list) => {
+    if (!Array.isArray(list)) return
+    for (const command of list) {
+      if (!command || typeof command !== 'object') continue
+      if (command.type === 'setParam') {
+        const name = String(command.params?.name ?? '').trim()
+        if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) && name !== 'lastResult' && !names.includes(name)) {
+          names.push(name)
+        }
+      }
+      for (const key of NESTED_FIELDS) {
+        if (Array.isArray(command[key])) visit(command[key])
+      }
+      if (Array.isArray(command.cases)) {
+        for (const branch of command.cases) visit(branch?.commands)
+      }
+    }
+  }
+  visit(commands)
   return names
 }
 
