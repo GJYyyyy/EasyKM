@@ -40,6 +40,7 @@ export const settingsInfo = reactive({
     autoStart: false,
     scriptsDir: '',
     commandViewMode: 'normal',
+    maxRuntimeHours: 24,
   },
   backend: {
     backend: null,

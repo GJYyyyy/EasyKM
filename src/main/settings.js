@@ -20,6 +20,8 @@ const DEFAULTS = {
     scriptsDir: '',
     // 自定义脚本命令区视图：compact 简洁界面 / normal 常规界面。
     commandViewMode: 'normal',
+    // 最长脚本运行时间（小时）：0 表示不限制；超限自动停止并提示。
+    maxRuntimeHours: 24,
 };
 
 // 老配置缺失或写入非法值时按默认值处理。
@@ -57,6 +59,10 @@ function createSettings() {
                     commandViewMode: ['compact', 'normal'].includes(raw.commandViewMode)
                         ? raw.commandViewMode
                         : DEFAULTS.commandViewMode,
+                    maxRuntimeHours: (() => {
+                        const hours = Number(raw.maxRuntimeHours);
+                        return Number.isFinite(hours) && hours >= 0 ? hours : DEFAULTS.maxRuntimeHours;
+                    })(),
                 };
             }
         }

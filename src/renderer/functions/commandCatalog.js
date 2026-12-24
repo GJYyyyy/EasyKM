@@ -372,7 +372,70 @@ export const COMMAND_GROUPS = [
     key: 'other',
     label: '其它命令',
     commands: [
-      { type: 'wait', label: '等待', fields: [{ key: 'durationMs', label: '等待时间（毫秒）', type: 'number', min: 0, required: true }] },
+      {
+        type: 'wait',
+        label: '等待',
+        hint: '在最小与最大等待时间之间随机取一个整数毫秒（含两端）每次执行时重新取值；两者相等时为固定等待。旧脚本中已填写等待时间的命令会按原值作为最小与最大时间。',
+        fields: [
+          { key: 'minMs', label: '最小等待时间（毫秒）', type: 'number', min: 0, precision: 0, required: true },
+          { key: 'maxMs', label: '最大等待时间（毫秒）', type: 'number', min: 0, precision: 0, required: true },
+        ],
+      },
+      {
+        type: 'setRandomLongRest',
+        label: '设置随机长等待',
+        hint: '脚本全局设置，无记忆，每次运行默认不启用，需在脚本开头（循环外）执行一次。触发后阻塞等待一次随机休息（可随时停止）；休息结束后重新随机下一次触发时间或命令数。按命令数触发只统计鼠标/键盘操作类命令（不含查询、等待、变量、弹窗与流程控制）。',
+        fields: [
+          {
+            key: 'triggerMode',
+            label: '触发方式',
+            type: 'select',
+            options: [
+              { value: 'time', label: '按时间触发' },
+              { value: 'commands', label: '按命令数触发' },
+            ],
+            required: true,
+          },
+          { key: 'restMinMinutes', label: '单次休息最短时长（分钟）', type: 'number', min: 1, precision: 0, required: true },
+          { key: 'restMaxMinutes', label: '单次休息最长时长（分钟）', type: 'number', min: 1, precision: 0, required: true },
+          {
+            key: 'timeMinMinutes',
+            label: '最短触发间隔（分钟）',
+            type: 'number',
+            min: 1,
+            precision: 0,
+            required: true,
+            visibleWhenAll: [{ key: 'triggerMode', value: 'time' }],
+          },
+          {
+            key: 'timeMaxMinutes',
+            label: '最长触发间隔（分钟）',
+            type: 'number',
+            min: 1,
+            precision: 0,
+            required: true,
+            visibleWhenAll: [{ key: 'triggerMode', value: 'time' }],
+          },
+          {
+            key: 'commandMin',
+            label: '最少触发命令数',
+            type: 'number',
+            min: 1,
+            precision: 0,
+            required: true,
+            visibleWhenAll: [{ key: 'triggerMode', value: 'commands' }],
+          },
+          {
+            key: 'commandMax',
+            label: '最多触发命令数',
+            type: 'number',
+            min: 1,
+            precision: 0,
+            required: true,
+            visibleWhenAll: [{ key: 'triggerMode', value: 'commands' }],
+          },
+        ],
+      },
       { type: 'getCapsLock', label: '查询 CapsLock 状态', fields: [] },
       { type: 'getNumLock', label: '查询 NumLock 状态', fields: [] },
       { type: 'setCaseSensitive', label: '设置大小写敏感', fields: [{ key: 'cs', label: '大小写敏感', type: 'caseSensitive', required: true }] },
@@ -602,6 +665,19 @@ export function defaultParams(type) {
     params.windowName = ''
     params.windowProcess = ''
   }
+  if (type === 'wait') {
+    params.minMs = 500
+    params.maxMs = 3000
+  }
+  if (type === 'setRandomLongRest') {
+    params.triggerMode = 'time'
+    params.restMinMinutes = 3
+    params.restMaxMinutes = 8
+    params.timeMinMinutes = 15
+    params.timeMaxMinutes = 45
+    params.commandMin = 200
+    params.commandMax = 1000
+  }
   if (type === 'setMouseOvershoot') {
     params.enabled = 1
     params.minPx = 2
@@ -743,7 +819,18 @@ export function commandSummarySegments(command) {
     case 'setMouseJitter': return [t('设置鼠标落点偏移 半径 '), v(p.radius ?? 0), t(' 像素')]
     case 'getPixelColor': return concat([t('取点颜色 ')], pixelCoordSegments(p, ''))
     case 'mouseWheel': return [t('滚轮'), v(Number(p.z) < 0 ? '向下' : '向上'), t(' '), v(Math.abs(Number(p.z) || 0)), t(' 格')]
-    case 'wait': return [t('等待 '), v(p.durationMs), t(' 毫秒')]
+    case 'wait': {
+      const min = p.minMs ?? p.durationMs ?? 0
+      const max = p.maxMs ?? p.durationMs ?? 0
+      if (Number(min) === Number(max)) return [t('等待 '), v(min), t(' 毫秒')]
+      return [t('等待随机 '), v(`${min}~${max}`), t(' 毫秒')]
+    }
+    case 'setRandomLongRest': {
+      const mode = p.triggerMode === 'commands'
+        ? `按命令数 ${p.commandMin ?? 0}~${p.commandMax ?? 0} 条`
+        : `按时间 ${p.timeMinMinutes ?? 0}~${p.timeMaxMinutes ?? 0} 分钟`
+      return [t('设置随机长等待 休息 '), v(`${p.restMinMinutes ?? 0}~${p.restMaxMinutes ?? 0}`), t(' 分钟，'), v(mode)]
+    }
     case 'getCapsLock': return [t('查询 CapsLock 状态')]
     case 'getNumLock': return [t('查询 NumLock 状态')]
     case 'setCaseSensitive': return [t('设置大小写敏感：'), v(Number(p.cs) ? '开启' : '关闭')]
@@ -871,8 +958,15 @@ export function compactCommandView(command) {
       return { icon: 'move-rel', param: moveCoordCompactParam(p, true), tone: 'mouse' }
     case 'moveMouseRelativeToBase':
       return { icon: 'move-rel', param: moveCoordCompactParam(p, true), tone: 'mouse' }
-    case 'wait':
-      return { icon: 'wait', param: `${p.durationMs ?? 0}ms`, tone: 'other' }
+    case 'wait': {
+      const min = p.minMs ?? p.durationMs ?? 0
+      const max = p.maxMs ?? p.durationMs ?? 0
+      return {
+        icon: 'wait',
+        param: Number(min) === Number(max) ? `${min}ms` : `${min}~${max}ms`,
+        tone: 'other',
+      }
+    }
     default:
       return { icon: 'code', param: '', tone: 'other' }
   }

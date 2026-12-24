@@ -51,7 +51,8 @@ function createRecorder() {
         function addWait(targetTime) {
             const waitMs = Math.max(0, Number(targetTime || 0) - cursorTime);
             if (waitMs >= 10) {
-                commands.push({ type: 'wait', params: { durationMs: waitMs } });
+                // 录制得到的等待时间是固定延时，最小与最大都写当前值。
+                commands.push({ type: 'wait', params: { minMs: waitMs, maxMs: waitMs } });
             }
             cursorTime = Math.max(cursorTime, Number(targetTime || 0));
         }

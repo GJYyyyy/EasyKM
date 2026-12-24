@@ -24,6 +24,7 @@ const form = reactive({
   backend: 'gbil',
   hideWindowOnRun: false,
   autoStart: false,
+  maxRuntimeHours: 24,
 })
 
 // 只有探针确认硬件存在时才显示后端切换项；脚本运行时整张表单只读。
@@ -85,6 +86,7 @@ async function load() {
     form.backend = r.backend.backend || r.settings.backend
     form.hideWindowOnRun = !!r.settings.hideWindowOnRun
     form.autoStart = !!r.settings.autoStart
+    form.maxRuntimeHours = Number(r.settings.maxRuntimeHours ?? 24)
   }
   fitSettingsWindow()
 }
@@ -103,6 +105,32 @@ async function changeAutoStart(checked) {
   }
   await loadSettingsInfo()
   form.autoStart = !!settingsInfo.settings.autoStart
+  fitSettingsWindow()
+}
+
+async function saveMaxRuntime() {
+  if (disabled.value || behaviorSaving.value) return
+  const hours = Number(form.maxRuntimeHours)
+  if (!Number.isFinite(hours) || hours < 0) {
+    message.error('最长脚本运行时间必须是非负数字（小时）')
+    form.maxRuntimeHours = Number(settingsInfo.settings.maxRuntimeHours ?? 24)
+    return
+  }
+  behaviorSaving.value = true
+  try {
+    const r = await window.easykm.setMaxRuntimeHours(hours)
+    if (!r || !r.ok) {
+      message.error((r && r.error) || '保存最长脚本运行时间失败')
+    } else {
+      message.success(`最长脚本运行时间已保存：${hours > 0 ? `${hours} 小时` : '不限制'}`)
+    }
+  } catch (err) {
+    message.error(err.message || String(err))
+  } finally {
+    behaviorSaving.value = false
+  }
+  await loadSettingsInfo()
+  form.maxRuntimeHours = Number(settingsInfo.settings.maxRuntimeHours ?? 24)
   fitSettingsWindow()
 }
 
@@ -310,6 +338,26 @@ onUnmounted(() => {
           @change="onHideWindowChange"
         />
         <div class="setting-hint">默认为“否”。开启后启动脚本会隐藏窗口；弹窗命令和结束提示会临时恢复窗口。切换后立即保存。</div>
+      </a-form-item>
+
+      <a-form-item label="最长脚本运行时间">
+        <a-space>
+          <a-input-number
+            v-model:value="form.maxRuntimeHours"
+            :min="0"
+            :max="87600"
+            :step="1"
+            :precision="2"
+            addon-after="小时"
+            style="width: 180px"
+            :disabled="disabled || behaviorSaving"
+          />
+          <a-button :disabled="disabled || behaviorSaving" @click="saveMaxRuntime">保存</a-button>
+        </a-space>
+        <div class="setting-hint narrow-hint">
+          默认 24 小时，设为 0 表示不限制。脚本开始执行后计时（不含启动倒计时），
+          超限自动停止并提示“脚本已超限停止”。
+        </div>
       </a-form-item>
 
       <a-form-item label="跟随系统启动">

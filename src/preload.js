@@ -57,6 +57,7 @@ contextBridge.exposeInMainWorld('easykm', {
         ipcRenderer.invoke('settings:setHotkeys', recordStartHotkey, recordStopHotkey, startHotkey, stopHotkey, pickerToggleHotkey),
     setBackend: (backend) => ipcRenderer.invoke('settings:setBackend', backend),
     setHideWindowOnRun: (value) => ipcRenderer.invoke('settings:setHideWindowOnRun', !!value),
+    setMaxRuntimeHours: (hours) => ipcRenderer.invoke('settings:setMaxRuntimeHours', hours),
     setCommandViewMode: (mode) => ipcRenderer.invoke('settings:setCommandViewMode', mode),
     setAutoStart: (value) => ipcRenderer.invoke('settings:setAutoStart', !!value),
     chooseScriptsDir: () => ipcRenderer.invoke('scriptsDir:choose'),

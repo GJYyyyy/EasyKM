@@ -46,7 +46,9 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
     const cancelDialog = options.cancelDialog || (() => 0);
     const onFinished = options.onFinished || (() => {});
     const onCountdownChanged = options.onCountdownChanged || (() => {});
-    let current = null; // { kind, token, timer, durationTimer, countdownTimer, delayResolve, abortController }
+    // 最长脚本运行时间（毫秒，0 表示不限）；由主进程按设置页配置提供。
+    const getMaxRuntimeMs = typeof options.getMaxRuntimeMs === 'function' ? options.getMaxRuntimeMs : (() => 0);
+    let current = null; // { kind, token, timer, durationTimer, runtimeTimer, countdownTimer, delayResolve, abortController }
     let selectedKind = null; // string | { type:'custom', id } | null
     const configs = {
         spamMouseClick: { ...DEFAULT_MOUSE_CONFIG },
@@ -93,6 +95,7 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
         if (!current) return false;
         if (current.timer) clearTimeout(current.timer);
         if (current.durationTimer) clearTimeout(current.durationTimer);
+        if (current.runtimeTimer) clearTimeout(current.runtimeTimer);
         if (current.countdownTimer) clearTimeout(current.countdownTimer);
         const resolveDelay = current.delayResolve;
         const controller = current.abortController;
@@ -241,6 +244,27 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
         return () => easykm.invokeNative('pressandreleasekeybyname', { key: String(key) });
     }
 
+    // 最长脚本运行时间：从实际开始执行（启动倒计时结束、默认参数生效后）起计时。
+    // 超限时按 'timeout' 结束并提示「脚本已超限停止」；0 或非法值表示不限。
+    // setTimeout 单次上限约 24.8 天，超出时按剩余时间分段续接。
+    function armRuntimeLimit(token) {
+        if (!current || current.token !== token) return;
+        let limit;
+        try { limit = Number(getMaxRuntimeMs()); } catch (_) { limit = 0; }
+        if (!Number.isFinite(limit) || limit <= 0) return;
+        const deadline = Date.now() + limit;
+        const schedule = () => {
+            if (!current || current.token !== token) return;
+            const remaining = deadline - Date.now();
+            if (remaining <= 0) {
+                stopCurrent('timeout', '脚本已超限停止');
+                return;
+            }
+            current.runtimeTimer = setTimeout(schedule, Math.min(remaining, 0x7fffffff));
+        };
+        schedule();
+    }
+
     function startLoop(kind, config) {
         if (!VALID_SCRIPTS.has(kind)) throw new Error(`unknown script: ${kind}`);
         stopCurrent('silent');
@@ -251,6 +275,7 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
             token,
             timer: null,
             durationTimer: null,
+            runtimeTimer: null,
             countdownTimer: null,
             delayResolve: null,
             abortController: null,
@@ -282,6 +307,7 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
                 stopCurrent('error', defaultsApplied.error);
                 return;
             }
+            armRuntimeLimit(token);
             tick();
             if (config.durationMs > 0) {
                 current.durationTimer = setTimeout(() => {
@@ -307,6 +333,62 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
             }, ms);
             signal.addEventListener('abort', onAbort, { once: true });
         });
+    }
+
+    // 等待命令参数解析：新格式为 minMs~maxMs 随机区间；旧脚本只有 durationMs 时
+    // 视为固定等待（minMs = maxMs = durationMs），与升级前行为一致。
+    function resolveWaitRange(params) {
+        let min;
+        let max;
+        if (params.minMs !== undefined || params.maxMs !== undefined) {
+            min = params.minMs;
+            max = params.maxMs;
+            if (min === undefined || min === null || min === '' || max === undefined || max === null || max === '') {
+                return { ok: false, error: '等待时间需要同时填写最小值和最大值（毫秒）' };
+            }
+        } else if (params.durationMs !== undefined) {
+            min = params.durationMs;
+            max = params.durationMs;
+        } else {
+            return { ok: false, error: '等待时间需要同时填写最小值和最大值（毫秒）' };
+        }
+        const lo = Number(min);
+        const hi = Number(max);
+        if (!Number.isFinite(lo) || !Number.isFinite(hi)) return { ok: false, error: '等待时间必须是数字' };
+        if (!Number.isInteger(lo) || !Number.isInteger(hi)) return { ok: false, error: '等待时间必须是整数（毫秒）' };
+        if (lo < 0 || hi < 0) return { ok: false, error: '等待时间不能为负数' };
+        if (lo > hi) return { ok: false, error: '最小等待时间不能大于最大等待时间' };
+        return { ok: true, minMs: lo, maxMs: hi };
+    }
+
+    // 随机长等待只统计鼠标/键盘操作类命令（不含查询、等待、变量、弹窗与流程控制）。
+    const LONG_REST_OPERATION_TYPES = new Set([
+        'keyPress', 'keyDown', 'keyUp', 'releaseAllKeys', 'inputString',
+        'mouseClick', 'mouseDown', 'mouseUp', 'releaseAllMouseButtons', 'mouseWheel',
+        'moveMouseTo', 'moveMouseRelative', 'moveMouseRelativeToBase',
+    ]);
+
+    // 执行到触发条件时阻塞等待一次随机长休息，随后重新生成下一次触发时间/命令数。
+    // 返回 true 表示等待期间被停止（signal 已中止）。
+    async function maybeLongRest(context, signal, commandType) {
+        const rest = context.longRest;
+        if (!rest || signal.aborted) return false;
+        if (rest.triggerMode === 'commands') {
+            if (!commandType || !LONG_REST_OPERATION_TYPES.has(commandType)) return false;
+            rest.count += 1;
+            if (rest.count < rest.nextCount) return false;
+        } else if (Date.now() < rest.nextTimeAt) {
+            return false;
+        }
+        await waitMs(randomIntInclusive(rest.restMinMs, rest.restMaxMs), signal);
+        if (signal.aborted) return true;
+        if (rest.triggerMode === 'time') {
+            rest.nextTimeAt = Date.now() + randomIntInclusive(rest.timeMinMs, rest.timeMaxMs);
+        } else {
+            rest.count = 0;
+            rest.nextCount = randomIntInclusive(rest.commandMin, rest.commandMax);
+        }
+        return false;
     }
 
     function requireNumber(value, name) {
@@ -941,9 +1023,12 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
                     return await callNative('movemousewheel', { z: requireNumber(p.z, 'z') });
 
                 // 其它 / 脚本级：查询、配置与流程控制
-                case 'wait':
-                    await waitMs(Math.max(0, requireNumber(p.durationMs, 'durationMs')), signal);
+                case 'wait': {
+                    const range = resolveWaitRange(p);
+                    if (!range.ok) return fail(range.error);
+                    await waitMs(randomIntInclusive(range.minMs, range.maxMs), signal);
                     return ok(null);
+                }
                 case 'isKeyPressed': {
                     const key = keyParams(p);
                     return await callNative(key.byValue ? 'iskeypressedbyvalue' : 'iskeypressedbyname', { key: key.key });
@@ -1009,6 +1094,55 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
                 }
                 case 'setMouseMovementSpeed':
                     return await callNative('setmousemovementspeed', { speedvalue: requireNumber(p.speedvalue, 'speedvalue') });
+                case 'setRandomLongRest': {
+                    const restMinMinutes = requireNumber(p.restMinMinutes, 'restMinMinutes');
+                    const restMaxMinutes = requireNumber(p.restMaxMinutes, 'restMaxMinutes');
+                    if (!Number.isInteger(restMinMinutes) || !Number.isInteger(restMaxMinutes)
+                        || restMinMinutes < 1 || restMaxMinutes < 1) {
+                        return fail('单次休息时长必须是不小于 1 的整数（分钟）');
+                    }
+                    if (restMinMinutes > restMaxMinutes) return fail('单次休息最小分钟数不能大于最大分钟数');
+                    const triggerMode = p.triggerMode === 'commands' ? 'commands' : 'time';
+                    const restMinMs = restMinMinutes * 60000;
+                    const restMaxMs = restMaxMinutes * 60000;
+                    if (triggerMode === 'time') {
+                        const timeMinMinutes = requireNumber(p.timeMinMinutes, 'timeMinMinutes');
+                        const timeMaxMinutes = requireNumber(p.timeMaxMinutes, 'timeMaxMinutes');
+                        if (!Number.isInteger(timeMinMinutes) || !Number.isInteger(timeMaxMinutes)
+                            || timeMinMinutes < 1 || timeMaxMinutes < 1) {
+                            return fail('按时间触发的间隔必须是不小于 1 的整数（分钟）');
+                        }
+                        if (timeMinMinutes > timeMaxMinutes) return fail('按时间触发的最小分钟数不能大于最大分钟数');
+                        const timeMinMs = timeMinMinutes * 60000;
+                        const timeMaxMs = timeMaxMinutes * 60000;
+                        context.longRest = {
+                            triggerMode: 'time',
+                            restMinMs,
+                            restMaxMs,
+                            timeMinMs,
+                            timeMaxMs,
+                            nextTimeAt: Date.now() + randomIntInclusive(timeMinMs, timeMaxMs),
+                        };
+                    } else {
+                        const commandMin = requireNumber(p.commandMin, 'commandMin');
+                        const commandMax = requireNumber(p.commandMax, 'commandMax');
+                        if (!Number.isInteger(commandMin) || !Number.isInteger(commandMax)
+                            || commandMin < 1 || commandMax < 1) {
+                            return fail('按命令数触发的间隔必须是不小于 1 的整数');
+                        }
+                        if (commandMin > commandMax) return fail('按命令数触发的最小条数不能大于最大条数');
+                        context.longRest = {
+                            triggerMode: 'commands',
+                            restMinMs,
+                            restMaxMs,
+                            commandMin,
+                            commandMax,
+                            count: 0,
+                            nextCount: randomIntInclusive(commandMin, commandMax),
+                        };
+                    }
+                    return ok({ triggerMode, restMinMinutes, restMaxMinutes });
+                }
                 case 'setBaseCoord': {
                     const base = resolveMoveCoords(p, context, '基点');
                     if (!base.ok) return base;
@@ -1118,6 +1252,10 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
             }
             if (command.type === 'break') return { status: 'break' };
             if (command.type === 'continue') return { status: 'continue' };
+            // 按时间触发的随机长等待：在每条命令执行前检查是否到点。
+            if (context.longRest && context.longRest.triggerMode === 'time') {
+                if (await maybeLongRest(context, signal, null)) return { status: 'cancelled' };
+            }
 
             if (command.type === 'if' || command.type === 'ifElse') {
                 const condition = await evaluateCondition(command.params || {}, context, signal);
@@ -1166,6 +1304,10 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
             if (signal.aborted) return { status: 'cancelled' };
             context.lastResult = result.value ?? null;
             if (!result.ok) return { status: 'error', error: result.error };
+            // 按命令数触发的随机长等待：只累计鼠标/键盘操作类命令，达到条数后休息。
+            if (context.longRest && context.longRest.triggerMode === 'commands') {
+                if (await maybeLongRest(context, signal, command.type)) return { status: 'cancelled' };
+            }
         }
         return { status: 'normal' };
     }
@@ -1188,6 +1330,7 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
         const defaultsApplied = await applyScriptDefaultParams(signal);
         if (signal.aborted) return { status: 'cancelled' };
         if (!defaultsApplied.ok) return { status: 'error', error: defaultsApplied.error };
+        armRuntimeLimit(token);
         // 变量表、lastResult 与脚本级鼠标设置每次运行重置一次；脚本级循环内共享同一份。
         const context = {
             lastResult: null,
@@ -1197,6 +1340,8 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
             jitterRadius: 0,
             baseCoord: null,
             overshoot: { enabled: false, minPx: 0, maxPx: 0 },
+            // 随机长等待默认关闭，仅在脚本内执行「设置随机长等待」命令后生效。
+            longRest: null,
             virtualScreen: null,
         };
         let loop = 0;
@@ -1228,7 +1373,7 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
         const token = {};
         const abortController = new AbortController();
         const kind = `custom:${record.id}`;
-        current = { kind, token, timer: null, durationTimer: null, countdownTimer: null, delayResolve: null, abortController };
+        current = { kind, token, timer: null, durationTimer: null, runtimeTimer: null, countdownTimer: null, delayResolve: null, abortController };
         onRunningChanged(true);
 
         runCustomScript(record, abortController.signal, token)
@@ -1248,6 +1393,7 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
             })
             .finally(() => {
                 if (current && current.token === token) {
+                    if (current.runtimeTimer) clearTimeout(current.runtimeTimer);
                     current = null;
                     onRunningChanged(false);
                     // 自然结束（success/error）不经过 stopCurrent，需在此释放残留的按键/鼠标键。

@@ -144,6 +144,8 @@ onMounted(() => {
       showScriptFinishedModal('error', { title: '脚本运行失败', content: content || '未知错误' })
     } else if (payload?.status === 'stopped') {
       showScriptFinishedModal('info', { title: '脚本已停止', content: content || '脚本已被手动停止' })
+    } else if (payload?.status === 'timeout') {
+      showScriptFinishedModal('info', { title: '脚本已超限停止', content: '运行时间已达到设置的最长时长，脚本已自动停止。' })
     }
   })
 })

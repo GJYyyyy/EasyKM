@@ -120,6 +120,10 @@ if (require('electron-squirrel-startup')) {
         broadcast('script-running-changed', running);
         refreshTrayMenu();
     }, customScripts, {
+        getMaxRuntimeMs: () => {
+            const hours = Number(settings.get().maxRuntimeHours);
+            return Number.isFinite(hours) && hours > 0 ? Math.round(hours * 3600 * 1000) : 0;
+        },
         requestDialog: commandDialog.request,
         cancelDialog: commandDialog.cancelAll,
         onCountdownChanged: (payload) => {
@@ -1162,6 +1166,19 @@ if (require('electron-squirrel-startup')) {
         // 设置窗口保存后重建一次全局热键，避免任何窗口切换/焦点变化
         // 让已注册的启动/停止键失效；按钮路径不受影响，但快捷键路径必须保持一致。
         registerHotkeys();
+        broadcastSettingsChanged();
+        return { ok: true, settings: settings.get() };
+    });
+
+    ipcMain.handle('settings:setMaxRuntimeHours', async (_event, value) => {
+        if (scripts.isRunning()) {
+            return { ok: false, error: '脚本运行中不能修改设置', settings: settings.get() };
+        }
+        const hours = Number(value);
+        if (!Number.isFinite(hours) || hours < 0) {
+            return { ok: false, error: '最长脚本运行时间必须是非负数字（小时）', settings: settings.get() };
+        }
+        settings.save({ maxRuntimeHours: hours });
         broadcastSettingsChanged();
         return { ok: true, settings: settings.get() };
     });

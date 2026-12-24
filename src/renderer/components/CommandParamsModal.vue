@@ -184,6 +184,12 @@ watch(() => props.open, async (open) => {
   if (props.command?.type === 'getWindowBase' && params.value.windowProcess === undefined) {
     params.value.windowProcess = ''
   }
+  // 兼容旧脚本：等待命令原来只有固定 durationMs，打开编辑时转为最小=最大=原值。
+  if (props.command?.type === 'wait' && params.value.minMs === undefined && params.value.maxMs === undefined) {
+    const fixed = params.value.durationMs ?? 0
+    params.value.minMs = fixed
+    params.value.maxMs = fixed
+  }
   // 打开含窗口选择字段的弹窗时重新加载当前窗口列表。
   if ((definition.value?.fields || []).some((field) => field.type === 'windowSelect')) {
     windowList.value = []
@@ -215,9 +221,42 @@ function submit() {
     if (params.value.minPx !== undefined && Number(params.value.minPx) > Number(params.value.maxPx)) {
       throw new Error('最小过冲距离不能大于最大过冲距离')
     }
+    if (props.command?.type === 'wait') {
+      const min = Number(params.value.minMs)
+      const max = Number(params.value.maxMs)
+      if (!Number.isInteger(min) || !Number.isInteger(max)) throw new Error('等待时间必须是整数（毫秒）')
+      if (min > max) throw new Error('最小等待时间不能大于最大等待时间')
+    }
+    if (props.command?.type === 'setRandomLongRest') {
+      for (const key of ['restMinMinutes', 'restMaxMinutes']) {
+        const v = Number(params.value[key])
+        if (!Number.isInteger(v) || v < 1) throw new Error('休息时长必须是不小于 1 的整数（分钟）')
+      }
+      if (Number(params.value.restMinMinutes) > Number(params.value.restMaxMinutes)) {
+        throw new Error('单次休息最短时长不能大于最长时长')
+      }
+      if (params.value.triggerMode === 'time') {
+        for (const key of ['timeMinMinutes', 'timeMaxMinutes']) {
+          const v = Number(params.value[key])
+          if (!Number.isInteger(v) || v < 1) throw new Error('按时间触发间隔必须是不小于 1 的整数（分钟）')
+        }
+        if (Number(params.value.timeMinMinutes) > Number(params.value.timeMaxMinutes)) {
+          throw new Error('按时间最短触发间隔不能大于最长触发间隔')
+        }
+      } else {
+        for (const key of ['commandMin', 'commandMax']) {
+          const v = Number(params.value[key])
+          if (!Number.isInteger(v) || v < 1) throw new Error('按命令数触发条数必须是不小于 1 的整数')
+        }
+        if (Number(params.value.commandMin) > Number(params.value.commandMax)) {
+          throw new Error('按命令数最少触发条数不能大于最多触发条数')
+        }
+      }
+    }
     const result = cloneCommand(props.command)
     if (definition.value?.modeSelector) result.type = moveMode.value
     result.params = { ...params.value }
+    if (result.type === 'wait') delete result.params.durationMs
     // 基点和落点偏移已改为脚本级全局命令，编辑旧脚本时清掉曾保存在移动命令内的对应参数。
     for (const key of ['baseCoordSource', 'baseX', 'baseY', 'baseCoordVariable', 'baseCoordObject', 'targetJitter']) {
       delete result.params[key]

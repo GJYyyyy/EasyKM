@@ -53,6 +53,7 @@ const COMMAND_ICONS = {
   setMouseOvershoot: 'sliders',
   setBaseCoord: 'sliders',
   setMouseJitter: 'sliders',
+  setRandomLongRest: 'sliders',
 
   if: 'if',
   ifElse: 'if',

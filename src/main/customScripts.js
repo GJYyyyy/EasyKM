@@ -42,7 +42,7 @@ const VALID_COMMAND_TYPES = new Set([
     'wait', 'isKeyPressed', 'isMouseButtonPressed', 'getMouseX', 'getMouseY',
     'getCapsLock', 'getNumLock', 'getWindowBase', 'getPixelColor', 'setCaseSensitive', 'setKeyDelay',
     'setInputStringInterval', 'setMouseButtonDelay', 'setMouseMovementDelay', 'setMouseMovementSpeed', 'setMouseMovementMode', 'setMouseOvershoot',
-    'setBaseCoord', 'setMouseJitter',
+    'setBaseCoord', 'setMouseJitter', 'setRandomLongRest',
     // 编程命令：变量、判断、循环、分支与输出弹窗
     'if', 'ifElse', 'switch', 'while', 'for', 'break', 'continue', 'setVariable', 'showInfo', 'showConfirm', 'showInput',
 ]);
@@ -333,7 +333,13 @@ function createCustomScripts(options = {}) {
             const id = typeof command.id === 'string' && /^[A-Za-z0-9_-]+$/.test(command.id)
                 ? command.id
                 : crypto.randomUUID();
-            const params = command.params && typeof command.params === 'object' ? command.params : {};
+            let params = command.params && typeof command.params === 'object' ? command.params : {};
+            // 兼容旧脚本：等待命令旧的固定 durationMs 迁移为 minMs = maxMs = durationMs。
+            if (command.type === 'wait' && params.durationMs !== undefined
+                && params.minMs === undefined && params.maxMs === undefined) {
+                params = { ...params, minMs: params.durationMs, maxMs: params.durationMs };
+                delete params.durationMs;
+            }
             const normalized = { id, type: command.type, params };
             for (const field of NESTED_COMMAND_FIELDS) {
                 if (command[field] !== undefined) normalized[field] = normalizeCommands(command[field]);
