@@ -5,8 +5,7 @@ import AppIcon from './AppIcon.vue'
 import KeyCaptureField from './KeyCaptureField.vue'
 import {
   getCommandDefinition,
-  MOUSE_MOVE_TYPES,
-  MOUSE_MOVE_MODE_OPTIONS,
+  getCommandModeSelector,
 } from '../functions/commandCatalog'
 import { cloneCommand, collectFunctionParams } from '../functions/commandTree'
 import { getVisibleFields, validateField } from '../functions/formFields'
@@ -21,7 +20,8 @@ const props = defineProps({
 const emit = defineEmits(['close', 'save'])
 
 const params = ref({})
-const moveMode = ref('moveMouseTo')
+const modeType = ref('')
+const modeConfig = computed(() => getCommandModeSelector(props.command?.type))
 const activeTemplateField = ref('message')
 const windowList = ref([])
 const windowsLoading = ref(false)
@@ -55,16 +55,16 @@ function argSourceHint(source) {
   if (source === 'lastResult') return '使用调用方上一条命令结果'
   return '不传该形参，使用函数脚本内「设置形参」的默认值'
 }
-const moveModeOption = computed(() => {
-  if (!definition.value?.modeSelector) return null
-  return MOUSE_MOVE_MODE_OPTIONS.find((option) => option.value === moveMode.value) || null
+const modeOption = computed(() => {
+  if (!modeConfig.value) return null
+  return modeConfig.value.options.find((option) => option.value === modeType.value) || null
 })
 const modalTitle = computed(() => {
-  const label = moveModeOption.value?.label || definition.value?.label || ''
+  const label = modeOption.value?.label || definition.value?.label || ''
   return `${props.editing ? '编辑' : '插入'}命令：${label}`
 })
 const alertMessage = computed(() => {
-  if (moveModeOption.value) return moveModeOption.value.hint
+  if (modeOption.value) return modeOption.value.hint
   if (definition.value?.hint) return definition.value.hint
   if (!definition.value?.fields.length) return '该命令没有参数，点击确定即可。'
   return ''
@@ -246,20 +246,42 @@ watch(functionParams, (names) => {
 }, { immediate: true })
 
 const activeFields = computed(() => definition.value?.fields)
+function resolveFieldLabel(field) {
+  if (modeConfig.value?.key === 'mouseMove') {
+    // 同一套坐标字段在三种移动方式下含义不同，标签按当前方式显示（窗口基点与落点偏移由全局命令设置）。
+    const labels = {
+      moveMouseTo: ['屏幕 X 坐标', '屏幕 Y 坐标'],
+      moveMouseRelative: ['X 位移', 'Y 位移'],
+      moveMouseRelativeToBase: ['窗口内 X 坐标', '窗口内 Y 坐标'],
+    }[modeType.value]
+    if (labels) {
+      if (field.key === 'x') return labels[0]
+      if (field.key === 'y') return labels[1]
+    }
+    return field.label
+  }
+  const match = /^(left|right|expression)?Coord([XY])$/.exec(field.key)
+  if (!match) return field.label
+  if (modeConfig.value?.key === 'pixelColor') {
+    const scope = modeType.value === 'getRelativePixelColor' ? '窗口内' : '屏幕'
+    return `${scope} ${match[2]} 坐标`
+  }
+  const prefix = match[1] || ''
+  const commandKey = prefix ? `${prefix}Command` : 'command'
+  const sourceKey = prefix ? `${prefix}Source` : 'source'
+  const command = params.value[commandKey]
+  if ((command === 'getPixelColor' || command === 'getRelativePixelColor')
+    && params.value[sourceKey] === 'command') {
+    const scope = command === 'getRelativePixelColor' ? '窗口内' : '屏幕'
+    return `${scope} ${match[2]} 坐标`
+  }
+  return field.label
+}
 const visibleFields = computed(() => {
   const fields = getVisibleFields(activeFields.value, params.value)
-  if (!definition.value?.modeSelector) return fields
-  // 同一套坐标字段在三种移动方式下含义不同，标签按当前方式显示（基点与落点偏移由全局命令设置）。
-  const labels = {
-    moveMouseTo: ['X 坐标', 'Y 坐标'],
-    moveMouseRelative: ['X 位移', 'Y 位移'],
-    moveMouseRelativeToBase: ['相对点 X 偏移', '相对点 Y 偏移'],
-  }[moveMode.value]
-  if (!labels) return fields
   return fields.map((field) => {
-    if (field.key === 'x') return { ...field, label: labels[0] }
-    if (field.key === 'y') return { ...field, label: labels[1] }
-    return field
+    const label = resolveFieldLabel(field)
+    return label === field.label ? field : { ...field, label }
   })
 })
 const inputFields = computed(() => visibleFields.value.filter((field) => field.type !== 'warning'))
@@ -337,9 +359,10 @@ watch(() => props.open, async (open) => {
     delete params.value.messageSource
     delete params.value.messageVariable
   }
-  moveMode.value = definition.value?.modeSelector && MOUSE_MOVE_TYPES.has(props.command?.type)
+  const config = getCommandModeSelector(props.command?.type)
+  modeType.value = config && config.options.some((option) => option.value === props.command?.type)
     ? props.command.type
-    : 'moveMouseTo'
+    : (config?.defaultValue || '')
   initFunctionArgs(props.command?.type === 'callScript' ? params.value.args : null)
   // 每次打开都重新读取脚本列表，避免在其它地方新增/改名/删除后仍显示旧列表。
   if (hasScriptSelect.value) {
@@ -430,7 +453,7 @@ function submit() {
       }
     }
     const result = cloneCommand(props.command)
-    if (definition.value?.modeSelector) result.type = moveMode.value
+    if (modeConfig.value) result.type = modeType.value
     result.params = { ...params.value }
     if (isCallScript.value) {
       result.params.scriptId = String(params.value.scriptId ?? '').trim()
@@ -464,10 +487,10 @@ function submit() {
     @cancel="emit('close')"
   >
     <a-form layout="vertical">
-      <a-form-item v-if="definition?.modeSelector" label="移动方式" required>
-        <a-select v-model:value="moveMode" style="width: 100%">
+      <a-form-item v-if="modeConfig" :label="modeConfig.label" required>
+        <a-select v-model:value="modeType" style="width: 100%">
           <a-select-option
-            v-for="option in MOUSE_MOVE_MODE_OPTIONS"
+            v-for="option in modeConfig.options"
             :key="option.value"
             :value="option.value"
           >

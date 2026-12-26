@@ -521,7 +521,7 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
     }
 
     // ── 脚本帧与共享运行状态 ─────────────────────────────
-    // 每次自定义脚本运行创建一份共享运行状态：移动模式、落点偏移、基点、过冲、长等待、
+    // 每次自定义脚本运行创建一份共享运行状态：移动模式、落点偏移、窗口基点、过冲、长等待、
     // 虚拟桌面缓存、函数调用深度与脚本记录缓存。函数脚本每次被调用拥有独立帧
     // （自己的 variables / lastResult / passedArgs），但共享上述运行状态与同一取消信号。
     const SHARED_CONTEXT_KEYS = [
@@ -784,7 +784,7 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
     // condition 里允许直接运行的命令必须无副作用，否则判断会弹窗、移动鼠标或写入状态。
     const CONDITION_QUERY_TYPES = new Set([
         'getMouseX', 'getMouseY', 'getCapsLock', 'getNumLock',
-        'isKeyPressed', 'isMouseButtonPressed', 'getPixelColor',
+        'isKeyPressed', 'isMouseButtonPressed', 'getPixelColor', 'getRelativePixelColor',
         // getWindowBase 只用于「设置变量」的即时查询命令（会按需还原最小化窗口）。
         'getWindowBase',
         'isScriptExists',
@@ -801,7 +801,7 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
             queryParams.scriptName = params.scriptName;
         }
         if (type === 'isProgramRunning') queryParams.programPath = params.programPath;
-        if (type === 'getPixelColor') {
+        if (type === 'getPixelColor' || type === 'getRelativePixelColor') {
             queryParams.coordSource = params.coordSource;
             queryParams.coordX = params.coordX;
             queryParams.coordY = params.coordY;
@@ -1004,6 +1004,28 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
         return ok({ x: requireNumber(params.x, 'x'), y: requireNumber(params.y, 'y') });
     }
 
+    // 取色坐标解析：固定 x/y 或变量（值为整数 {x,y} 对象），供「取点颜色」与「相对取点颜色」共用。
+    function resolvePixelCoords(params, context) {
+        const source = params.coordSource || 'literal';
+        if (source === 'variable') {
+            const name = String(params.coordVariable ?? '').trim();
+            if (!isValidVariableName(name)) return fail('取色变量名不合法');
+            if (!Object.prototype.hasOwnProperty.call(context.variables, name)) {
+                return fail(`取色变量 ${name} 未定义`);
+            }
+            const coord = context.variables[name];
+            if (!isCoordObject(coord)) {
+                return fail(`取色变量 ${name} 不是有效坐标对象（需含整数 x、y）`);
+            }
+            return ok({ x: coord.x, y: coord.y });
+        }
+        if (source !== 'literal') return fail(`未知取色坐标来源: ${source}`);
+        const x = requireNumber(params.coordX, 'coordX');
+        const y = requireNumber(params.coordY, 'coordY');
+        if (!Number.isInteger(x) || !Number.isInteger(y)) return fail('取色坐标必须是整数');
+        return ok({ x, y });
+    }
+
     // 获取虚拟桌面矩形（物理像素）并缓存到脚本运行上下文；失败返回 null。
     async function getVirtualScreenRect(context) {
         if (context.virtualScreen) return context.virtualScreen;
@@ -1046,8 +1068,8 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
         return ok({ x: tx, y: ty });
     }
 
-    // 「移动鼠标到」的共用执行：接收已解析好的绝对坐标并交给 native。
-    // 「相对基点移动鼠标」先把基点坐标 + 相对点偏移换算成绝对坐标，再走同一个入口，
+    // 「移动鼠标到」的共用执行：接收已解析好的屏幕坐标并交给 native。
+    // 「相对基点移动鼠标」先把窗口基点 + 窗口内坐标换算成屏幕坐标，再走同一个入口，
     // 保证轨迹、移动延时、速度与模式与「移动鼠标到」共用同一实现。
     // 过冲修正对所有移动模式生效（直线 / 贝塞尔曲线 / 极速）：
     // 拆为两段「移动鼠标到」——先到起点→终点延长线后方随机的过冲点，再回拉到目标点；
@@ -1202,16 +1224,16 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
                     return await executeMoveMouseTo(target.value.x, target.value.y, context, signal);
                 }
                 case 'moveMouseRelativeToBase': {
-                    // 基点由全局「设置鼠标基点」设置，本命令只提供相对点坐标。
+                    // 窗口基点由全局「设置窗口基点」设置，本命令只提供窗口内坐标。
                     if (!context.baseCoord) {
-                        return fail('未设置鼠标基点，请先执行「设置鼠标基点」命令');
+                        return fail('未设置窗口基点，请先执行「设置窗口基点」命令');
                     }
-                    const offset = resolveMoveCoords(p, context, '相对点');
+                    const offset = resolveMoveCoords(p, context, '窗口内坐标');
                     if (!offset.ok) return offset;
                     if (!Number.isInteger(offset.value.x) || !Number.isInteger(offset.value.y)) {
-                        return fail('相对点偏移必须是整数');
+                        return fail('窗口内坐标偏移必须是整数');
                     }
-                    // 目标 = 已设基点 + 相对点偏移；落点随机偏移取自全局设置，再走「移动鼠标到」共用的执行入口。
+                    // 目标 = 已设窗口基点 + 窗口内坐标；落点随机偏移取自全局设置，再走「移动鼠标到」共用的执行入口。
                     const target = await jitterMoveTarget(
                         context.baseCoord.x + offset.value.x,
                         context.baseCoord.y + offset.value.y,
@@ -1293,29 +1315,19 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
                     return await callNative('getcapslock');
                 case 'getNumLock':
                     return await callNative('getnumlock');
-                case 'getPixelColor': {
-                    let x;
-                    let y;
-                    const coordSource = p.coordSource || 'literal';
-                    if (coordSource === 'variable') {
-                        const name = String(p.coordVariable ?? '').trim();
-                        if (!isValidVariableName(name)) return fail('取色变量名不合法');
-                        if (!Object.prototype.hasOwnProperty.call(context.variables, name)) {
-                            return fail(`取色变量 ${name} 未定义`);
+                case 'getPixelColor':
+                case 'getRelativePixelColor': {
+                    const coord = resolvePixelCoords(p, context);
+                    if (!coord.ok) return coord;
+                    let x = coord.value.x;
+                    let y = coord.value.y;
+                    if (command.type === 'getRelativePixelColor') {
+                        // 相对取点颜色以窗口基点 + 窗口内坐标换算为屏幕坐标后读取像素。
+                        if (!context.baseCoord) {
+                            return fail('未设置窗口基点，请先执行「设置窗口基点」命令');
                         }
-                        const coord = context.variables[name];
-                        if (!coord || typeof coord !== 'object'
-                            || typeof coord.x !== 'number' || typeof coord.y !== 'number') {
-                            return fail(`取色变量 ${name} 不是有效坐标对象（需含整数 x、y）`);
-                        }
-                        x = coord.x;
-                        y = coord.y;
-                    } else {
-                        x = requireNumber(p.coordX, 'coordX');
-                        y = requireNumber(p.coordY, 'coordY');
-                        if (!Number.isInteger(x) || !Number.isInteger(y)) {
-                            return fail('取色坐标必须是整数');
-                        }
+                        x += context.baseCoord.x;
+                        y += context.baseCoord.y;
                     }
                     return await callNative('getpixel', { x, y });
                 }
@@ -1395,10 +1407,10 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
                     return ok({ triggerMode, restMinMinutes, restMaxMinutes });
                 }
                 case 'setBaseCoord': {
-                    const base = resolveMoveCoords(p, context, '基点');
+                    const base = resolveMoveCoords(p, context, '窗口基点');
                     if (!base.ok) return base;
                     if (!Number.isInteger(base.value.x) || !Number.isInteger(base.value.y)) {
-                        return fail('基点坐标必须是整数');
+                        return fail('窗口基点坐标必须是整数');
                     }
                     context.baseCoord = { x: base.value.x, y: base.value.y };
                     return ok({ x: base.value.x, y: base.value.y });

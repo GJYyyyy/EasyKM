@@ -19,7 +19,7 @@ const overview = shallowRef(null)
 let overviewVersionSeen = -1
 const zoomCanvasRef = ref(null)
 const overviewCanvasRef = ref(null)
-// 目标窗口：不选时默认截全屏；选中后截屏只截该窗口，并展示窗口基点坐标对象与相对坐标对象。
+// 目标窗口：不选时默认截全屏；选中后截屏只截该窗口，并展示窗口基点坐标对象与窗口内坐标对象。
 const windows = ref([])
 const windowsLoading = ref(false)
 const selectedHwnd = ref(null)
@@ -445,7 +445,7 @@ onUnmounted(() => {
               <li>「目标窗口」默认为空（截全屏）；选择其它应用窗口后，截屏只截该窗口的画面。截屏前请先恢复最小化的目标窗口并确保它没有被遮挡（取色窗口会在截屏瞬间自动隐藏）。</li>
               <li>截屏后可在下方整体视图里点击目标区域，或用方向键 / 方向按钮把十字准星移到目标像素。</li>
               <li>方向键只在取色窗口聚焦时生效；失焦后请用方向按钮或整体视图点击。</li>
-              <li>选中目标窗口后，底部会显示「窗口基点坐标对象」（可见外框左上角屏幕坐标）和「相对坐标对象」（当前点位相对窗口基点的坐标）；截屏态基点锁定在截屏瞬间。</li>
+              <li>选中目标窗口后，底部会显示「窗口基点坐标对象」（可见外框左上角屏幕坐标）和「窗口内坐标对象」（当前点位在目标窗口内的坐标，即当前点位减去窗口基点）；截屏态基点锁定在截屏瞬间。</li>
               <li>点「复制」生成固定值 JSON，粘贴到「设置变量」的固定值，再用颜色相等 / 相似或坐标相等条件判断。</li>
               <li>预期点位：<code v-pre>{"x":…,"y":…}</code>；预期颜色：<code v-pre>{"r":…,"g":…,"b":…,"a":255}</code>。</li>
               <li>独占全屏 / DirectX / DRM 画面可能取不到真实像素。</li>
@@ -537,10 +537,10 @@ onUnmounted(() => {
     <a-divider style="margin: 12px 0" />
     <div class="copy-row">
       <div class="copy-info">
-        <div class="label">绝对坐标对象</div>
+        <div class="label">屏幕坐标对象</div>
         <div class="value">{{ coordJson || '—' }}</div>
       </div>
-      <a-button type="primary" size="small" @click="copy(coordJson, '绝对坐标对象')">复制</a-button>
+      <a-button type="primary" size="small" @click="copy(coordJson, '屏幕坐标对象')">复制</a-button>
     </div>
     <div class="copy-row">
       <div class="copy-info">
@@ -559,10 +559,10 @@ onUnmounted(() => {
       </div>
       <div class="copy-row">
         <div class="copy-info">
-          <div class="label">相对坐标对象</div>
+          <div class="label">窗口内坐标对象</div>
           <div class="value small">{{ relativeCoordJson || '—' }}</div>
         </div>
-        <a-button type="primary" size="small" :disabled="!relativeCoordJson" @click="copy(relativeCoordJson, '相对坐标对象')">复制</a-button>
+        <a-button type="primary" size="small" :disabled="!relativeCoordJson" @click="copy(relativeCoordJson, '窗口内坐标对象')">复制</a-button>
       </div>
     </template>
   </div>

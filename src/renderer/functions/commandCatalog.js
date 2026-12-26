@@ -74,7 +74,7 @@ const moveCoordFields = [
   },
 ]
 
-// 全局「设置鼠标基点」与移动坐标共用 coordSource/x/y/... 字段，仅标签按基点语义显示。
+// 全局「设置窗口基点」与移动坐标共用 coordSource/x/y/... 字段，仅标签按基点语义显示。
 const baseCoordFields = moveCoordFields.map((field) => {
   const labels = {
     coordSource: '基点来源',
@@ -102,15 +102,15 @@ const windowSelectField = {
 // 三个输出弹窗统一使用模板插值：${lastResult} 与 ${变量名}。
 // 参数弹窗只提供可点击插入的变量按钮，不再保存额外的“来源”字段。
 
-// 取色坐标来源：固定 x/y 或变量（值为 {x,y} 对象），供 getPixelColor 使用。
+// 取色坐标来源：固定 x/y 或变量（值为 {x,y} 对象），供取点取色 / 相对取点颜色使用。
 const coordSourceOptions = [
   { value: 'literal', label: '固定坐标' },
   { value: 'variable', label: '变量' },
 ]
 
-// 按 prefix 生成一套取色坐标字段，供独立取色命令、condition 左右值、switch 匹配值共用。
+// 按 prefix 生成一套取色坐标字段，供取点取色 / 相对取点颜色命令、condition 左右值、switch 匹配值共用。
 // prefix 为空 => coordSource/coordX/...；left => leftCoordSource/...；expression => expressionCoordSource/...
-// gate 是控制显隐的额外条件（如 source=command 且 command=getPixelColor）。
+// gate 是控制显隐的额外条件（如 source=command 且 command=getPixelColor/getRelativePixelColor）。
 function coordFields(prefix, gate) {
   // 空 prefix（独立取色命令）需与初始化/摘要/执行器一致用小写的 coordX/coordY/coordSource；
   // 带 prefix（left/right/expression）则保留原名拼成 leftCoordX 等，与执行器读取处一致。
@@ -144,6 +144,7 @@ const conditionQueryOptions = [
   { value: 'isKeyPressed', label: '查询按键是否按下' },
   { value: 'isMouseButtonPressed', label: '查询鼠标键是否按下' },
   { value: 'getPixelColor', label: '取点颜色' },
+  { value: 'getRelativePixelColor', label: '相对取点颜色' },
   { value: 'isScriptExists', label: '查询脚本是否存在' },
   { value: 'isProgramRunning', label: '查询程序是否已启动' },
 ]
@@ -237,7 +238,7 @@ function valueSourceFields({
       visibleWhenAll: [{ key: 'source', value: 'command' }, { key: 'command', in: ['isMouseButtonPressed'] }],
       required: true,
     },
-    ...coordFields('', [{ key: 'source', value: 'command' }, { key: 'command', in: ['getPixelColor'] }]),
+    ...coordFields('', [{ key: 'source', value: 'command' }, { key: 'command', in: ['getPixelColor', 'getRelativePixelColor'] }]),
     { ...windowSelectField, visibleWhenAll: [{ key: 'source', value: 'command' }, { key: 'command', value: 'getWindowBase' }] },
     ...scriptQueryFields('', [{ key: 'source', value: 'command' }]),
     ...programQueryFields('', [{ key: 'source', value: 'command' }]),
@@ -301,7 +302,7 @@ function buildConditionFields(isLoop) {
       visibleWhenAll: [{ key: 'leftSource', value: 'command' }, { key: 'leftCommand', in: ['isMouseButtonPressed'] }],
       required: true,
     },
-    ...coordFields('left', [{ key: 'leftSource', value: 'command' }, { key: 'leftCommand', in: ['getPixelColor'] }]),
+    ...coordFields('left', [{ key: 'leftSource', value: 'command' }, { key: 'leftCommand', in: ['getPixelColor', 'getRelativePixelColor'] }]),
     ...scriptQueryFields('left', [{ key: 'leftSource', value: 'command' }]),
     ...programQueryFields('left', [{ key: 'leftSource', value: 'command' }]),
   ]
@@ -355,7 +356,7 @@ function buildConditionFields(isLoop) {
       visibleWhenAll: [{ key: 'rightSource', value: 'command' }, { key: 'rightCommand', in: ['isMouseButtonPressed'] }, noUnaryOperator],
       required: true,
     },
-    ...coordFields('right', [{ key: 'rightSource', value: 'command' }, { key: 'rightCommand', in: ['getPixelColor'] }, noUnaryOperator]),
+    ...coordFields('right', [{ key: 'rightSource', value: 'command' }, { key: 'rightCommand', in: ['getPixelColor', 'getRelativePixelColor'] }, noUnaryOperator]),
     ...scriptQueryFields('right', [{ key: 'rightSource', value: 'command' }, noUnaryOperator]),
     ...programQueryFields('right', [{ key: 'rightSource', value: 'command' }, noUnaryOperator]),
   ]
@@ -421,7 +422,7 @@ const expressionFields = [
     visibleWhenAll: [{ key: 'expressionSource', value: 'command' }, { key: 'expressionCommand', in: ['isMouseButtonPressed'] }],
     required: true,
   },
-  ...coordFields('expression', [{ key: 'expressionSource', value: 'command' }, { key: 'expressionCommand', in: ['getPixelColor'] }]),
+  ...coordFields('expression', [{ key: 'expressionSource', value: 'command' }, { key: 'expressionCommand', in: ['getPixelColor', 'getRelativePixelColor'] }]),
   ...scriptQueryFields('expression', [{ key: 'expressionSource', value: 'command' }]),
   ...programQueryFields('expression', [{ key: 'expressionSource', value: 'command' }]),
 ]
@@ -429,6 +430,33 @@ const expressionFields = [
 // 三个移动命令共用一个插入入口和参数弹窗，但保存时仍使用各自的 AST 类型。
 // 相对基点移动鼠标（moveMouseRelativeToBase）走轨迹；相对鼠标移动鼠标（moveMouseRelative）是瞬时位移。
 export const MOUSE_MOVE_TYPES = new Set(['moveMouseTo', 'moveMouseRelative', 'moveMouseRelativeToBase'])
+
+// 取点取色与相对取点颜色共用同一个插入入口和参数弹窗，保存时使用各自的 AST 类型：
+// getPixelColor 按屏幕坐标取色；getRelativePixelColor 按窗口内坐标取色（需先设置窗口基点）。
+export const PIXEL_COLOR_TYPES = new Set(['getPixelColor', 'getRelativePixelColor'])
+export const PIXEL_COLOR_MODE_OPTIONS = [
+  {
+    value: 'getPixelColor',
+    label: '取点取色',
+    hint: '按屏幕坐标读取指定位置的颜色：可单独填写 X/Y，或引用变量（值为整数 {x,y} 的坐标对象）。读取结果为颜色对象 {r,g,b,a}，写入上一条命令结果。',
+  },
+  {
+    value: 'getRelativePixelColor',
+    label: '相对取点颜色',
+    hint: '按窗口内坐标读取颜色：实际读取位置 = 已设置的窗口基点 + 窗口内坐标。请先用「设置窗口基点」命令设置窗口基点，未设置时会报错中止。可单独填写 X/Y，或引用变量（值为整数 {x,y} 的坐标对象）；结果为颜色对象 {r,g,b,a}，写入上一条命令结果。',
+  },
+]
+
+// 共用参数弹窗的模式下拉配置：移动方式（三种移动命令）与取色方式（两种取色命令）。
+export function getCommandModeSelector(type) {
+  if (MOUSE_MOVE_TYPES.has(type)) {
+    return { key: 'mouseMove', label: '移动方式', defaultValue: 'moveMouseTo', options: MOUSE_MOVE_MODE_OPTIONS };
+  }
+  if (PIXEL_COLOR_TYPES.has(type)) {
+    return { key: 'pixelColor', label: '取色方式', defaultValue: 'getPixelColor', options: PIXEL_COLOR_MODE_OPTIONS };
+  }
+  return null;
+}
 
 // 分支 / 循环 / 跳转命令共用一套分类色：统一紫。
 export const BRANCH_COMMAND_TYPES = new Set(['if', 'ifElse', 'switch', 'while', 'for', 'break', 'continue', 'return'])
@@ -440,12 +468,12 @@ export const MOUSE_MOVE_MODE_OPTIONS = [
   {
     value: 'moveMouseTo',
     label: '移动鼠标到',
-    hint: '按绝对坐标移动，鼠标会沿轨迹分步到达目标位置；移动速度与移动模式设置对它生效。',
+    hint: '按屏幕坐标移动，鼠标会沿轨迹分步到达目标位置；移动速度与移动模式设置对它生效。',
   },
   {
     value: 'moveMouseRelativeToBase',
     label: '相对基点移动鼠标',
-    hint: '只设置相对点坐标：实际目标 = 已设置的鼠标基点 + 相对点偏移。请先用「设置鼠标基点」命令设置基点（可配合「获取窗口基点」），落点随机偏移由「设置鼠标落点偏移」统一控制。轨迹、移动速度与移动模式设置与「移动鼠标到」一致。',
+    hint: '只设置窗口内坐标：实际目标 = 已设置的窗口基点 + 窗口内坐标（窗口内坐标以窗口基点为原点）。请先用「设置窗口基点」命令设置窗口基点（可配合「获取窗口基点」），落点随机偏移由「设置鼠标落点偏移」统一控制。轨迹、移动速度与移动模式设置与「移动鼠标到」一致。',
   },
   {
     value: 'moveMouseRelative',
@@ -535,8 +563,8 @@ export const COMMAND_GROUPS = [
       { type: 'getMouseX', label: '获取鼠标 X 坐标', fields: [] },
       { type: 'getMouseY', label: '获取鼠标 Y 坐标', fields: [] },
       { type: 'getWindowBase', label: '获取窗口基点', fields: [windowSelectField], hint: '按窗口名查找目标窗口，返回其可见外框左上角的屏幕坐标 {x,y}（物理像素），与取点取色窗口的「窗口基点坐标对象」一致。窗口最小化时会先尝试还原，还原失败或找不到窗口则报错并中止脚本；运行时按保存的窗口标题匹配（同标题有多个时取窗口列表排序后的第一个）。' },
-      { type: 'setBaseCoord', label: '设置鼠标基点', fields: baseCoordFields, hint: '设置「相对基点移动鼠标」使用的基准坐标（实际目标 = 基点 + 相对点）。支持单独填写 X/Y、变量或对象（可直接粘贴「窗口基点坐标对象」或 getWindowBase 的结果）。未设置时执行相对基点移动会报错中止。该设置无记忆，每次运行脚本默认未设置，需在脚本内设置一次。' },
-      { type: 'getPixelColor', label: '取点颜色', fields: pixelColorFields },
+      { type: 'setBaseCoord', label: '设置窗口基点', fields: baseCoordFields, hint: '为整个脚本统一设置窗口基点（目标窗口可见外框左上角的屏幕坐标），供「相对基点移动鼠标」和「相对取点颜色」作为坐标原点：实际位置 = 窗口基点 + 窗口内坐标。支持单独填写 X/Y、变量或对象（可直接粘贴「窗口基点坐标对象」或 getWindowBase 的结果），坐标必须为整数。未设置时执行相对基点移动或相对取点颜色会报错中止。该设置无记忆，每次运行脚本默认未设置，需在脚本内设置一次。' },
+      { type: 'getPixelColor', label: '取点颜色', fields: pixelColorFields, modeSelector: true },
       { type: 'setMouseButtonDelay', label: '设置鼠标按键延迟', fields: delayRangeFields },
       { type: 'setMouseMovementDelay', label: '设置鼠标移动延迟', fields: movementDelayFields, hint: '两次移动之间的随机延时区间（毫秒），最小延迟不得低于 4 毫秒（gbil 在过小延迟下可能出现时序折返）。新建命令默认 4~8，录制脚本默认写入 4~4。' },
       { type: 'setMouseMovementSpeed', label: '设置鼠标移动速度', fields: [{ key: 'speedvalue', label: '速度等级（1-10）', type: 'number', min: 1, max: 10, required: true }] },
@@ -764,6 +792,7 @@ export function getCommandDefinition(type) {
   // 旧脚本中的 setMousePosition 已合并入 moveMouseTo，编辑时按相同参数展示，保存后写回新类型。
   if (type === 'setMousePosition') return commandMap.get('moveMouseTo') || null
   if (MOUSE_MOVE_TYPES.has(type)) return commandMap.get('moveMouseTo') || null
+  if (PIXEL_COLOR_TYPES.has(type)) return commandMap.get('getPixelColor') || null
   return commandMap.get(type) || null
 }
 
@@ -808,7 +837,7 @@ export function defaultParams(type) {
   if (type === 'switch') {
     params.expressionSource = 'lastResult'
   }
-  if (type === 'getPixelColor') {
+  if (PIXEL_COLOR_TYPES.has(type)) {
     params.coordSource = 'literal'
     params.coordX = 0
     params.coordY = 0
@@ -959,7 +988,7 @@ function queryCommandSegments(type, params = {}, prefix = '') {
   const base = option?.label || type || '未知命令'
   if (type === 'isKeyPressed') return [t(`${base} `), v(vkDisplayName(params.key))]
   if (type === 'isMouseButtonPressed') return [t(base), v(mouseButtonName(params.mbtn))]
-  if (type === 'getPixelColor') return [t(`${base} `), ...pixelCoordSegments(params, prefix)]
+  if (type === 'getPixelColor' || type === 'getRelativePixelColor') return [t(`${base} `), ...pixelCoordSegments(params, prefix)]
   if (type === 'getWindowBase') return [t(`${base} `), v(shortText(params.windowName || '?'))]
   if (type === 'isScriptExists') {
     // 空 prefix 时字段名是 scriptId/scriptName，带 prefix 时是 leftScriptId 等。
@@ -1032,13 +1061,14 @@ export function commandSummarySegments(command) {
     case 'releaseAllMouseButtons': return [t('释放所有鼠标键')]
     case 'moveMouseTo': return concat([t('移动鼠标到 ')], moveCoordSegments(p))
     case 'moveMouseRelative': return concat([t('相对鼠标移动鼠标 ')], moveCoordSegments(p))
-    case 'moveMouseRelativeToBase': return concat([t('相对基点移动鼠标 相对点 ')], moveCoordSegments(p))
+    case 'moveMouseRelativeToBase': return concat([t('相对基点移动鼠标 窗口内坐标 ')], moveCoordSegments(p))
     case 'getMouseX': return [t('获取鼠标 X 坐标')]
     case 'getMouseY': return [t('获取鼠标 Y 坐标')]
     case 'getWindowBase': return [t('获取窗口基点 '), v(shortText(p.windowName || '?'))]
-    case 'setBaseCoord': return concat([t('设置鼠标基点 ')], moveCoordSegments(p))
+    case 'setBaseCoord': return concat([t('设置窗口基点 ')], moveCoordSegments(p))
     case 'setMouseJitter': return [t('设置鼠标落点偏移 半径 '), v(p.radius ?? 0), t(' 像素')]
     case 'getPixelColor': return concat([t('取点颜色 ')], pixelCoordSegments(p, ''))
+    case 'getRelativePixelColor': return concat([t('相对取点颜色 ')], pixelCoordSegments(p, ''))
     case 'mouseWheel': return [t('滚轮'), v(Number(p.z) < 0 ? '向下' : '向上'), t(' '), v(Math.abs(Number(p.z) || 0)), t(' 格')]
     case 'wait': {
       const min = p.minMs ?? p.durationMs ?? 0

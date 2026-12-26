@@ -41,7 +41,7 @@ const VALID_COMMAND_TYPES = new Set([
     'moveMouseTo', 'moveMouseRelative', 'moveMouseRelativeToBase', 'mouseWheel',
     // 其它 / 脚本级：查询、配置与流程控制
     'wait', 'isKeyPressed', 'isMouseButtonPressed', 'getMouseX', 'getMouseY',
-    'getCapsLock', 'getNumLock', 'getWindowBase', 'getPixelColor', 'isScriptExists',
+    'getCapsLock', 'getNumLock', 'getWindowBase', 'getPixelColor', 'getRelativePixelColor', 'isScriptExists',
     'launchProgram', 'isProgramRunning', 'setCaseSensitive', 'setKeyDelay',
     'setInputStringInterval', 'setMouseButtonDelay', 'setMouseMovementDelay', 'setMouseMovementSpeed', 'setMouseMovementMode', 'setMouseOvershoot',
     'setBaseCoord', 'setMouseJitter', 'setRandomLongRest',

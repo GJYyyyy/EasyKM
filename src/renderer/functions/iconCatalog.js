@@ -40,6 +40,7 @@ const COMMAND_ICONS = {
   getMouseY: 'search',
   getWindowBase: 'search',
   getPixelColor: 'search',
+  getRelativePixelColor: 'search',
   getCapsLock: 'search',
   getNumLock: 'search',
   isScriptExists: 'search',
