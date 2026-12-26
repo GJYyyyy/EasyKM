@@ -3,6 +3,7 @@ import { computed, ref, watch, nextTick } from 'vue'
 import { message } from 'ant-design-vue'
 import AppIcon from './AppIcon.vue'
 import KeyCaptureField from './KeyCaptureField.vue'
+import ConditionGroupEditor from './ConditionGroupEditor.vue'
 import {
   getCommandDefinition,
   getCommandModeSelector,
@@ -10,6 +11,13 @@ import {
 import { cloneCommand, collectFunctionParams } from '../functions/commandTree'
 import { getVisibleFields, validateField } from '../functions/formFields'
 import { classifyLiteralType } from '../functions/literalType'
+import {
+  MAX_CONDITION_DEPTH,
+  conditionTreeHasLastResult,
+  editableConditionTree,
+  isConditionGroup,
+  pruneConditionTree,
+} from '../functions/conditionExpr'
 
 const props = defineProps({
   open: { type: Boolean, default: false },
@@ -305,12 +313,21 @@ const visibleFields = computed(() => {
   })
 })
 const inputFields = computed(() => visibleFields.value.filter((field) => field.type !== 'warning'))
-const warningFields = computed(() => visibleFields.value.filter((field) => field.type === 'warning'))
-// 条件命令（if/ifElse/while）的字段带 column 标记，弹窗用左/中/右三栏 + divider 展示。
+// 条件命令（if/ifElse/while）的字段带 column 标记，使用组合条件树编辑器（旧版扁平条件打开时转换为单条件树）。
 const conditionLayout = computed(() => (definition.value?.fields || []).some((field) => field.column))
-// 条件三栏布局之外的无列字段（如 while 的「每次循环等待时间」）在网格下方整行显示。
+const conditionLeafFields = computed(() => (definition.value?.fields || []).filter((field) => field.column))
+const conditionTree = ref(null)
+const loopWarningField = computed(() => (definition.value?.fields || [])
+  .find((field) => field.type === 'warning' && field.key === 'loopLastResultWarning'))
+const showConditionLoopWarning = computed(() => conditionLayout.value
+  && !!loopWarningField.value
+  && !!conditionTree.value
+  && conditionTreeHasLastResult(conditionTree.value))
+const warningFields = computed(() => visibleFields.value.filter((field) => field.type === 'warning'
+  && !(conditionLayout.value && field.key === 'loopLastResultWarning')))
+// 条件三栏布局之外的无列字段（如 while 的「每次循环等待时间」）在树下方整行显示。
 const extraFields = computed(() => (conditionLayout.value ? inputFields.value.filter((field) => !field.column) : []))
-const modalWidth = computed(() => (conditionLayout.value ? 800 : 520))
+const modalWidth = computed(() => (conditionLayout.value ? 860 : 520))
 const formSections = computed(() => {
   if (!conditionLayout.value) {
     return [{ key: 'default', title: '', fields: inputFields.value, emptyText: '' }]
@@ -345,6 +362,10 @@ function onTemplateFocus(key) {
 watch(() => props.open, async (open) => {
   if (!open) return
   params.value = props.command ? cloneCommand(props.command).params : {}
+  // 组合条件：打开时把新版条件树或旧版扁平条件字段统一转为可编辑树。
+  conditionTree.value = conditionLayout.value
+    ? editableConditionTree(params.value, conditionLeafFields.value)
+    : null
   // 兼容旧脚本：移动命令早期只有 x/y，补默认坐标来源以便显示对应的输入项。
   if (definition.value?.fields.some((field) => field.key === 'coordSource') && !params.value.coordSource) {
     params.value.coordSource = 'literal'
@@ -370,7 +391,8 @@ watch(() => props.open, async (open) => {
     refreshWindows()
   }
   // 兼容旧脚本：颜色相似条件早期没有容差字段，补默认值与执行器保持一致。
-  if (params.value.tolerance === undefined && ['colorSimilar', 'colorNotSimilar'].includes(params.value.operator)) {
+  if (!conditionLayout.value && params.value.tolerance === undefined
+    && ['colorSimilar', 'colorNotSimilar'].includes(params.value.operator)) {
     params.value.tolerance = 10
   }
   activeTemplateField.value = 'message'
@@ -423,10 +445,34 @@ function buildCallScriptArgs() {
   return args
 }
 
+function validateConditionTree(node) {
+  if (!node || typeof node !== 'object') throw new Error('条件无效')
+  if (isConditionGroup(node)) {
+    if (!Array.isArray(node.items) || !node.items.length) throw new Error('条件组至少需要包含一个条件')
+    for (const item of node.items) validateConditionTree(item)
+    return
+  }
+  for (const field of getVisibleFields(conditionLeafFields.value, node)) {
+    if (field.type === 'warning') continue
+    validateField(field, node)
+  }
+  if (node.operator === 'colorSimilar' || node.operator === 'colorNotSimilar') {
+    const tolerance = Number(node.tolerance)
+    if (!Number.isInteger(tolerance) || tolerance < 0 || tolerance > 255) {
+      throw new Error('颜色容差必须是 0 到 255 的整数')
+    }
+  }
+}
+
 function submit() {
   try {
     if (!definition.value || !props.command) return
-    for (const field of inputFields.value) validateField(field, params.value)
+    if (conditionLayout.value) {
+      validateConditionTree(conditionTree.value)
+      for (const field of extraFields.value) validateField(field, params.value)
+    } else {
+      for (const field of inputFields.value) validateField(field, params.value)
+    }
     if (isCallScript.value) validateCallScript()
     if (params.value.mind !== undefined && Number(params.value.mind) > Number(params.value.maxd)) {
       throw new Error('最小延迟不能大于最大延迟')
@@ -475,6 +521,15 @@ function submit() {
     const result = cloneCommand(props.command)
     if (modeConfig.value) result.type = modeType.value
     result.params = { ...params.value }
+    if (conditionLayout.value) {
+      // 只保存组合条件树与额外字段，清掉旧版扁平条件字段与原始 condition 引用。
+      for (const field of conditionLeafFields.value) delete result.params[field.key]
+      delete result.params.condition
+      result.params.condition = pruneConditionTree(
+        conditionTree.value,
+        (leaf) => getVisibleFields(conditionLeafFields.value, leaf)
+      )
+    }
     if (isCallScript.value) {
       result.params.scriptId = String(params.value.scriptId ?? '').trim()
       result.params.scriptName = selectedFunction.value?.name || String(params.value.scriptName ?? '')
@@ -546,7 +601,44 @@ function submit() {
         show-icon
         style="margin-bottom: 12px"
       />
-      <div :class="conditionLayout ? 'condition-grid' : ''">
+      <!-- 条件命令：组合条件树（AND/OR 分组与嵌套），旧版单条件打开时自动转为单条件树 -->
+      <div v-if="conditionLayout" class="condition-tree-section">
+        <a-alert
+          v-if="showConditionLoopWarning"
+          type="warning"
+          :message="loopWarningField.message"
+          show-icon
+          class="condition-loop-warning"
+        />
+        <ConditionGroupEditor
+          v-if="conditionTree"
+          :group="conditionTree"
+          :fields="conditionLeafFields"
+          :available-variables="availableVariables"
+          :depth="0"
+          :max-depth="MAX_CONDITION_DEPTH"
+        />
+        <div v-if="extraFields.length" class="condition-extra-fields">
+          <div class="condition-col-title">循环等待</div>
+          <a-form-item
+            v-for="field in extraFields"
+            :key="field.key"
+            :label="field.label"
+            :required="field.required"
+          >
+            <a-input-number
+              v-if="field.type === 'number'"
+              v-model:value="params[field.key]"
+              :min="field.min"
+              :max="field.max"
+              :precision="field.precision"
+              style="width: 100%"
+            />
+            <a-input v-else v-model:value="params[field.key]" />
+          </a-form-item>
+        </div>
+      </div>
+      <div v-else :class="''">
         <template v-for="(section, index) in formSections" :key="section.key">
           <a-divider
             v-if="conditionLayout && index > 0 && section.key !== 'extra'"
@@ -742,6 +834,24 @@ function submit() {
 
 .params-hint-alert {
   margin-bottom: 16px;
+}
+
+.condition-tree-section {
+  margin-bottom: 4px;
+}
+
+.condition-loop-warning {
+  margin-bottom: 12px;
+}
+
+.condition-extra-fields {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--ant-color-border-secondary);
+}
+
+.condition-extra-fields :deep(.ant-form-item) {
+  margin-bottom: 0;
 }
 
 .condition-grid {

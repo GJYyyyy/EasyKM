@@ -9,6 +9,14 @@ import ScriptSettingsModal from '../components/ScriptSettingsModal.vue'
 import RecordScriptModal from '../components/RecordScriptModal.vue'
 import { defaultParams, getCommandDefinition, setScriptNameLookup } from '../functions/commandCatalog'
 import { cloneCommandTreeWithNewIds, commandId, ensureNestedBlock, ensureSwitchBranches, replaceCommandInList } from '../functions/commandTree'
+import {
+  collectAllCommandIds,
+  countCommandsTree,
+  removeCommandsByIds,
+  setCommandsDisabled,
+  topMostSelectedCommands,
+  visibleCommandIds,
+} from '../functions/commandSelection'
 import { buildCommandCascaderOptions } from '../functions/commandOptions'
 import { recordKey, sortRecords, upsertRecord } from '../functions/scriptRecord'
 import { cssNumber, outerHeight, verticalBoxSize } from '../functions/layout'
@@ -30,7 +38,11 @@ const newCommandTarget = ref(null)
 const editContext = ref(null)
 const modalAvailableVariables = ref([])
 const insertContext = ref(null)
-const copiedCommand = ref(null)
+// 命令剪贴板：单条复制存 1 项，多选复制按选择顺序存多项，粘贴时依次插入。
+const copiedCommands = ref([])
+const selectedCommandIds = ref(new Set())
+const collapsedBlocks = ref(new Set())
+let selectionAnchorId = ''
 const insertCascaderOpen = ref(false)
 const insertCascaderValue = ref([])
 const insertAnchorStyle = reactive({ top: '0px', left: '0px', width: '200px' })
@@ -167,6 +179,121 @@ const exportIndeterminate = computed(
 )
 const canUndo = computed(() => !!selected.value && !editingDisabled.value && undoStack.value.length > 0)
 const canRedo = computed(() => !!selected.value && !editingDisabled.value && redoStack.value.length > 0)
+
+// ── 命令多选与批量操作 ──────────────────────────────────────
+const activeSelectedCommandIds = computed(() => {
+  const all = new Set(collectAllCommandIds(selected.value?.commands || []))
+  const active = new Set()
+  for (const id of selectedCommandIds.value) {
+    if (all.has(id)) active.add(id)
+  }
+  return active
+})
+const selectedCommandCount = computed(() => activeSelectedCommandIds.value.size)
+const topSelectedCommands = computed(() => topMostSelectedCommands(
+  selected.value?.commands || [],
+  activeSelectedCommandIds.value
+))
+const canOperateCommands = computed(() => !!selected.value && !editingDisabled.value && selectedCommandCount.value > 0)
+const canDisableSelectedCommands = computed(() => canOperateCommands.value
+  && topSelectedCommands.value.some((command) => command.disabled !== true))
+const canEnableSelectedCommands = computed(() => canOperateCommands.value
+  && topSelectedCommands.value.some((command) => command.disabled === true))
+
+function clearCommandSelection() {
+  selectedCommandIds.value = new Set()
+  selectionAnchorId = ''
+}
+
+function onCommandSelect(payload) {
+  if (!selected.value) return
+  const id = payload?.id
+  if (!id) return
+  // Shift 连选以当前可见（未折叠）命令顺序为准，跨嵌套块连续选择。
+  const order = visibleCommandIds(selected.value.commands || [], collapsedBlocks.value)
+  const index = order.indexOf(id)
+  if (index < 0) return
+  const next = new Set(activeSelectedCommandIds.value)
+  if (payload.shiftKey && selectionAnchorId && order.includes(selectionAnchorId)) {
+    const anchorIndex = order.indexOf(selectionAnchorId)
+    const start = Math.min(anchorIndex, index)
+    const end = Math.max(anchorIndex, index)
+    if (!payload.toggleKey) next.clear()
+    for (let i = start; i <= end; i++) next.add(order[i])
+  } else if (payload.toggleKey) {
+    if (next.has(id)) next.delete(id)
+    else next.add(id)
+    selectionAnchorId = id
+  } else if (next.has(id)) {
+    // 无修饰键时再次点击已选中的命令：取消它的选中状态（其余已选中命令保留）。
+    next.delete(id)
+    selectionAnchorId = ''
+  } else {
+    next.clear()
+    next.add(id)
+    selectionAnchorId = id
+  }
+  if (payload.shiftKey && !selectionAnchorId) selectionAnchorId = id
+  selectedCommandIds.value = next
+}
+
+function onToggleCollapse(key) {
+  if (!key) return
+  const next = new Set(collapsedBlocks.value)
+  if (next.has(key)) next.delete(key)
+  else next.add(key)
+  collapsedBlocks.value = next
+  // 折叠后不可见的命令不再保留选中，避免对隐藏命令执行操作。
+  const visible = new Set(visibleCommandIds(selected.value?.commands || [], next))
+  const nextSelected = new Set([...selectedCommandIds.value].filter((id) => visible.has(id)))
+  if (nextSelected.size !== selectedCommandIds.value.size) selectedCommandIds.value = nextSelected
+  if (selectionAnchorId && !visible.has(selectionAnchorId)) selectionAnchorId = ''
+}
+
+function copySelectedCommands() {
+  if (!canOperateCommands.value) return
+  const clones = topSelectedCommands.value.map((command) => cloneCommandTreeWithNewIds(command))
+  if (!clones.length) return
+  copiedCommands.value = clones
+  message.success({
+    content: clones.length === 1
+      ? '已复制 1 条命令，可在插入菜单中粘贴'
+      : `已复制 ${clones.length} 条命令，可在插入菜单中粘贴`,
+    key: 'command-copied',
+    duration: 2,
+  })
+}
+
+function onCommandOpsMenuClick({ key }) {
+  if (key === 'copy') copySelectedCommands()
+  else if (key === 'disable') setSelectedCommandsDisabled(true)
+  else if (key === 'enable') setSelectedCommandsDisabled(false)
+  else if (key === 'delete') deleteSelectedCommands()
+}
+
+async function setSelectedCommandsDisabled(disabled) {
+  if (!canOperateCommands.value) return
+  const ids = new Set(activeSelectedCommandIds.value)
+  const count = ids.size
+  if (disabled && !canDisableSelectedCommands.value) return
+  if (!disabled && !canEnableSelectedCommands.value) return
+  await mutateSelected((record) => {
+    setCommandsDisabled(record.commands, ids, disabled)
+  })
+  message.success(disabled ? `已禁用 ${count} 条命令` : `已启用 ${count} 条命令`)
+}
+
+async function deleteSelectedCommands() {
+  if (!canOperateCommands.value) return
+  const ids = new Set(activeSelectedCommandIds.value)
+  let removedCount = 0
+  await mutateSelected((record) => {
+    const removed = removeCommandsByIds(record.commands, ids)
+    for (const command of removed) removedCount += countCommandsTree([command])
+  })
+  clearCommandSelection()
+  if (removedCount) message.success(`已删除 ${removedCount} 条命令，可撤回（Ctrl+Z）`)
+}
 const existingNamesForSelected = computed(() => {
   if (!selected.value) return []
   return records.value
@@ -206,7 +333,7 @@ function closeInsertCascader() {
 }
 
 function onCommandCopy(command) {
-  copiedCommand.value = cloneCommandTreeWithNewIds(command)
+  copiedCommands.value = [cloneCommandTreeWithNewIds(command)]
   message.success({
     content: '已复制命令，可在插入菜单中粘贴',
     key: 'command-copied',
@@ -216,16 +343,16 @@ function onCommandCopy(command) {
 
 async function pasteCopiedCommand() {
   const context = insertContext.value
-  if (!context || !copiedCommand.value || !selected.value || editingDisabled.value) return
+  if (!context || !copiedCommands.value.length || !selected.value || editingDisabled.value) return
   const commands = Array.isArray(context.commands) ? context.commands : selected.value.commands
   const index = Math.max(0, Math.min(context.index, commands.length))
-  const command = cloneCommandTreeWithNewIds(copiedCommand.value)
+  const clones = copiedCommands.value.map((command) => cloneCommandTreeWithNewIds(command))
   closeInsertCascader()
   await mutateSelected(() => {
-    commands.splice(index, 0, command)
+    commands.splice(index, 0, ...clones)
   })
   message.success({
-    content: '已粘贴命令',
+    content: clones.length > 1 ? `已粘贴 ${clones.length} 条命令` : '已粘贴命令',
     key: 'command-pasted',
     duration: 2,
   })
@@ -565,6 +692,7 @@ async function mutateSelected(mutator) {
 
 async function applyHistorySnapshot(target) {
   restoringHistory = true
+  clearCommandSelection()
   try {
     await mutateSelected((record) => {
       record.commands = JSON.parse(target)
@@ -875,6 +1003,8 @@ async function updateCommandScrollMaxHeight() {
 
 watch(selectedKey, () => {
   closeInsertCascader()
+  clearCommandSelection()
+  collapsedBlocks.value = new Set()
 })
 
 watch(
@@ -1086,18 +1216,36 @@ onUnmounted(() => {
           <div ref="toolbarRef" class="command-toolbar">
             <span class="cursor-tip">{{
               commandViewMode === 'compact'
-                ? '点击命令块之间的竖线插入命令；右键命令块可编辑、复制或删除'
-                : '点击命令行之间的虚线，可在对应位置就地选择并插入命令'
+                ? '点击序号选中/取消选中命令（Ctrl 多选 / Shift 连选）；点击块间竖线插入，右键块可编辑、复制或删除；分支块标题可折叠'
+                : '点击序号选中/取消选中命令（Ctrl 多选 / Shift 连选）；点击行间虚线插入，分支块标题可折叠'
             }}</span>
-            <a-segmented
-              size="small"
-              :value="commandViewMode"
-              :options="[
-                { label: '简洁', value: 'compact' },
-                { label: '常规', value: 'normal' },
-              ]"
-              @change="onCommandViewModeChange"
-            />
+            <div class="command-toolbar-actions">
+              <a-dropdown :trigger="['click']" :disabled="!canOperateCommands" placement="bottomRight">
+                <a-button size="small" :disabled="!canOperateCommands" class="command-ops-button" title="对选中的命令执行批量操作">
+                  <AppIcon name="batch" />
+                  <span>操作{{ selectedCommandCount ? `（已选 ${selectedCommandCount}）` : '' }}</span>
+                  <span class="ops-caret" aria-hidden="true"></span>
+                </a-button>
+                <template #overlay>
+                  <a-menu class="command-ops-menu" @click="onCommandOpsMenuClick">
+                    <a-menu-item key="copy"><AppIcon name="copy" />复制</a-menu-item>
+                    <a-menu-item key="disable" :disabled="!canDisableSelectedCommands"><AppIcon name="disable" />禁用</a-menu-item>
+                    <a-menu-item key="enable" :disabled="!canEnableSelectedCommands"><AppIcon name="enable" />启用</a-menu-item>
+                    <a-menu-divider />
+                    <a-menu-item key="delete" danger><AppIcon name="delete" />删除</a-menu-item>
+                  </a-menu>
+                </template>
+              </a-dropdown>
+              <a-segmented
+                size="small"
+                :value="commandViewMode"
+                :options="[
+                  { label: '简洁', value: 'compact' },
+                  { label: '常规', value: 'normal' },
+                ]"
+                @change="onCommandViewModeChange"
+              />
+            </div>
           </div>
 
           <div class="command-scroll" @scroll="closeInsertCascader">
@@ -1105,10 +1253,14 @@ onUnmounted(() => {
               :commands="selected.commands"
               :disabled="editingDisabled"
               :view-mode="commandViewMode"
+              :selected-ids="activeSelectedCommandIds"
+              :collapsed-blocks="collapsedBlocks"
               @change="persistStructure"
               @edit="editCommandFromList"
               @copy="onCommandCopy"
               @request-insert="openInsertCascader"
+              @select="onCommandSelect"
+              @toggle-collapse="onToggleCollapse"
             />
           </div>
 
@@ -1257,14 +1409,14 @@ onUnmounted(() => {
     <Teleport to="body">
       <div v-show="insertCascaderOpen" class="floating-cascader-host" :style="insertAnchorStyle">
         <a-button
-          v-if="copiedCommand"
+          v-if="copiedCommands.length"
           class="paste-copied-command"
           type="primary"
           size="small"
           block
           :disabled="editingDisabled"
           @mousedown.prevent="pasteCopiedCommand"
-        >粘贴已复制命令</a-button>
+        >{{ copiedCommands.length > 1 ? `粘贴已复制的 ${copiedCommands.length} 条命令` : '粘贴已复制命令' }}</a-button>
         <a-cascader
           ref="cascaderRef"
           v-model:value="insertCascaderValue"
@@ -1607,8 +1759,32 @@ onUnmounted(() => {
   white-space: nowrap;
 }
 
-.command-toolbar :deep(.ant-segmented) {
+.command-toolbar-actions {
+  display: flex;
   flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.command-toolbar-actions :deep(.ant-segmented) {
+  flex: none;
+}
+
+.command-ops-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ops-caret {
+  display: inline-block;
+  width: 0;
+  height: 0;
+  margin-left: 2px;
+  border-top: 5px solid currentColor;
+  border-right: 4px solid transparent;
+  border-left: 4px solid transparent;
+  opacity: 0.65;
 }
 
 .command-scroll {

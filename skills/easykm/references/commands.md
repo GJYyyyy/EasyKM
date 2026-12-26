@@ -394,7 +394,7 @@
 
 条件成立时执行“条件成立时命令块”。子命令块会显示在主界面的该命令下方，可继续嵌套。
 
-默认参数：`{"leftSource":"lastResult","leftLiteral":"","leftVariable":"","leftCommand":"getMouseX","leftKey":65,"leftMbtn":1,"leftCoordSource":"literal","leftCoordX":0,"leftCoordY":0,"leftCoordVariable":"","leftScriptId":"","leftProgramPath":"","operator":"==","tolerance":10,"rightSource":"literal","rightLiteral":"","rightVariable":"","rightCommand":"getMouseX","rightKey":65,"rightMbtn":1,"rightCoordSource":"literal","rightCoordX":0,"rightCoordY":0,"rightCoordVariable":"","rightScriptId":"","rightProgramPath":""}`
+默认参数：`{"condition":{"logic":"and","items":[{"leftSource":"lastResult","leftLiteral":"","leftVariable":"","leftCommand":"getMouseX","leftKey":65,"leftMbtn":1,"leftCoordSource":"literal","leftCoordX":0,"leftCoordY":0,"leftCoordVariable":"","leftScriptId":"","leftProgramPath":"","operator":"==","tolerance":10,"rightSource":"literal","rightLiteral":"0","rightVariable":"","rightCommand":"getMouseX","rightKey":65,"rightMbtn":1,"rightCoordSource":"literal","rightCoordX":0,"rightCoordY":0,"rightCoordVariable":"","rightScriptId":"","rightProgramPath":""}]}}`
 
 | 字段 | 标签 | 类型 | 必填 | 可见条件 | 选项 / 说明 |
 | --- | --- | --- | --- | --- | --- |
@@ -429,7 +429,7 @@
 
 条件成立时执行 thenCommands，否则执行 elseCommands。两个子命令块都显示在主界面该命令下方。
 
-默认参数：`{"leftSource":"lastResult","leftLiteral":"","leftVariable":"","leftCommand":"getMouseX","leftKey":65,"leftMbtn":1,"leftCoordSource":"literal","leftCoordX":0,"leftCoordY":0,"leftCoordVariable":"","leftScriptId":"","leftProgramPath":"","operator":"==","tolerance":10,"rightSource":"literal","rightLiteral":"","rightVariable":"","rightCommand":"getMouseX","rightKey":65,"rightMbtn":1,"rightCoordSource":"literal","rightCoordX":0,"rightCoordY":0,"rightCoordVariable":"","rightScriptId":"","rightProgramPath":""}`
+默认参数：`{"condition":{"logic":"and","items":[{"leftSource":"lastResult","leftLiteral":"","leftVariable":"","leftCommand":"getMouseX","leftKey":65,"leftMbtn":1,"leftCoordSource":"literal","leftCoordX":0,"leftCoordY":0,"leftCoordVariable":"","leftScriptId":"","leftProgramPath":"","operator":"==","tolerance":10,"rightSource":"literal","rightLiteral":"0","rightVariable":"","rightCommand":"getMouseX","rightKey":65,"rightMbtn":1,"rightCoordSource":"literal","rightCoordX":0,"rightCoordY":0,"rightCoordVariable":"","rightScriptId":"","rightProgramPath":""}]}}`
 
 | 字段 | 标签 | 类型 | 必填 | 可见条件 | 选项 / 说明 |
 | --- | --- | --- | --- | --- | --- |
@@ -485,7 +485,7 @@
 
 每轮先判断条件，成立时执行“循环体”。需要实时查询请用“即时命令结果”；可用“跳出循环”和“继续下一轮”控制流程。每轮可设置“每次循环等待时间”（随机区间毫秒，默认 50~50，设为 0 不等待），用于防止忘记在循环体内添加等待命令导致空转阻塞；该等待在条件成立后、执行循环体前进行，不改变上一条命令结果，可被停止。
 
-默认参数：`{"leftSource":"command","leftLiteral":"","leftVariable":"","leftCommand":"getMouseX","leftKey":65,"leftMbtn":1,"leftCoordSource":"literal","leftCoordX":0,"leftCoordY":0,"leftCoordVariable":"","leftScriptId":"","leftProgramPath":"","operator":"<","tolerance":10,"rightSource":"literal","rightLiteral":"1000","rightVariable":"","rightCommand":"getMouseX","rightKey":65,"rightMbtn":1,"rightCoordSource":"literal","rightCoordX":0,"rightCoordY":0,"rightCoordVariable":"","rightScriptId":"","rightProgramPath":"","loopLastResultWarning":0,"loopWaitMinMs":50,"loopWaitMaxMs":50}`
+默认参数：`{"loopLastResultWarning":0,"loopWaitMinMs":50,"loopWaitMaxMs":50,"condition":{"logic":"and","items":[{"leftSource":"command","leftLiteral":"","leftVariable":"","leftCommand":"getMouseX","leftKey":65,"leftMbtn":1,"leftCoordSource":"literal","leftCoordX":0,"leftCoordY":0,"leftCoordVariable":"","leftScriptId":"","leftProgramPath":"","operator":"<","tolerance":10,"rightSource":"literal","rightLiteral":"1000","rightVariable":"","rightCommand":"getMouseX","rightKey":65,"rightMbtn":1,"rightCoordSource":"literal","rightCoordX":0,"rightCoordY":0,"rightCoordVariable":"","rightScriptId":"","rightProgramPath":""}]}}`
 
 | 字段 | 标签 | 类型 | 必填 | 可见条件 | 选项 / 说明 |
 | --- | --- | --- | --- | --- | --- |

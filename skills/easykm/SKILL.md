@@ -68,7 +68,7 @@ EKM script import-commit <importId> --decision overwrite|keep-both|skip
 - 内置连点脚本：`spamMouseClick`（鼠标连点）、`spamKeyPress`（键盘连点），用 `script configure <类型> --data '{"intervalMs":500,...}'` 改参数。
 
 ### C. 编写 / 修改自动化脚本（核心）
-1. 读 `references/script-authoring.md`（格式、分支/循环写法、函数脚本与调用、可用变量、校验规则）和 `references/commands.md`（全部 52 种命令的字段、类型、必填与可见条件）。也可随时运行 `EKM schema <命令类型>` 取机器可读的字段定义。
+1. 读 `references/script-authoring.md`（格式、分支/循环写法、组合条件树 `params.condition`、`disabled` 禁用命令、函数脚本与调用、可用变量、校验规则）和 `references/commands.md`（全部 52 种命令的字段、类型、必填与可见条件）。也可随时运行 `EKM schema <命令类型>` 取机器可读的字段定义（`if`/`ifElse`/`while` 的默认参数为条件树结构）。
 2. 把完整脚本写成 JSON 草稿文件（建议放临时目录，绝对路径）。
 3. 离线校验并迭代到通过：
    ```powershell
@@ -157,7 +157,7 @@ EKM picker open               # 打开取点取色窗口（窗口内截屏/放�
 | 打开取点取色窗口 | ✅ `picker open` | 仅打开窗口 |
 | 取色窗口内截屏快照、放大镜、整体视图点选、方向键微调准星、选择目标窗口、窗口控制面板按钮 | ❌ 只能 GUI 操作 | 这是界面专属交互；需要时请用户操作或用 Computer Use 辅助 |
 | 主窗口/设置窗/录制弹窗/参数弹窗/脚本完成提示等界面交互 | ❌ 只能 GUI（等价能力多数可由 CLI 直接完成） | 例如改脚本设置/参数用 `script update`，改设置用 `settings set` |
-| 编辑器内拖拽排序、右键菜单、撤回/重做、命令级联插入、变量名搜索 | ❌ 只能 GUI | CLI 用完整脚本 `update` 或 JSON 编辑替代，无单条命令级撤销 |
+| 编辑器内拖拽排序、右键菜单、撤回/重做、命令级联插入、变量名搜索、命令序号多选与「操作」菜单（复制/禁用/启用/删除）、分支子块折叠 | ❌ 只能 GUI | CLI 用完整脚本 `update` 或 JSON 编辑替代（禁用即给命令节点加 `"disabled": true`），无单条命令级撤销 |
 | 脚本等待中的 `showInfo/showConfirm/showInput` 弹窗 | ✅ `dialog list/respond` | 也允许人在 GUI 里点 |
 | 以管理员身份重启（UAC 授权） | ⚠️ 请求可由 CLI 发起，确认需 GUI/桌面 | 取消或失败时当前实例继续运行 |
 | 运行日志查看 | ✅ `logs`（JSON） | 网页实时日志面板用浏览器访问 `log.urls`，CLI 不渲染页面 |

@@ -11,6 +11,8 @@ for (const group of schema.groups || []) {
 }
 const COMMAND_TYPES = new Set(schema.commandTypes || []);
 const NESTED_FIELDS = ['thenCommands', 'elseCommands', 'bodyCommands', 'defaultCommands', 'commands'];
+const CONDITION_TYPES = new Set(['if', 'ifElse', 'while']);
+const MAX_CONDITION_DEPTH = 32;
 const SCRIPT_ID_RE = /^[A-Za-z0-9_-]+$/;
 const SCRIPT_NAME_RE = /^[\u4e00-\u9fffA-Za-z0-9 _-]+$/;
 const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
@@ -98,6 +100,61 @@ function valueMatchesType(field, value) {
     return null;
 }
 
+function validateFields(fields, params, fieldPathPrefix, type, errors) {
+    for (const field of fields || []) {
+        if (!fieldVisible(field, params)) continue;
+        const value = params[field.key];
+        if (isEmptyValue(value)) {
+            if (field.required && !OPTIONAL_REQUIRED.has(`${type}.${field.key}`)) {
+                errors.push({ path: `${fieldPathPrefix}.${field.key}`, message: `缺少必填字段（${field.label}）` });
+            }
+            continue;
+        }
+        // number 字段允许 0 与字符串数字？GUI 保存的是数字；这里严格允许 number 或可转数字的字符串但提示。
+        const problem = valueMatchesType(field, value);
+        if (problem) errors.push({ path: `${fieldPathPrefix}.${field.key}`, message: problem });
+    }
+}
+
+function validateToleranceValue(params, paramsPath, errors) {
+    const tolerance = params.tolerance;
+    if (tolerance === undefined || tolerance === null || tolerance === '') return;
+    const n = Number(tolerance);
+    if (!Number.isInteger(n) || n < 0 || n > 255) {
+        errors.push({ path: `${paramsPath}.tolerance`, message: '颜色相似容差必须是 0 到 255 的整数' });
+    }
+}
+
+// 组合条件表达式树（params.condition）：条件组 { logic: 'and' | 'or', items: [...] }，
+// 条件叶子仍使用旧版扁平字段（leftSource/operator/right* 等，字段定义带 column 标记）。
+function validateConditionNode(node, nodePath, type, leafFields, errors, depth = 0) {
+    if (depth > MAX_CONDITION_DEPTH) {
+        errors.push({ path: nodePath, message: `条件嵌套层级过深（最多 ${MAX_CONDITION_DEPTH} 层）` });
+        return;
+    }
+    if (!isPlainObject(node)) {
+        errors.push({ path: nodePath, message: '条件节点必须是对象' });
+        return;
+    }
+    const isGroup = Object.prototype.hasOwnProperty.call(node, 'items')
+        || Object.prototype.hasOwnProperty.call(node, 'logic');
+    if (isGroup) {
+        if (node.logic !== 'and' && node.logic !== 'or') {
+            errors.push({ path: `${nodePath}.logic`, message: '条件组的 logic 必须是 and 或 or' });
+        }
+        if (!Array.isArray(node.items) || node.items.length === 0) {
+            errors.push({ path: `${nodePath}.items`, message: '条件组至少需要包含一个条件' });
+            return;
+        }
+        node.items.forEach((item, index) => {
+            validateConditionNode(item, `${nodePath}.items[${index}]`, type, leafFields, errors, depth + 1);
+        });
+        return;
+    }
+    validateFields(leafFields, node, nodePath, type, errors);
+    validateToleranceValue(node, nodePath, errors);
+}
+
 function validateCommand(command, path, errors, warnings) {
     if (!isPlainObject(command)) {
         errors.push({ path, message: '命令必须是对象' });
@@ -111,6 +168,9 @@ function validateCommand(command, path, errors, warnings) {
     if (command.id !== undefined && (typeof command.id !== 'string' || !SCRIPT_ID_RE.test(command.id))) {
         errors.push({ path: `${path}.id`, message: '命令 id 只能包含字母、数字、下划线和短横线' });
     }
+    if (command.disabled !== undefined && typeof command.disabled !== 'boolean') {
+        errors.push({ path: `${path}.disabled`, message: 'disabled 必须是布尔值（true 表示禁用该命令）' });
+    }
     if (command.params !== undefined && !isPlainObject(command.params)) {
         errors.push({ path: `${path}.params`, message: 'params 必须是对象' });
         return;
@@ -119,27 +179,32 @@ function validateCommand(command, path, errors, warnings) {
     if (command.path) warnings.push({ path: `${path}.params`, message: '存在未知字段 path（旧编辑器遗留，运行时会忽略）' });
     const definition = COMMAND_MAP.get(type);
 
-    // 未知参数字段（callScript 的 args 与 switch 的 cases 为结构字段，单独检查）。
+    // 未知参数字段（callScript 的 args、switch 的 cases 与组合条件的 condition 为结构字段，单独检查）。
     const knownKeys = new Set((definition.fields || []).map((field) => field.key));
     if (type === 'callScript') knownKeys.add('args');
+    if (CONDITION_TYPES.has(type)) knownKeys.add('condition');
     for (const key of Object.keys(params)) {
         if (!knownKeys.has(key) && key !== 'durationMs') {
             warnings.push({ path: `${path}.params.${key}`, message: `命令 ${type} 不认识字段 ${key}，可能拼写错误或被忽略` });
         }
     }
 
-    for (const field of definition.fields || []) {
-        if (!fieldVisible(field, params)) continue;
-        const value = params[field.key];
-        if (isEmptyValue(value)) {
-            if (field.required && !OPTIONAL_REQUIRED.has(`${type}.${field.key}`)) {
-                errors.push({ path: `${path}.params.${field.key}`, message: `缺少必填字段（${field.label}）` });
-            }
-            continue;
+    // if / ifElse / while 支持两种条件写法：
+    // - 旧版：params 顶层直接放 leftSource/operator/right* 扁平字段（兼容旧脚本与旧导出文件）；
+    // - 新版：params.condition 为 AND/OR 组合条件树，叶子仍是同名字段。
+    const hasConditionTree = CONDITION_TYPES.has(type) && params.condition !== undefined;
+    const allRootFields = definition.fields || [];
+    const rootFields = hasConditionTree
+        ? allRootFields.filter((field) => !field.column)
+        : allRootFields;
+    validateFields(rootFields, params, `${path}.params`, type, errors);
+    if (hasConditionTree) {
+        const leafFields = allRootFields.filter((field) => field.column);
+        validateConditionNode(params.condition, `${path}.params.condition`, type, leafFields, errors);
+        const legacyKeys = Object.keys(params).filter((key) => leafFields.some((field) => field.key === key));
+        if (legacyKeys.length) {
+            warnings.push({ path: `${path}.params`, message: `同时存在新版 condition 与旧版扁平条件字段（${legacyKeys.join('、')}），运行时以 condition 为准` });
         }
-        // number 字段允许 0 与字符串数字？GUI 保存的是数字；这里严格允许 number 或可转数字的字符串但提示。
-        const problem = valueMatchesType(field, value);
-        if (problem) errors.push({ path: `${path}.params.${field.key}`, message: problem });
     }
 
     // 通用语义检查。
@@ -194,14 +259,8 @@ function validateCommand(command, path, errors, warnings) {
         if (min !== null && min < 0) errors.push({ path: `${path}.params.loopWaitMinMs`, message: '每轮循环等待时间不能为负数' });
         if (max !== null && max < 0) errors.push({ path: `${path}.params.loopWaitMaxMs`, message: '每轮循环等待时间不能为负数' });
     }
-    if (type === 'if' || type === 'ifElse' || type === 'while') {
-        const tolerance = params.tolerance;
-        if (tolerance !== undefined && tolerance !== null && tolerance !== '') {
-            const n = Number(tolerance);
-            if (!Number.isInteger(n) || n < 0 || n > 255) {
-                errors.push({ path: `${path}.params.tolerance`, message: '颜色相似容差必须是 0 到 255 的整数' });
-            }
-        }
+    if (CONDITION_TYPES.has(type) && !hasConditionTree) {
+        validateToleranceValue(params, `${path}.params`, errors);
     }
     if (type === 'setMouseOvershoot') {
         const min = num('minPx');

@@ -379,6 +379,8 @@ function createCustomScripts(options = {}) {
                 params = { ...params, args };
             }
             const normalized = { id, type: command.type, params };
+            // 命令禁用标记：与注释类似，运行时跳过该命令（分支命令含其子命令块）。
+            if (command.disabled === true) normalized.disabled = true;
             for (const field of NESTED_COMMAND_FIELDS) {
                 if (command[field] !== undefined) normalized[field] = normalizeCommands(command[field]);
             }

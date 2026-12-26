@@ -857,6 +857,41 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
     }
 
     async function evaluateCondition(params, context, signal) {
+        if (params && params.condition !== undefined) {
+            return await evaluateConditionNode(params.condition, context, signal, 0);
+        }
+        return await evaluateConditionLeaf(params || {}, context, signal);
+    }
+
+    // 组合条件表达式树：条件组 { logic: 'and' | 'or', items: [...] }，叶子沿用旧版扁平条件字段。
+    // AND/OR 采用短路求值（左侧已决定结果时不再执行右侧的即时查询）；嵌套层级上限 32。
+    async function evaluateConditionNode(node, context, signal, depth) {
+        if (!node || typeof node !== 'object' || Array.isArray(node)) {
+            return fail('条件表达式结构不合法');
+        }
+        if (depth > 32) return fail('条件表达式嵌套层级过深（最多 32 层）');
+        const isGroup = Object.prototype.hasOwnProperty.call(node, 'items')
+            || Object.prototype.hasOwnProperty.call(node, 'logic');
+        if (!isGroup) return await evaluateConditionLeaf(node, context, signal);
+        if (node.logic !== 'and' && node.logic !== 'or') {
+            return fail('条件组的组合方式只能是 and 或 or');
+        }
+        if (!Array.isArray(node.items) || node.items.length === 0) {
+            return fail('条件组至少需要包含一个条件');
+        }
+        const isAnd = node.logic === 'and';
+        for (const item of node.items) {
+            const ret = await evaluateConditionNode(item, context, signal, depth + 1);
+            if (!ret.ok) return ret;
+            if (signal.aborted) return ret;
+            const passed = truthy(ret.value);
+            if (isAnd && !passed) return ok(false);
+            if (!isAnd && passed) return ok(true);
+        }
+        return ok(isAnd);
+    }
+
+    async function evaluateConditionLeaf(params, context, signal) {
         const leftRet = await conditionOperand(params, 'left', context, signal);
         if (!leftRet.ok) return leftRet;
         const operator = params.operator || '==';
@@ -1531,6 +1566,8 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
             }
             // 注释命令不参与执行、不触发长等待检查、不改变上一条命令结果。
             if (command.type === 'comment') continue;
+            // 被禁用的命令（及其子命令块）直接跳过，效果等同于注释掉、不改变 lastResult。
+            if (command.disabled === true) continue;
             if (command.type === 'break') return { status: 'break' };
             if (command.type === 'continue') return { status: 'continue' };
             if (command.type === 'return') {

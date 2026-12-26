@@ -12,6 +12,7 @@ import {
 } from '../functions/commandCatalog'
 import { commandIconName } from '../functions/iconCatalog'
 import { cloneCommandTreeWithNewIds, collectVariablesBefore, ensureNestedBlock } from '../functions/commandTree'
+import { blockKey, countCommandsTree } from '../functions/commandSelection'
 
 defineOptions({ name: 'CommandList' })
 
@@ -23,9 +24,47 @@ const props = defineProps({
   depth: { type: Number, default: 0 },
   // compact 简洁界面 / normal 常规界面；仅影响渲染，不改命令数据。
   viewMode: { type: String, default: 'normal' },
+  // 命令多选：选中命令 id 集合与折叠子块 key 集合（向上透传给嵌套 CommandList）。
+  selectedIds: { type: Object, default: () => new Set() },
+  collapsedBlocks: { type: Object, default: () => new Set() },
+  // 当前列表作为某个分支的子命令块时的折叠 key；顶层列表为空。
+  collapseKey: { type: String, default: '' },
 })
 
-const emit = defineEmits(['change', 'edit', 'copy', 'request-insert'])
+const emit = defineEmits(['change', 'edit', 'copy', 'request-insert', 'select', 'toggle-collapse'])
+
+function hasInSet(set, key) {
+  return !!set && typeof set.has === 'function' && set.has(key)
+}
+
+function isSelected(command) {
+  return !!command?.id && hasInSet(props.selectedIds, command.id)
+}
+
+function isBlockCollapsed(key) {
+  return hasInSet(props.collapsedBlocks, key)
+}
+
+const collapsed = computed(() => !!props.collapseKey && isBlockCollapsed(props.collapseKey))
+const blockCommandCount = computed(() => countCommandsTree(props.commands))
+
+function toggleCollapse() {
+  if (props.collapseKey) emit('toggle-collapse', props.collapseKey)
+}
+
+function toggleBlockCollapse(commandId, block) {
+  if (!commandId) return
+  emit('toggle-collapse', blockKey(commandId, block))
+}
+
+function onSelectCommand(command, event) {
+  if (!command?.id) return
+  emit('select', {
+    id: command.id,
+    toggleKey: !!(event?.ctrlKey || event?.metaKey),
+    shiftKey: !!event?.shiftKey,
+  })
+}
 
 const isCompact = computed(() => props.viewMode === 'compact')
 function itemIsCompact(element) {
@@ -57,20 +96,29 @@ function measureCompactGroupStarts() {
 }
 
 function scheduleMeasure() {
-  nextTick(measureCompactGroupStarts)
+  nextTick(() => {
+    measureCompactGroupStarts()
+    ensureObserved()
+  })
 }
 
-watch(() => [props.commands, props.viewMode], scheduleMeasure, { deep: true, flush: 'post' })
+let observedFlowWrap = null
+function ensureObserved() {
+  if (!resizeObserver || !flowWrap.value || observedFlowWrap === flowWrap.value) return
+  if (observedFlowWrap) resizeObserver.unobserve(observedFlowWrap)
+  observedFlowWrap = flowWrap.value
+  resizeObserver.observe(observedFlowWrap)
+}
+
+watch(() => [props.commands, props.viewMode, collapsed.value], scheduleMeasure, { deep: true, flush: 'post' })
 onMounted(() => {
+  if (typeof ResizeObserver !== 'undefined') resizeObserver = new ResizeObserver(scheduleMeasure)
   scheduleMeasure()
-  if (typeof ResizeObserver !== 'undefined' && flowWrap.value) {
-    resizeObserver = new ResizeObserver(scheduleMeasure)
-    resizeObserver.observe(flowWrap.value)
-  }
   window.addEventListener('resize', scheduleMeasure)
 })
 onBeforeUnmount(() => {
   resizeObserver?.disconnect()
+  observedFlowWrap = null
   window.removeEventListener('resize', scheduleMeasure)
 })
 
@@ -151,7 +199,8 @@ function commandHint(command) {
 function compactTooltip(command) {
   const summary = commandSummaryText(command)
   const hint = commandHint(command)
-  return hint ? `${summary}｜${hint}` : summary
+  const text = hint ? `${summary}｜${hint}` : summary
+  return command.disabled === true ? `已禁用（运行时会跳过）｜${text}` : text
 }
 
 function removeCommand(command) {
@@ -223,8 +272,23 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="command-list" :class="{ nested: depth > 0, 'compact-mode': isCompact }">
-    <div v-if="title" class="block-title">{{ title }}</div>
+    <div v-if="collapseKey" class="block-header">
+      <button
+        type="button"
+        class="block-collapse-toggle"
+        :aria-expanded="!collapsed"
+        :disabled="disabled"
+        :title="collapsed ? '展开子命令块' : '折叠子命令块'"
+        @click="toggleCollapse"
+      >
+        <span class="collapse-caret" :class="{ collapsed }" aria-hidden="true"></span>
+        <span class="block-title">{{ title }}</span>
+        <span v-if="collapsed" class="block-collapsed-count">已折叠 · {{ blockCommandCount }} 条</span>
+      </button>
+    </div>
+    <div v-else-if="title" class="block-title">{{ title }}</div>
 
+    <template v-if="!collapsed">
     <div ref="flowWrap" class="compact-flow-wrap">
     <draggable
       :list="commands"
@@ -242,7 +306,11 @@ onBeforeUnmount(() => {
       <template #item="{ element, index }">
         <div
           class="command-item"
-          :class="[itemIsCompact(element) ? 'compact-item' : 'full-item', { 'compact-group-start': isCompactGroupStart(index) }]"
+          :class="[itemIsCompact(element) ? 'compact-item' : 'full-item', {
+            'compact-group-start': isCompactGroupStart(index),
+            'command-selected-item': isSelected(element),
+            'command-disabled-item': element.disabled === true,
+          }]"
           :data-command-index="index"
         >
           <button
@@ -263,11 +331,21 @@ onBeforeUnmount(() => {
           >
             <div
               class="compact-command drag-handle"
-              :class="[`tone-${compactCommandView(element).tone}`, compactBgClass(element), { 'is-disabled': disabled }]"
+              :class="[`tone-${compactCommandView(element).tone}`, compactBgClass(element), {
+                'is-disabled': disabled,
+                'is-selected': isSelected(element),
+                'is-command-disabled': element.disabled === true,
+              }]"
               @click="clickCompactCommand(element, index)"
               @contextmenu="openContextMenu($event, element)"
             >
-              <span class="compact-index">{{ index + 1 }}</span>
+              <button
+                type="button"
+                class="compact-index no-drag"
+                :class="{ selected: isSelected(element) }"
+                :title="'点击选中命令，再次点击取消；Ctrl 点击多选，Shift 点击连选'"
+                @click.stop="onSelectCommand(element, $event)"
+              >{{ index + 1 }}</button>
               <AppIcon
                 class="compact-icon"
                 :name="compactCommandView(element).icon"
@@ -284,11 +362,20 @@ onBeforeUnmount(() => {
           <div
             v-else
             class="command-row drag-handle"
-            :class="[commandBgClass(element.type)]"
+            :class="[commandBgClass(element.type), {
+              'is-selected': isSelected(element),
+              'is-command-disabled': element.disabled === true,
+            }]"
             @contextmenu="openContextMenu($event, element)"
           >
             <span class="drag-handle row-handle" title="拖拽排序">⋮⋮</span>
-            <span class="command-index">{{ index + 1 }}</span>
+            <button
+              type="button"
+              class="command-index no-drag"
+              :class="{ selected: isSelected(element) }"
+              :title="'点击选中命令，再次点击取消；Ctrl 点击多选，Shift 点击连选'"
+              @click.stop="onSelectCommand(element, $event)"
+            >{{ index + 1 }}</button>
             <span class="command-icon" :class="`tone-${commandTone(element.type)}`">
               <AppIcon :name="commandIconName(element.type)" />
             </span>
@@ -299,6 +386,7 @@ onBeforeUnmount(() => {
                 :class="{ 'summary-value': seg.kind === 'value' }"
               >{{ seg.text }}</span></div>
             </a-tooltip>
+            <span v-if="element.disabled === true" class="disabled-tag no-drag" title="已禁用：运行时会跳过该命令">已禁用</span>
             <a-button class="no-drag" type="link" size="small" :disabled="disabled" @click="requestEdit(element, index)">编辑</a-button>
             <a-button class="no-drag" type="link" size="small" :disabled="disabled" @click="copyCommand(element)">复制</a-button>
             <a-button class="no-drag" type="link" size="small" danger :disabled="disabled" @click="removeCommand(element)">删除</a-button>
@@ -308,53 +396,73 @@ onBeforeUnmount(() => {
             v-if="element.type === 'if'"
             :commands="ensureBlock(element, 'thenCommands')"
             title="条件成立时执行"
+            :collapse-key="blockKey(element.id, 'then')"
             :available-variables="variablesBefore(index)"
             :disabled="disabled"
             :depth="depth + 1"
             :view-mode="viewMode"
+            :selected-ids="selectedIds"
+            :collapsed-blocks="collapsedBlocks"
             @change="emit('change')"
             @edit="emit('edit', $event)"
             @request-insert="emit('request-insert', $event)"
             @copy="emit('copy', $event)"
+            @select="emit('select', $event)"
+            @toggle-collapse="emit('toggle-collapse', $event)"
           />
           <template v-else-if="element.type === 'ifElse'">
             <CommandList
               :commands="ensureBlock(element, 'thenCommands')"
               title="条件成立时执行"
+              :collapse-key="blockKey(element.id, 'then')"
               :available-variables="variablesBefore(index)"
               :disabled="disabled"
               :depth="depth + 1"
               :view-mode="viewMode"
+              :selected-ids="selectedIds"
+              :collapsed-blocks="collapsedBlocks"
               @change="emit('change')"
               @edit="emit('edit', $event)"
               @request-insert="emit('request-insert', $event)"
-            @copy="emit('copy', $event)"
+              @copy="emit('copy', $event)"
+              @select="emit('select', $event)"
+              @toggle-collapse="emit('toggle-collapse', $event)"
             />
             <CommandList
               :commands="ensureBlock(element, 'elseCommands')"
               title="否则执行"
+              :collapse-key="blockKey(element.id, 'else')"
               :available-variables="variablesBefore(index)"
               :disabled="disabled"
               :depth="depth + 1"
               :view-mode="viewMode"
+              :selected-ids="selectedIds"
+              :collapsed-blocks="collapsedBlocks"
               @change="emit('change')"
               @edit="emit('edit', $event)"
               @request-insert="emit('request-insert', $event)"
-            @copy="emit('copy', $event)"
+              @copy="emit('copy', $event)"
+              @select="emit('select', $event)"
+              @toggle-collapse="emit('toggle-collapse', $event)"
             />
           </template>
           <CommandList
             v-else-if="element.type === 'while' || element.type === 'for'"
             :commands="ensureBlock(element, 'bodyCommands')"
             title="循环体"
+            :collapse-key="blockKey(element.id, 'body')"
             :available-variables="variablesForLoop(element, index)"
             :disabled="disabled"
             :depth="depth + 1"
             :view-mode="viewMode"
+            :selected-ids="selectedIds"
+            :collapsed-blocks="collapsedBlocks"
             @change="emit('change')"
             @edit="emit('edit', $event)"
             @request-insert="emit('request-insert', $event)"
             @copy="emit('copy', $event)"
+            @select="emit('select', $event)"
+            @toggle-collapse="emit('toggle-collapse', $event)"
           />
           <div v-else-if="element.type === 'switch'" class="switch-blocks">
             <div
@@ -383,14 +491,19 @@ onBeforeUnmount(() => {
               <CommandList
                 :commands="ensureBlock(branch, 'commands')"
                 title="命中时执行"
+                :collapse-key="blockKey(element.id, `case:${branchIndex}`)"
                 :available-variables="variablesBefore(index)"
                 :disabled="disabled"
                 :depth="depth + 1"
                 :view-mode="viewMode"
+                :selected-ids="selectedIds"
+                :collapsed-blocks="collapsedBlocks"
                 @change="emit('change')"
                 @edit="emit('edit', $event)"
                 @request-insert="emit('request-insert', $event)"
-            @copy="emit('copy', $event)"
+                @copy="emit('copy', $event)"
+                @select="emit('select', $event)"
+                @toggle-collapse="emit('toggle-collapse', $event)"
               />
             </div>
             <a-button
@@ -403,14 +516,19 @@ onBeforeUnmount(() => {
             <CommandList
               :commands="ensureBlock(element, 'defaultCommands')"
               title="默认分支（都不匹配时执行）"
+              :collapse-key="blockKey(element.id, 'default')"
               :available-variables="variablesBefore(index)"
               :disabled="disabled"
               :depth="depth + 1"
               :view-mode="viewMode"
+              :selected-ids="selectedIds"
+              :collapsed-blocks="collapsedBlocks"
               @change="emit('change')"
               @edit="emit('edit', $event)"
               @request-insert="emit('request-insert', $event)"
-            @copy="emit('copy', $event)"
+              @copy="emit('copy', $event)"
+              @select="emit('select', $event)"
+              @toggle-collapse="emit('toggle-collapse', $event)"
             />
           </div>
         </div>
@@ -440,6 +558,7 @@ onBeforeUnmount(() => {
     >
       <span>点击在末尾插入命令</span>
     </button>
+    </template>
 
     <Teleport to="body">
       <div
@@ -464,10 +583,12 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .command-list {
+  box-sizing: border-box;
   width: 100%;
 }
 
 .command-list.nested {
+  width: auto;
   margin: 6px 0 6px 18px;
   padding: 8px;
   border-left: 2px solid #722ed1;
@@ -480,6 +601,58 @@ onBeforeUnmount(() => {
   color: #595959;
   font-size: 12px;
   font-weight: 600;
+}
+
+/* 分支子命令块折叠标题：小三角旋转 + 折叠后的命令数 */
+.block-header {
+  margin-bottom: 6px;
+}
+
+.block-header .block-title {
+  margin-bottom: 0;
+}
+
+.block-collapse-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 6px 2px 2px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #595959;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.block-collapse-toggle:hover {
+  background: rgba(114, 46, 209, 0.08);
+  color: #722ed1;
+}
+
+.block-collapse-toggle:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.collapse-caret {
+  display: inline-block;
+  width: 0;
+  height: 0;
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-top: 5px solid currentColor;
+  transition: transform 0.15s ease;
+}
+
+.collapse-caret.collapsed {
+  transform: rotate(-90deg);
+}
+
+.block-collapsed-count {
+  color: #8c8c8c;
+  font-weight: 400;
 }
 
 .command-item {
@@ -640,10 +813,30 @@ onBeforeUnmount(() => {
 }
 
 .command-index {
-  min-width: 20px;
+  flex: none;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
   color: #8c8c8c;
   font-size: 12px;
+  line-height: 1;
   text-align: center;
+  cursor: pointer;
+}
+
+.command-index:hover,
+.compact-index:hover {
+  background: rgba(22, 119, 255, 0.12);
+  color: #1677ff;
+}
+
+.command-index.selected,
+.compact-index.selected {
+  background: var(--sel-border, #595959);
+  color: #fff;
 }
 
 .command-icon {
@@ -683,10 +876,18 @@ onBeforeUnmount(() => {
 }
 
 .compact-index {
-  min-width: 15px;
+  flex: none;
+  min-width: 18px;
+  height: 20px;
+  padding: 0 3px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
   color: #bfbfbf;
   font-size: 11px;
-  text-align: right;
+  line-height: 1;
+  text-align: center;
+  cursor: pointer;
 }
 
 .compact-icon {
@@ -708,16 +909,74 @@ onBeforeUnmount(() => {
 .tone-neutral { color: #595959; }
 
 /* 有分类色的命令：命令行与命令块共用同色淡底（不透明实色，叠加不加深），边框保持浅灰；悬停同色加深 */
-.bg-key { background: #f9e3e4; }
-.bg-mouse { background: #e1f3f3; }
-.bg-other { background: #faede1; }
-.bg-branch { background: #eee6f9; }
-.bg-neutral { background: #f2f2f2; }
+/* --sel-border / --sel-bg 为该分类的选中色：边框取分类主色，底色取同色更重的淡底（无分类命令用深灰） */
+.bg-key { background: #f9e3e4; --sel-border: #cf1322; --sel-bg: #f4c7ca; }
+.bg-mouse { background: #e1f3f3; --sel-border: #08979c; --sel-bg: #bfe6e6; }
+.bg-other { background: #faede1; --sel-border: #d46b08; --sel-bg: #f5d4b5; }
+.bg-branch { background: #eee6f9; --sel-border: #722ed1; --sel-bg: #dcc9f3; }
+.bg-neutral { background: #f2f2f2; --sel-border: #595959; --sel-bg: #e0e0e0; }
 .bg-key:hover { background: #f6d5d7; }
 .bg-mouse:hover { background: #d3eced; }
 .bg-other:hover { background: #f7e4d3; }
 .bg-branch:hover { background: #e6d9f7; }
 .bg-neutral:hover { background: #ebebeb; }
+
+/* 禁用命令（类似 IDE 注释）：灰化、删除线、虚线边框；分支命令的子命令块一并弱化 */
+.command-item.command-disabled-item > .command-row,
+.command-item.command-disabled-item > .compact-command.is-command-disabled {
+  border-style: dashed;
+  background: #f5f5f5;
+}
+
+.command-item.command-disabled-item > .command-row .command-summary,
+.command-item.command-disabled-item > .command-row .command-icon,
+.command-item.command-disabled-item > .command-row .tone-key,
+.command-item.command-disabled-item > .command-row .tone-mouse,
+.command-item.command-disabled-item > .command-row .tone-other,
+.command-item.command-disabled-item > .command-row .tone-branch,
+.command-item.command-disabled-item > .command-row .tone-neutral,
+.command-item.command-disabled-item > .compact-command .compact-param,
+.command-item.command-disabled-item > .compact-command .compact-icon {
+  color: #bfbfbf;
+}
+
+.command-item.command-disabled-item > .command-row .command-summary,
+.command-item.command-disabled-item > .compact-command .compact-param {
+  text-decoration: line-through;
+}
+
+.command-item.command-disabled-item > .command-list.nested,
+.command-item.command-disabled-item > .switch-blocks {
+  opacity: 0.55;
+  filter: grayscale(0.7);
+}
+
+.compact-command.is-command-disabled {
+  border-style: dashed;
+  opacity: 0.6;
+}
+
+.disabled-tag {
+  flex: none;
+  padding: 0 6px;
+  border: 1px solid #e0e0e0;
+  border-radius: 10px;
+  background: #f0f0f0;
+  color: #8c8c8c;
+  font-size: 11px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+/* 选中样式放在分类底色与禁用样式之后，保证覆盖背景与边框；颜色跟随命令分类（键盘红、鼠标青绿、等待橙、分支紫、其它深灰） */
+.command-row.is-selected,
+.compact-command.is-selected,
+.command-item.command-disabled-item > .command-row.is-selected,
+.command-item.command-disabled-item > .compact-command.is-selected {
+  border-color: var(--sel-border, #595959);
+  background: var(--sel-bg, #e0e0e0);
+  box-shadow: inset 0 0 0 1px var(--sel-border, #595959);
+}
 
 .command-ghost {
   opacity: 0.35;

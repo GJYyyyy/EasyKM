@@ -48,11 +48,12 @@ EasyKM 接受两种 JSON：
 ## 3. 命令节点
 
 ```json
-{ "id": "可选-字母数字下划线短横线", "type": "命令类型", "params": { ... } }
+{ "id": "可选-字母数字下划线短横线", "type": "命令类型", "params": { ... }, "disabled": false }
 ```
 - `id` 可省略：保存/写入时 EasyKM 会给缺失或非法的 `id` 生成 UUID，命令之间不按 `id` 互相引用。
 - `type` 必须是 `commands.md` 中列出的类型之一（`schema` 可查全部 52 种）。
 - `params` 只放该命令定义里的字段；未知字段不报错但会在 `warnings` 中提示，运行时被忽略。
+- `disabled`（可选布尔值）：`true` 表示该命令被禁用，运行时执行器直接跳过它（分支类命令连同其整棵子块一起跳过），不改变 `lastResult`、不计入随机长等待的命令数统计。省略或 `false` 表示正常执行（界面保存时清除禁用会直接删去该字段）。校验器只要求它是布尔值；界面中「操作 → 禁用 / 启用」就是设置/清除该字段。
 - **可见条件**：`commands.md` 的「可见条件」列或 schema 的 `visibleWhenAll` 决定某字段何时必填。例如 `moveMouseTo` 的 `x/y` 仅在 `coordSource=literal`（或省略，默认即 literal）时需要；`coordSource=variable` 时需要 `coordVariable`；`coordSource=object` 时需要 `coordObject`。校验器只检查当前可见的必填字段。
 - 字段类型速查：
   - `number`：数字（`precision:0` 要求整数），注意 `min`/`max`。
@@ -95,23 +96,47 @@ EasyKM 接受两种 JSON：
 
 ## 5. 流程控制
 
-### 条件 `if` / `ifElse`
+### 条件 `if` / `ifElse` / `while`（组合条件树）
+条件写在 `params.condition` 中，是一个可嵌套的 AND / OR 条件树：
+- 条件组：`{ "logic": "and" | "or", "items": [ 条件叶子或子条件组, ... ] }`；`and` 表示全部成立（且），`or` 表示任一成立（或），求值均短路；每组至少 1 项，嵌套最多 32 层。
+- 条件叶子：字段与旧版扁平条件相同（`leftSource`、`leftLiteral`/`leftVariable`/`leftCommand`…、`operator`、`tolerance`、`rightSource`、`rightLiteral`…），按比较方式只保留可见字段。
+
 ```json
 {
   "type": "ifElse",
   "params": {
-    "leftSource": "command", "leftCommand": "getPixelColor",
-    "leftCoordSource": "literal", "leftCoordX": 100, "leftCoordY": 200,
-    "operator": "colorSimilar", "tolerance": 20,
-    "rightSource": "literal", "rightLiteral": "{\"r\":255,\"g\":0,\"b\":0,\"a\":255}"
+    "condition": {
+      "logic": "or",
+      "items": [
+        {
+          "logic": "and",
+          "items": [
+            { "leftSource": "literal", "leftLiteral": "1", "operator": "==", "rightSource": "literal", "rightLiteral": "1" },
+            { "leftSource": "literal", "leftLiteral": "2", "operator": "==", "rightSource": "literal", "rightLiteral": "2" }
+          ]
+        },
+        { "leftSource": "lastResult", "operator": "!=", "rightSource": "literal", "rightLiteral": "3" }
+      ]
+    }
   },
   "thenCommands": [ { "type": "comment", "params": { "text": "条件成立" } } ],
   "elseCommands": [ { "type": "comment", "params": { "text": "条件不成立" } } ]
 }
 ```
-- `if` 只有 `thenCommands`；`ifElse` 有 `thenCommands` 与 `elseCommands`。子块可继续嵌套任意命令。
+等价于 `(1 == 1 且 2 == 2) 或 lastResult != 3`。取色条件叶子示例：
+```json
+{
+  "leftSource": "command", "leftCommand": "getPixelColor",
+  "leftCoordSource": "literal", "leftCoordX": 100, "leftCoordY": 200,
+  "operator": "colorSimilar", "tolerance": 20,
+  "rightSource": "literal", "rightLiteral": "{\"r\":255,\"g\":0,\"b\":0,\"a\":255}"
+}
+```
+- **旧脚本兼容**：`params` 顶层没有 `condition`、直接写旧版扁平字段（`leftSource` 等）的脚本仍可校验与执行；界面弹窗打开时会转换为等价条件树并补齐容差默认值，保存后只写 `params.condition` 并删除旧扁平字段。若同一命令同时写了 `condition` 与旧扁平字段，运行时以 `condition` 为准，`validate` 会给出 warning（建议删除旧字段）。
+- **默认参数**：新建 `if`/`ifElse` 的默认 `condition` 为 `{logic:"and",items:[{leftSource:"lastResult",operator:"==",rightSource:"literal",rightLiteral:"0"}]}`；新建 `while` 为 `{logic:"and",items:[{leftSource:"command",leftCommand:"getMouseX",operator:"<",rightSource:"literal",rightLiteral:"1000"}]}`（`while` 的 `loopWaitMinMs`/`loopWaitMaxMs` 默认 50/50 仍在 `params` 顶层，与 `condition` 并列）。
 - 条件从 `lastResult` 取值：`leftSource:"lastResult"`。
 - 条件内用 `leftSource:"command"` 直接执行只读即时查询（`getMouseX/getMouseY/getCapsLock/getNumLock/isKeyPressed/isMouseButtonPressed/getPixelColor/getRelativePixelColor/isScriptExists/isProgramRunning/getWindowBase`），不会改变 `lastResult`。
+- 空 `items`、非法的 `logic`（不是 `and`/`or`）或超过深度都会在校验时报错；运行时同样报错并中止脚本。
 
 ### 分支 `switch`
 ```json
@@ -136,14 +161,18 @@ EasyKM 接受两种 JSON：
 {
   "type": "while",
   "params": {
-    "leftSource": "variable", "leftVariable": "count",
-    "operator": "<", "rightSource": "literal", "rightLiteral": "3",
+    "condition": {
+      "logic": "and",
+      "items": [
+        { "leftSource": "variable", "leftVariable": "count", "operator": "<", "rightSource": "literal", "rightLiteral": "3" }
+      ]
+    },
     "loopWaitMinMs": 100, "loopWaitMaxMs": 300
   },
   "bodyCommands": [ { "type": "wait", "params": { "minMs": 100, "maxMs": 200 } } ]
 }
 ```
-- `while`：每轮先判断条件（字段同 `if`，前缀 left/right），成立才执行 `bodyCommands`；`loopWaitMinMs`/`loopWaitMaxMs` 是每轮**条件成立后、执行循环体前**的随机等待（默认 50~50，0 表示不等待；旧脚本缺失时按 0 处理）。
+- `while`：每轮先判断 `condition` 条件树（写法同 `if`），成立才执行 `bodyCommands`；`loopWaitMinMs`/`loopWaitMaxMs` 是每轮**条件成立后、执行循环体前**的随机等待（默认 50~50，0 表示不等待；旧脚本缺失时按 0 处理）。没有 `condition` 的旧 `while` 按顶层扁平字段求值。
 - `for`：`params: { name, start, end, step, loopWaitMinMs, loopWaitMaxMs }`。`step` 不能为 0；`start` 包含、`end` 不包含；`step>0` 递增，`step<0` 递减；计数变量写入变量表，可在 `bodyCommands` 中引用（如作为条件左值 `leftVariable:"i"`）。
 - `break`：结束最内层循环；`continue`：跳过本轮剩余命令进入下一轮（只能在循环体内使用）。
 - `return`：立即结束整个普通脚本，或结束函数脚本调用并向调用方返回一个值。
@@ -221,10 +250,17 @@ EasyKM 接受两种 JSON：
       { "type": "setBaseCoord", "params": { "coordSource": "literal", "x": 100, "y": 50 } },
       { "type": "ifElse",
         "params": {
-          "leftSource": "command", "leftCommand": "getRelativePixelColor",
-          "leftCoordSource": "literal", "leftCoordX": 320, "leftCoordY": 240,
-          "operator": "colorSimilar", "tolerance": 20,
-          "rightSource": "literal", "rightLiteral": "{\"r\":255,\"g\":0,\"b\":0,\"a\":255}"
+          "condition": {
+            "logic": "and",
+            "items": [
+              {
+                "leftSource": "command", "leftCommand": "getRelativePixelColor",
+                "leftCoordSource": "literal", "leftCoordX": 320, "leftCoordY": 240,
+                "operator": "colorSimilar", "tolerance": 20,
+                "rightSource": "literal", "rightLiteral": "{\"r\":255,\"g\":0,\"b\":0,\"a\":255}"
+              }
+            ]
+          }
         },
         "thenCommands": [
           { "type": "moveMouseRelativeToBase", "params": { "coordSource": "literal", "x": 320, "y": 240 } },
@@ -272,6 +308,7 @@ EasyKM 接受两种 JSON：
 
 ### 7.6 脚本内可用的其它能力
 - `comment`：`params.text` 纯注释，不执行、不改 `lastResult`。
+- 禁用命令：任意命令节点加 `"disabled": true` 即可让执行器跳过它（分支命令整棵子块跳过），不改变 `lastResult`；界面中对应「操作 → 禁用 / 启用」。适合临时停用某段命令而不用删除。
 - `mouseClick` / `mouseDown` / `mouseUp` / `releaseAllMouseButtons`：字段见 `commands.md`（主按钮 `mbtn` 类型为 mouseButton）。
 - `mouseWheel`：`z` 为滚轮量（正负方向见命令参考）。
 - `keyPress` / `keyDown` / `keyUp` / `releaseAllKeys` / `inputString`：输入字符串命令支持变量/模板见命令参考。
@@ -292,4 +329,5 @@ EasyKM 接受两种 JSON：
 3. 取色条件右值颜色写成 `{"r":..,"g":..,"b":..,"a":..}` JSON 文本；`tolerance` 为 0–255 整数。
 4. 坐标基点和窗口内坐标一致（多屏/负原点先用 `screen` 确认）；相对取色/相对基点移动前已 `setBaseCoord`。
 5. 循环都有可行的退出条件或固定次数（`for` 的 `step` 非 0，`while` 条件依赖的变量/查询会变化），避免空转；循环体里保留 `wait` 或设置 `loopWaitMinMs/loopWaitMaxMs`。
-6. 修改已有脚本前先用 `script export` 备份；函数脚本 `callScript.scriptId` 用真实 ID（改名不影响，删除会运行时报错）。
+6. 组合条件写在 `if`/`ifElse`/`while` 的 `params.condition`（`{logic:"and"|"or",items:[...]}`，叶子字段与旧版扁平条件相同）；不要同时保留旧的顶层扁平条件字段（会告警且以 `condition` 为准）。临时停用某条命令可在命令节点加 `"disabled": true`。
+7. 修改已有脚本前先用 `script export` 备份；函数脚本 `callScript.scriptId` 用真实 ID（改名不影响，删除会运行时报错）。

@@ -264,7 +264,7 @@ const conditionOperatorOptions = [
   { value: 'isFalse', label: '为假' },
   { value: 'contains', label: '包含' },
 ]
-const LOOP_LAST_RESULT_WARNING = '循环中谨慎使用“上一条命令结果”：每轮判断读取的是循环体最后一条命令的结果，而不是进入循环前那条命令的结果，容易误判或死循环。需要每次重新获取鼠标位置、按键状态时，请改用“即时命令结果”。'
+export const LOOP_LAST_RESULT_WARNING = '循环中谨慎使用“上一条命令结果”：每轮判断读取的是循环体最后一条命令的结果，而不是进入循环前那条命令的结果，容易误判或死循环。需要每次重新获取鼠标位置、按键状态时，请改用“即时命令结果”。'
 
 function buildConditionFields(isLoop) {
   const noUnaryOperator = { key: 'operator', not: ['isTrue', 'isFalse'] }
@@ -797,33 +797,45 @@ export function getCommandDefinition(type) {
   return commandMap.get(type) || null
 }
 
+// 单个参数字段的默认值（命令目录、组合条件叶子与弹窗新增条件共用同一规则）。
+export function defaultFieldValue(field) {
+  if (!field) return undefined
+  if (field.key === 'tolerance') return 10 // 颜色相似默认容差
+  if (field.type === 'key') return 65 // A
+  if (field.type === 'mouseButton') return 1
+  if (field.type === 'caseSensitive') return 1
+  if (field.type === 'select') return field.options?.[0]?.value ?? ''
+  if (field.type === 'textarea' || field.type === 'text' || field.type === 'variable'
+    || field.type === 'windowSelect' || field.type === 'scriptSelect' || field.type === 'programSelect') return ''
+  return field.min !== undefined ? field.min : 0
+}
+
 export function defaultParams(type) {
   const definition = getCommandDefinition(type)
   const params = {}
   if (!definition) return params
-  for (const field of definition.fields) {
-    if (field.key === 'tolerance') params[field.key] = 10 // 颜色相似默认容差
-    else if (field.type === 'key') params[field.key] = 65 // A
-    else if (field.type === 'mouseButton') params[field.key] = 1
-    else if (field.type === 'caseSensitive') params[field.key] = 1
-    else if (field.type === 'select') params[field.key] = field.options?.[0]?.value ?? ''
-    else if (field.type === 'textarea' || field.type === 'text' || field.type === 'variable' || field.type === 'windowSelect' || field.type === 'scriptSelect' || field.type === 'programSelect') params[field.key] = ''
-    else params[field.key] = field.min !== undefined ? field.min : 0
+  const fields = definition.fields || []
+  const hasCondition = fields.some((field) => field.column)
+  for (const field of fields) {
+    // 条件类命令的条件字段统一写入 params.condition 组合条件树，不再在顶层生成旧版扁平字段。
+    if (hasCondition && field.column) continue
+    params[field.key] = defaultFieldValue(field)
   }
   if (type === 'callScript') {
     params.args = []
   }
-  if (type === 'if' || type === 'ifElse') {
-    params.leftSource = 'lastResult'
-    params.operator = '=='
-    params.rightSource = 'literal'
+  if (hasCondition) {
+    const leafFields = fields.filter((field) => field.column)
+    const leaf = {}
+    for (const field of leafFields) leaf[field.key] = defaultFieldValue(field)
+    if (type === 'if' || type === 'ifElse') {
+      Object.assign(leaf, { leftSource: 'lastResult', operator: '==', rightSource: 'literal', rightLiteral: '0' })
+    } else if (type === 'while') {
+      Object.assign(leaf, { leftSource: 'command', leftCommand: 'getMouseX', operator: '<', rightSource: 'literal', rightLiteral: '1000' })
+    }
+    params.condition = { logic: 'and', items: [leaf] }
   }
   if (type === 'while') {
-    params.leftSource = 'command'
-    params.leftCommand = 'getMouseX'
-    params.operator = '<'
-    params.rightSource = 'literal'
-    params.rightLiteral = '1000'
     params.loopWaitMinMs = 50
     params.loopWaitMaxMs = 50
   }
@@ -1038,12 +1050,42 @@ function loopWaitSummarySegments(params) {
   return [t(lo === hi ? `（每轮等待 ${lo}ms）` : `（每轮等待 ${lo}~${hi}ms）`)]
 }
 
-function conditionSummarySegments(params) {
+function conditionLeafSummarySegments(params) {
   const operator = params.operator || '=='
   const left = conditionOperandSegments(params, 'left')
   if (operator === 'isTrue') return concat(left, [t(' 为真')])
   if (operator === 'isFalse') return concat(left, [t(' 为假')])
   return concat(left, [t(` ${operatorLabel(operator)} `)], conditionOperandSegments(params, 'right'))
+}
+
+function isConditionGroupNode(node) {
+  return !!node && typeof node === 'object' && !Array.isArray(node)
+    && (Object.prototype.hasOwnProperty.call(node, 'items') || Object.prototype.hasOwnProperty.call(node, 'logic'))
+}
+
+// 组合条件摘要：AND 用「且」、OR 用「或」，嵌套的多条件子组加括号，如 (A 且 B) 或 C。
+function conditionNodeSummarySegments(node) {
+  if (!isConditionGroupNode(node)) return conditionLeafSummarySegments(node && typeof node === 'object' ? node : {})
+  const items = Array.isArray(node.items) ? node.items : []
+  if (!items.length) return [t('（空条件）')]
+  const joiner = node.logic === 'or' ? ' 或 ' : ' 且 '
+  const out = []
+  items.forEach((item, index) => {
+    if (index > 0) out.push(t(joiner))
+    let segs = conditionNodeSummarySegments(item)
+    if (isConditionGroupNode(item) && Array.isArray(item.items) && item.items.length > 1) {
+      segs = [t('('), ...segs, t(')')]
+    }
+    out.push(...segs)
+  })
+  return out
+}
+
+function conditionSummarySegments(params) {
+  if (params && params.condition && typeof params.condition === 'object') {
+    return conditionNodeSummarySegments(params.condition)
+  }
+  return conditionLeafSummarySegments(params || {})
 }
 
 export function commandSummarySegments(command) {

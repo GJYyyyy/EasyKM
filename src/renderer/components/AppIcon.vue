@@ -83,6 +83,7 @@ const customNames = new Set([
   'coord-x', 'coord-y', 'caps-lock', 'num-lock', 'case-sensitive', 'variable',
   'if', 'sliders', 'import', 'export', 'comment', 'return',
   'wait', 'move-set', 'move-to', 'move-rel', 'move-base',
+  'batch', 'copy', 'disable', 'enable',
 ])
 const isCustom = computed(() => customNames.has(props.name))
 
@@ -264,6 +265,31 @@ const mouseHighlight = computed(() => {
     <g v-else-if="name === 'return'">
       <path d="M20 5v6a4 4 0 0 1-4 4H5" />
       <path d="m9 11-4 4 4 4" />
+    </g>
+    <!-- 操作菜单：带勾选的命令列表，表示对选中命令批量操作 -->
+    <g v-else-if="name === 'batch'">
+      <rect x="3.5" y="4.5" width="17" height="15" rx="3" />
+      <path d="m7 9.2 1.3 1.3 2-2.3" />
+      <path d="M12.8 9h4.4" />
+      <path d="M7.2 14.8h.01" />
+      <path d="M11 14.8h6.2" />
+      <path d="M7.2 18h.01" />
+      <path d="M11 18h4" />
+    </g>
+    <!-- 复制：两张错位叠放的纸 -->
+    <g v-else-if="name === 'copy'">
+      <rect x="8.5" y="8.5" width="11" height="12" rx="2" />
+      <path d="M15.5 8.5V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9.5a2 2 0 0 0 2 2h2.5" />
+    </g>
+    <!-- 禁用：禁止符号 -->
+    <g v-else-if="name === 'disable'">
+      <circle cx="12" cy="12" r="8.2" />
+      <path d="m6.4 6.4 11.2 11.2" />
+    </g>
+    <!-- 启用：圆圈勾选 -->
+    <g v-else-if="name === 'enable'">
+      <circle cx="12" cy="12" r="8.2" />
+      <path d="m8 12.3 2.7 2.7 5.3-5.7" />
     </g>
     <g v-else-if="textIcons[name]">
       <rect x="3" y="6" width="18" height="12" rx="3" />
