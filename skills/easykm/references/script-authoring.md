@@ -59,8 +59,9 @@ EasyKM 接受两种 JSON：
   - `key`：Windows 虚拟键码正整数（`A`=65 … `Z`=90；功能键 F1=112…）。按键捕获界面显示字符，脚本 JSON 用虚拟键码。
   - `mouseButton`：1=左键、2=右键、3=中键。
   - `select`：只能取 schema 中 `options[].value` 之一（字符串）。
-  - `variable`：`^[A-Za-z_][A-Za-z0-9_]*$`，且不能是内置名 `lastResult`。
+  - `variable`：变量名，规则为 `^[A-Za-z_\u3400-\u4dbf\u4e00-\u9fff][A-Za-z0-9_\u3400-\u4dbf\u4e00-\u9fff]*$`（支持中文；首字符不能是数字，数字只允许 ASCII `0-9`），且不能是内置名 `lastResult`。`设置参数`、`for` 计数变量、各取值来源变量、取色/坐标变量及函数调用参数名均使用同一规则。
   - `text` / `textarea`：字符串（`textarea` 支持多行）。
+  - `programSelect`：程序路径或进程名（`isProgramRunning` 的程序字段使用），字符串；界面下拉会列出当前可见顶层窗口的进程名（按进程名去重，选择后写入进程名），仍可手动输入 `.exe`/`.com` 路径、`.lnk` 快捷方式或进程名。后台无窗口程序不在下拉中，请手动输入进程名。
   - `scriptSelect`：目标脚本的**脚本 ID**（字符串形式，不是名称）；草稿里可先用占位符，创建函数脚本后再填真实 ID。
   - `windowSelect`：目标窗口的标题（脚本运行时按标题匹配）。
   - `warning` 类型字段（如 `loopLastResultWarning`）可忽略。
@@ -167,7 +168,7 @@ EasyKM 接受两种 JSON：
   }
 }
 ```
-- `setParam` 在函数脚本开头声明形参及默认值（字段与 `setVariable` 相同：`name` + `source` 及对应字段）。调用方传入同名实参时忽略默认值；未传时使用默认值来源；函数被直接启动时也按默认值生效。
+- `setParam` 在函数脚本开头声明参数及默认值（字段与 `setVariable` 相同：`name` + `source` 及对应字段）。调用方传入同名参数时忽略默认值；未传时使用默认值来源；函数被直接启动时也按默认值生效。
 - 调用方用 `callScript`：
 ```json
 {
@@ -182,7 +183,7 @@ EasyKM 接受两种 JSON：
 }
 ```
   - `args[].source`：`unset`（不传，等同缺省）/`literal`（`literal` 为固定值，对象需为颜色或坐标 JSON）/`variable`（`variable` 为调用方变量名，必须已定义）/`lastResult`（传调用方上一条命令结果）。
-  - 只接收被调脚本 `setParam` 声明过的形参名，其它忽略。调用结果写入调用方的 `lastResult`（函数未执行 `return` 时为 `null`）。函数脚本必须是 `scriptType:"function"`，否则运行时报错。
+  - 只接收被调脚本 `setParam` 声明过的参数名，其它忽略。调用结果写入调用方的 `lastResult`（函数未执行 `return` 时为 `null`）。函数脚本必须是 `scriptType:"function"`，否则运行时报错。
 
 ## 7. 常见写法与建议
 

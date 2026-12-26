@@ -33,8 +33,9 @@ const returnValueSourceOptions = [
   { value: 'none', label: '不返回（空值）' },
   ...valueSourceOptions,
 ]
-const variableNamePattern = '^[A-Za-z_][A-Za-z0-9_]*$'
-const variableNameMessage = '变量名只能包含字母、数字和下划线，且不能以数字开头'
+// 变量名与参数名：首字符为英文字母、中文或下划线，后续可接英文字母、ASCII 数字、中文与下划线。
+const variableNamePattern = '^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$'
+const variableNameMessage = '变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头'
 
 // 移动鼠标坐标来源：沿用旧脚本单独填写 x/y，也可引用变量（值为 {x,y}）
 // 或直接填写对象字面量（如 {"x": 100, "y": 200}）。
@@ -176,15 +177,15 @@ function programQueryFields(prefix, gate) {
     {
       key: k('ProgramPath'),
       label: '程序路径或进程名',
-      type: 'text',
-      placeholder: '例如 C:\\...\\app.exe、快捷方式 .lnk 或 notepad.exe',
+      type: 'programSelect',
+      placeholder: '选择当前打开的窗口程序，或输入程序路径 / 进程名',
       visibleWhenAll: [...gate, { key: k('Command'), value: 'isProgramRunning' }],
       required: true,
     },
   ]
 }
 
-// 「设置变量 / 设置形参 / 返回」共用的取值来源字段：来源 + 固定值/其它变量/即时命令结果
+// 「设置变量 / 设置参数 / 返回」共用的取值来源字段：来源 + 固定值/其它变量/即时命令结果
 // （含各查询命令的附加参数与脚本选择）。nameField 可选，放在来源之后。
 function valueSourceFields({
   sourceOptions = valueSourceOptions,
@@ -522,15 +523,15 @@ export const COMMAND_GROUPS = [
       {
         type: 'isProgramRunning',
         label: '查询程序是否已启动',
-        hint: '查询对应程序当前是否正在运行（结果为 true / false），常用于“程序已启动就不再重复启动”。支持 .exe/.com 路径、快捷方式（.lnk，取其目标）或直接填写进程名（如 notepad.exe，可省略 .exe）。按进程映像名匹配：同一映像名的程序即使路径不同也视为已启动；文档、批处理、URL 等没有唯一进程名，不支持查询。可在条件、switch 匹配值以及「设置变量 / 返回」的即时查询命令中使用。',
+        hint: '查询对应程序当前是否正在运行（结果为 true / false），常用于“程序已启动就不再重复启动”。支持 .exe/.com 路径、快捷方式（.lnk，取其目标）或直接填写进程名（如 notepad.exe，可省略 .exe）。参数框可从下拉中选择当前打开的窗口程序（自动填入该窗口的进程名），也可手动输入；按进程映像名匹配：同一映像名的程序即使路径不同也视为已启动；文档、批处理、URL 等没有唯一进程名，不支持查询。可在条件、switch 匹配值以及「设置变量 / 返回」的即时查询命令中使用。',
         fields: [
-          { key: 'programPath', label: '程序路径或进程名', type: 'text', placeholder: '例如 C:\\...\\app.exe、快捷方式 .lnk 或 notepad.exe', required: true },
+          { key: 'programPath', label: '程序路径或进程名', type: 'programSelect', placeholder: '选择当前打开的窗口程序，或输入程序路径 / 进程名', required: true },
         ],
       },
       {
         type: 'launchProgram',
         label: '启动程序',
-        hint: '由系统 Shell 打开程序、文件、快捷方式或网址（类似在资源管理器中双击），立即继续执行后续命令、不等待其退出。填写参数时，exe/com 会以独立进程启动并传入参数（未填工作目录时默认取程序所在目录）；快捷方式、批处理、文档与网址带参数或工作目录时通过 PowerShell Start-Process 启动。支持用双引号包裹含空格的参数。',
+        hint: '由系统 Shell 打开程序、文件、快捷方式或网址（类似在资源管理器中双击），立即继续执行后续命令、不等待其退出。非 exe 文件（如 .chm、.pdf、Word/Excel 文档、快捷方式、批处理等）按系统文件关联用默认程序启动（例如 .chm 用 hh.exe 打开）；exe/com 带启动参数时以独立进程启动并传入参数（未填工作目录时默认取程序所在目录）；文档、快捷方式与网址带参数或工作目录时通过 PowerShell Start-Process 启动。支持用双引号包裹含空格的参数。',
         fields: [
           {
             key: 'programPath',
@@ -654,16 +655,16 @@ export const COMMAND_GROUPS = [
       },
       {
         type: 'setParam',
-        label: '设置形参',
-        hint: '在函数脚本中声明形参及未传入时的默认值：被其它脚本用「调用其它脚本」调用时，若调用方传入了同名实参则直接使用传入值并忽略这里的来源，未传入时按这里的来源得到默认值；函数脚本直接启动运行时按默认值生效，在普通脚本中执行等同于设置变量。',
+        label: '设置参数',
+        hint: '在函数脚本中声明参数及未传入时的默认值：被其它脚本用「调用其它脚本」调用时，若调用方传入了同名参数则直接使用传入值并忽略这里的来源，未传入时按这里的来源得到默认值；函数脚本直接启动运行时按默认值生效，在普通脚本中执行等同于设置变量。',
         fields: valueSourceFields({
           sourceLabel: '默认值来源',
           nameField: {
             key: 'name',
-            label: '形参名',
+            label: '参数名',
             type: 'variable',
             allowCreate: true,
-            placeholder: '输入或选择形参名，例如 count',
+            placeholder: '输入或选择参数名，例如 count',
             pattern: variableNamePattern,
             patternMessage: variableNameMessage,
             required: true,
@@ -682,7 +683,7 @@ export const COMMAND_GROUPS = [
       {
         type: 'callScript',
         label: '调用其它脚本',
-        hint: '运行期调用一个函数脚本（非宏展开）：执行被调用脚本的命令，并把其「返回」命令的值作为本次命令结果（写入上一条命令结果）；未执行返回命令时结果为 null。每次调用拥有独立变量，可在参数弹窗中为函数脚本声明的形参赋值（不传的形参使用函数脚本内默认值）。仅能调用脚本类型为「函数脚本」的脚本，支持函数脚本嵌套调用（最多 64 层）；被调用脚本不存在或不是函数脚本时命令报错并中止。',
+        hint: '运行期调用一个函数脚本（非宏展开）：执行被调用脚本的命令，并把其「返回」命令的值作为本次命令结果（写入上一条命令结果）；未执行返回命令时结果为 null。每次调用拥有独立变量，可在参数弹窗中为函数脚本声明的参数赋值（不传的参数使用函数脚本内默认值）。仅能调用脚本类型为「函数脚本」的脚本，支持函数脚本嵌套调用（最多 64 层）；被调用脚本不存在或不是函数脚本时命令报错并中止。',
         fields: [
           { key: 'scriptId', label: '函数脚本', type: 'scriptSelect', functionOnly: true, required: true },
         ],
@@ -806,7 +807,7 @@ export function defaultParams(type) {
     else if (field.type === 'mouseButton') params[field.key] = 1
     else if (field.type === 'caseSensitive') params[field.key] = 1
     else if (field.type === 'select') params[field.key] = field.options?.[0]?.value ?? ''
-    else if (field.type === 'textarea' || field.type === 'text' || field.type === 'variable' || field.type === 'windowSelect' || field.type === 'scriptSelect') params[field.key] = ''
+    else if (field.type === 'textarea' || field.type === 'text' || field.type === 'variable' || field.type === 'windowSelect' || field.type === 'scriptSelect' || field.type === 'programSelect') params[field.key] = ''
     else params[field.key] = field.min !== undefined ? field.min : 0
   }
   if (type === 'callScript') {
@@ -933,7 +934,7 @@ function scriptDisplayName(scriptId, fallback = '') {
   return name || String(fallback ?? '').trim() || id || '?'
 }
 
-// 取值来源摘要（设置变量 / 设置形参 / 返回共用）。
+// 取值来源摘要（设置变量 / 设置参数 / 返回共用）。
 function valueSourceSegments(p) {
   if (p.source === 'literal') return [t('固定值 '), v(shortText(p.literal))]
   if (p.source === 'variable') return [t('变量 '), v(p.variable || '?')]
@@ -943,7 +944,7 @@ function valueSourceSegments(p) {
   return [t(variableSourceLabel(p.source))]
 }
 
-// 调用函数脚本时的实参摘要。
+// 调用函数脚本时的参数摘要。
 function callArgsText(args) {
   const list = Array.isArray(args) ? args.filter((arg) => arg && arg.source && arg.source !== 'unset' && arg.source !== 'none') : []
   if (!list.length) return ''
@@ -1138,7 +1139,7 @@ export function commandSummarySegments(command) {
       return concat(head, valueSourceSegments(p))
     }
     case 'setParam': {
-      const head = [t('设置形参 '), v(p.name || '?'), t(' = ')]
+      const head = [t('设置参数 '), v(p.name || '?'), t(' = ')]
       return concat(head, valueSourceSegments(p))
     }
     case 'callScript': {

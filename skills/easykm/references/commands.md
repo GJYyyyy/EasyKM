@@ -82,7 +82,7 @@
 | `coordSource` | 坐标来源 | select | 是 |  | literal=单独填写 X/Y; variable=变量; object=对象 |
 | `x` | X 坐标 | number | 是 | coordSource ∈ [literal, 缺省] |  |
 | `y` | Y 坐标 | number | 是 | coordSource ∈ [literal, 缺省] |  |
-| `coordVariable` | 变量名 | variable | 是 | coordSource = variable | 占位：搜索或选择变量名；格式：^[A-Za-z_][A-Za-z0-9_]*$ |
+| `coordVariable` | 变量名 | variable | 是 | coordSource = variable | 占位：搜索或选择变量名；格式：^[A-Za-z_\u3400-\u4dbf\u4e00-\u9fff][A-Za-z0-9_\u3400-\u4dbf\u4e00-\u9fff]*$ |
 | `coordObject` | 对象 | text | 是 | coordSource = object | 占位：{"x": 100, "y": 200} |
 
 ### `moveMouseRelativeToBase` — 相对基点移动鼠标
@@ -94,7 +94,7 @@
 | `coordSource` | 坐标来源 | select | 是 |  | literal=单独填写 X/Y; variable=变量; object=对象 |
 | `x` | X 坐标 | number | 是 | coordSource ∈ [literal, 缺省] |  |
 | `y` | Y 坐标 | number | 是 | coordSource ∈ [literal, 缺省] |  |
-| `coordVariable` | 变量名 | variable | 是 | coordSource = variable | 占位：搜索或选择变量名；格式：^[A-Za-z_][A-Za-z0-9_]*$ |
+| `coordVariable` | 变量名 | variable | 是 | coordSource = variable | 占位：搜索或选择变量名；格式：^[A-Za-z_\u3400-\u4dbf\u4e00-\u9fff][A-Za-z0-9_\u3400-\u4dbf\u4e00-\u9fff]*$ |
 | `coordObject` | 对象 | text | 是 | coordSource = object | 占位：{"x": 100, "y": 200} |
 
 ### `moveMouseRelative` — 相对鼠标移动鼠标
@@ -106,7 +106,7 @@
 | `coordSource` | 坐标来源 | select | 是 |  | literal=单独填写 X/Y; variable=变量; object=对象 |
 | `x` | X 坐标 | number | 是 | coordSource ∈ [literal, 缺省] |  |
 | `y` | Y 坐标 | number | 是 | coordSource ∈ [literal, 缺省] |  |
-| `coordVariable` | 变量名 | variable | 是 | coordSource = variable | 占位：搜索或选择变量名；格式：^[A-Za-z_][A-Za-z0-9_]*$ |
+| `coordVariable` | 变量名 | variable | 是 | coordSource = variable | 占位：搜索或选择变量名；格式：^[A-Za-z_\u3400-\u4dbf\u4e00-\u9fff][A-Za-z0-9_\u3400-\u4dbf\u4e00-\u9fff]*$ |
 | `coordObject` | 对象 | text | 是 | coordSource = object | 占位：{"x": 100, "y": 200} |
 
 ### `mouseWheel` — 滚动鼠标滚轮
@@ -132,17 +132,17 @@
 
 ### `isProgramRunning` — 查询程序是否已启动
 
-查询对应程序当前是否正在运行（结果为 true / false），常用于“程序已启动就不再重复启动”。支持 .exe/.com 路径、快捷方式（.lnk，取其目标）或直接填写进程名（如 notepad.exe，可省略 .exe）。按进程映像名匹配：同一映像名的程序即使路径不同也视为已启动；文档、批处理、URL 等没有唯一进程名，不支持查询。可在条件、switch 匹配值以及「设置变量 / 返回」的即时查询命令中使用。
+查询对应程序当前是否正在运行（结果为 true / false），常用于“程序已启动就不再重复启动”。支持 .exe/.com 路径、快捷方式（.lnk，取其目标）或直接填写进程名（如 notepad.exe，可省略 .exe）。参数框可从下拉中选择当前打开的窗口程序（自动填入该窗口的进程名），也可手动输入；按进程映像名匹配：同一映像名的程序即使路径不同也视为已启动；文档、批处理、URL 等没有唯一进程名，不支持查询。可在条件、switch 匹配值以及「设置变量 / 返回」的即时查询命令中使用。
 
 默认参数：`{"programPath":""}`
 
 | 字段 | 标签 | 类型 | 必填 | 可见条件 | 选项 / 说明 |
 | --- | --- | --- | --- | --- | --- |
-| `programPath` | 程序路径或进程名 | text | 是 |  | 占位：例如 C:\...\app.exe、快捷方式 .lnk 或 notepad.exe |
+| `programPath` | 程序路径或进程名 | programSelect | 是 |  | 占位：选择当前打开的窗口程序，或输入程序路径 / 进程名 |
 
 ### `launchProgram` — 启动程序
 
-由系统 Shell 打开程序、文件、快捷方式或网址（类似在资源管理器中双击），立即继续执行后续命令、不等待其退出。填写参数时，exe/com 会以独立进程启动并传入参数（未填工作目录时默认取程序所在目录）；快捷方式、批处理、文档与网址带参数或工作目录时通过 PowerShell Start-Process 启动。支持用双引号包裹含空格的参数。
+由系统 Shell 打开程序、文件、快捷方式或网址（类似在资源管理器中双击），立即继续执行后续命令、不等待其退出。非 exe 文件（如 .chm、.pdf、Word/Excel 文档、快捷方式、批处理等）按系统文件关联用默认程序启动（例如 .chm 用 hh.exe 打开）；exe/com 带启动参数时以独立进程启动并传入参数（未填工作目录时默认取程序所在目录）；文档、快捷方式与网址带参数或工作目录时通过 PowerShell Start-Process 启动。支持用双引号包裹含空格的参数。
 
 默认参数：`{"programPath":"","args":"","workingDir":""}`
 
@@ -223,7 +223,7 @@
 | `coordSource` | 基点来源 | select | 是 |  | literal=单独填写 X/Y; variable=变量; object=对象 |
 | `x` | 基点 X 坐标 | number | 是 | coordSource ∈ [literal, 缺省] |  |
 | `y` | 基点 Y 坐标 | number | 是 | coordSource ∈ [literal, 缺省] |  |
-| `coordVariable` | 基点变量名 | variable | 是 | coordSource = variable | 占位：搜索或选择变量名；格式：^[A-Za-z_][A-Za-z0-9_]*$ |
+| `coordVariable` | 基点变量名 | variable | 是 | coordSource = variable | 占位：搜索或选择变量名；格式：^[A-Za-z_\u3400-\u4dbf\u4e00-\u9fff][A-Za-z0-9_\u3400-\u4dbf\u4e00-\u9fff]*$ |
 | `coordObject` | 基点对象（可粘贴「窗口基点坐标对象」） | text | 是 | coordSource = object | 占位：{"x": 100, "y": 200} |
 
 ### `getPixelColor` — 取点颜色
@@ -235,7 +235,7 @@
 | `coordSource` | 取色坐标来源 | select | 是 |  | literal=固定坐标; variable=变量 |
 | `coordX` | X 坐标 | number | 是 | coordSource = literal |  |
 | `coordY` | Y 坐标 | number | 是 | coordSource = literal |  |
-| `coordVariable` | 变量名 | variable | 是 | coordSource = variable | 占位：搜索或选择变量名；格式：^[A-Za-z_][A-Za-z0-9_]*$ |
+| `coordVariable` | 变量名 | variable | 是 | coordSource = variable | 占位：搜索或选择变量名；格式：^[A-Za-z_\u3400-\u4dbf\u4e00-\u9fff][A-Za-z0-9_\u3400-\u4dbf\u4e00-\u9fff]*$ |
 
 ### `getRelativePixelColor` — 相对取点颜色
 
@@ -246,7 +246,7 @@
 | `coordSource` | 取色坐标来源 | select | 是 |  | literal=固定坐标; variable=变量 |
 | `coordX` | X 坐标 | number | 是 | coordSource = literal |  |
 | `coordY` | Y 坐标 | number | 是 | coordSource = literal |  |
-| `coordVariable` | 变量名 | variable | 是 | coordSource = variable | 占位：搜索或选择变量名；格式：^[A-Za-z_][A-Za-z0-9_]*$ |
+| `coordVariable` | 变量名 | variable | 是 | coordSource = variable | 占位：搜索或选择变量名；格式：^[A-Za-z_\u3400-\u4dbf\u4e00-\u9fff][A-Za-z0-9_\u3400-\u4dbf\u4e00-\u9fff]*$ |
 
 ### `setMouseButtonDelay` — 设置鼠标按键延迟
 
@@ -333,42 +333,42 @@
 | 字段 | 标签 | 类型 | 必填 | 可见条件 | 选项 / 说明 |
 | --- | --- | --- | --- | --- | --- |
 | `source` | 来源 | select | 是 |  | literal=固定值; command=即时命令结果; variable=其它变量; lastResult=上一条命令结果 |
-| `name` | 变量名 | variable | 是 |  | 占位：输入或选择变量名，例如 xPos；格式：^[A-Za-z_][A-Za-z0-9_]*$ |
+| `name` | 变量名 | variable | 是 |  | 占位：输入或选择变量名，例如 xPos；格式：^[A-Za-z_\u3400-\u4dbf\u4e00-\u9fff][A-Za-z0-9_\u3400-\u4dbf\u4e00-\u9fff]*$ |
 | `literal` | 固定值 | text | 是 | source = literal | 占位：支持 123、true、false 或普通文本 |
-| `variable` | 来源变量名 | variable | 是 | source = variable | 占位：搜索或选择变量名；格式：^[A-Za-z_][A-Za-z0-9_]*$ |
+| `variable` | 来源变量名 | variable | 是 | source = variable | 占位：搜索或选择变量名；格式：^[A-Za-z_\u3400-\u4dbf\u4e00-\u9fff][A-Za-z0-9_\u3400-\u4dbf\u4e00-\u9fff]*$ |
 | `command` | 即时查询命令 | select | 是 | source = command | getMouseX=获取鼠标 X 坐标; getMouseY=获取鼠标 Y 坐标; getCapsLock=查询 CapsLock 状态; getNumLock=查询 NumLock 状态; isKeyPressed=查询按键是否按下; isMouseButtonPressed=查询鼠标键是否按下; getPixelColor=取点颜色; getRelativePixelColor=相对取点颜色; isScriptExists=查询脚本是否存在; isProgramRunning=查询程序是否已启动; getWindowBase=获取窗口基点 |
 | `key` | 查询按键 | key | 是 | source = command 且 command ∈ [isKeyPressed] |  |
 | `mbtn` | 查询鼠标键 | mouseButton | 是 | source = command 且 command ∈ [isMouseButtonPressed] |  |
 | `coordSource` | 取色坐标来源 | select | 是 | source = command 且 command ∈ [getPixelColor, getRelativePixelColor] | literal=固定坐标; variable=变量 |
 | `coordX` | X 坐标 | number | 是 | source = command 且 command ∈ [getPixelColor, getRelativePixelColor] 且 coordSource = literal |  |
 | `coordY` | Y 坐标 | number | 是 | source = command 且 command ∈ [getPixelColor, getRelativePixelColor] 且 coordSource = literal |  |
-| `coordVariable` | 变量名 | variable | 是 | source = command 且 command ∈ [getPixelColor, getRelativePixelColor] 且 coordSource = variable | 占位：搜索或选择变量名；格式：^[A-Za-z_][A-Za-z0-9_]*$ |
+| `coordVariable` | 变量名 | variable | 是 | source = command 且 command ∈ [getPixelColor, getRelativePixelColor] 且 coordSource = variable | 占位：搜索或选择变量名；格式：^[A-Za-z_\u3400-\u4dbf\u4e00-\u9fff][A-Za-z0-9_\u3400-\u4dbf\u4e00-\u9fff]*$ |
 | `windowName` | 目标窗口 | windowSelect | 是 | source = command 且 command = getWindowBase |  |
 | `scriptId` | 要查询的脚本 | scriptSelect | 是 | source = command 且 command = isScriptExists |  |
-| `programPath` | 程序路径或进程名 | text | 是 | source = command 且 command = isProgramRunning | 占位：例如 C:\...\app.exe、快捷方式 .lnk 或 notepad.exe |
+| `programPath` | 程序路径或进程名 | programSelect | 是 | source = command 且 command = isProgramRunning | 占位：选择当前打开的窗口程序，或输入程序路径 / 进程名 |
 
-### `setParam` — 设置形参
+### `setParam` — 设置参数
 
-在函数脚本中声明形参及未传入时的默认值：被其它脚本用「调用其它脚本」调用时，若调用方传入了同名实参则直接使用传入值并忽略这里的来源，未传入时按这里的来源得到默认值；函数脚本直接启动运行时按默认值生效，在普通脚本中执行等同于设置变量。
+在函数脚本中声明参数及未传入时的默认值：被其它脚本用「调用其它脚本」调用时，若调用方传入了同名参数则直接使用传入值并忽略这里的来源，未传入时按这里的来源得到默认值；函数脚本直接启动运行时按默认值生效，在普通脚本中执行等同于设置变量。
 
 默认参数：`{"source":"literal","name":"","literal":"","variable":"","command":"getMouseX","key":65,"mbtn":1,"coordSource":"literal","coordX":0,"coordY":0,"coordVariable":"","windowName":"","scriptId":"","programPath":""}`
 
 | 字段 | 标签 | 类型 | 必填 | 可见条件 | 选项 / 说明 |
 | --- | --- | --- | --- | --- | --- |
 | `source` | 默认值来源 | select | 是 |  | literal=固定值; command=即时命令结果; variable=其它变量; lastResult=上一条命令结果 |
-| `name` | 形参名 | variable | 是 |  | 占位：输入或选择形参名，例如 count；格式：^[A-Za-z_][A-Za-z0-9_]*$ |
+| `name` | 参数名 | variable | 是 |  | 占位：输入或选择参数名，例如 count；格式：^[A-Za-z_\u3400-\u4dbf\u4e00-\u9fff][A-Za-z0-9_\u3400-\u4dbf\u4e00-\u9fff]*$ |
 | `literal` | 默认值（固定值） | text | 是 | source = literal | 占位：支持 123、true、false 或普通文本 |
-| `variable` | 默认值来源变量名 | variable | 是 | source = variable | 占位：搜索或选择变量名；格式：^[A-Za-z_][A-Za-z0-9_]*$ |
+| `variable` | 默认值来源变量名 | variable | 是 | source = variable | 占位：搜索或选择变量名；格式：^[A-Za-z_\u3400-\u4dbf\u4e00-\u9fff][A-Za-z0-9_\u3400-\u4dbf\u4e00-\u9fff]*$ |
 | `command` | 默认值即时查询命令 | select | 是 | source = command | getMouseX=获取鼠标 X 坐标; getMouseY=获取鼠标 Y 坐标; getCapsLock=查询 CapsLock 状态; getNumLock=查询 NumLock 状态; isKeyPressed=查询按键是否按下; isMouseButtonPressed=查询鼠标键是否按下; getPixelColor=取点颜色; getRelativePixelColor=相对取点颜色; isScriptExists=查询脚本是否存在; isProgramRunning=查询程序是否已启动; getWindowBase=获取窗口基点 |
 | `key` | 查询按键 | key | 是 | source = command 且 command ∈ [isKeyPressed] |  |
 | `mbtn` | 查询鼠标键 | mouseButton | 是 | source = command 且 command ∈ [isMouseButtonPressed] |  |
 | `coordSource` | 取色坐标来源 | select | 是 | source = command 且 command ∈ [getPixelColor, getRelativePixelColor] | literal=固定坐标; variable=变量 |
 | `coordX` | X 坐标 | number | 是 | source = command 且 command ∈ [getPixelColor, getRelativePixelColor] 且 coordSource = literal |  |
 | `coordY` | Y 坐标 | number | 是 | source = command 且 command ∈ [getPixelColor, getRelativePixelColor] 且 coordSource = literal |  |
-| `coordVariable` | 变量名 | variable | 是 | source = command 且 command ∈ [getPixelColor, getRelativePixelColor] 且 coordSource = variable | 占位：搜索或选择变量名；格式：^[A-Za-z_][A-Za-z0-9_]*$ |
+| `coordVariable` | 变量名 | variable | 是 | source = command 且 command ∈ [getPixelColor, getRelativePixelColor] 且 coordSource = variable | 占位：搜索或选择变量名；格式：^[A-Za-z_\u3400-\u4dbf\u4e00-\u9fff][A-Za-z0-9_\u3400-\u4dbf\u4e00-\u9fff]*$ |
 | `windowName` | 目标窗口 | windowSelect | 是 | source = command 且 command = getWindowBase |  |
 | `scriptId` | 要查询的脚本 | scriptSelect | 是 | source = command 且 command = isScriptExists |  |
-| `programPath` | 程序路径或进程名 | text | 是 | source = command 且 command = isProgramRunning | 占位：例如 C:\...\app.exe、快捷方式 .lnk 或 notepad.exe |
+| `programPath` | 程序路径或进程名 | programSelect | 是 | source = command 且 command = isProgramRunning | 占位：选择当前打开的窗口程序，或输入程序路径 / 进程名 |
 
 ### `isScriptExists` — 查询脚本是否存在
 
@@ -382,7 +382,7 @@
 
 ### `callScript` — 调用其它脚本
 
-运行期调用一个函数脚本（非宏展开）：执行被调用脚本的命令，并把其「返回」命令的值作为本次命令结果（写入上一条命令结果）；未执行返回命令时结果为 null。每次调用拥有独立变量，可在参数弹窗中为函数脚本声明的形参赋值（不传的形参使用函数脚本内默认值）。仅能调用脚本类型为「函数脚本」的脚本，支持函数脚本嵌套调用（最多 64 层）；被调用脚本不存在或不是函数脚本时命令报错并中止。
+运行期调用一个函数脚本（非宏展开）：执行被调用脚本的命令，并把其「返回」命令的值作为本次命令结果（写入上一条命令结果）；未执行返回命令时结果为 null。每次调用拥有独立变量，可在参数弹窗中为函数脚本声明的参数赋值（不传的参数使用函数脚本内默认值）。仅能调用脚本类型为「函数脚本」的脚本，支持函数脚本嵌套调用（最多 64 层）；被调用脚本不存在或不是函数脚本时命令报错并中止。
 
 默认参数：`{"scriptId":"","args":[]}`
 
@@ -400,30 +400,30 @@
 | --- | --- | --- | --- | --- | --- |
 | `leftSource` | 左值来源 | select | 是 |  | literal=固定值; command=即时命令结果; variable=其它变量; lastResult=上一条命令结果 |
 | `leftLiteral` | 左值 | text | 是 | leftSource = literal |  |
-| `leftVariable` | 左值变量名 | variable | 是 | leftSource = variable | 格式：^[A-Za-z_][A-Za-z0-9_]*$ |
+| `leftVariable` | 左值变量名 | variable | 是 | leftSource = variable | 格式：^[A-Za-z_\u3400-\u4dbf\u4e00-\u9fff][A-Za-z0-9_\u3400-\u4dbf\u4e00-\u9fff]*$ |
 | `leftCommand` | 左值查询命令 | select | 是 | leftSource = command | getMouseX=获取鼠标 X 坐标; getMouseY=获取鼠标 Y 坐标; getCapsLock=查询 CapsLock 状态; getNumLock=查询 NumLock 状态; isKeyPressed=查询按键是否按下; isMouseButtonPressed=查询鼠标键是否按下; getPixelColor=取点颜色; getRelativePixelColor=相对取点颜色; isScriptExists=查询脚本是否存在; isProgramRunning=查询程序是否已启动 |
 | `leftKey` | 左值按键 | key | 是 | leftSource = command 且 leftCommand ∈ [isKeyPressed] |  |
 | `leftMbtn` | 左值鼠标键 | mouseButton | 是 | leftSource = command 且 leftCommand ∈ [isMouseButtonPressed] |  |
 | `leftCoordSource` | 取色坐标来源 | select | 是 | leftSource = command 且 leftCommand ∈ [getPixelColor, getRelativePixelColor] | literal=固定坐标; variable=变量 |
 | `leftCoordX` | X 坐标 | number | 是 | leftSource = command 且 leftCommand ∈ [getPixelColor, getRelativePixelColor] 且 leftCoordSource = literal |  |
 | `leftCoordY` | Y 坐标 | number | 是 | leftSource = command 且 leftCommand ∈ [getPixelColor, getRelativePixelColor] 且 leftCoordSource = literal |  |
-| `leftCoordVariable` | 变量名 | variable | 是 | leftSource = command 且 leftCommand ∈ [getPixelColor, getRelativePixelColor] 且 leftCoordSource = variable | 占位：搜索或选择变量名；格式：^[A-Za-z_][A-Za-z0-9_]*$ |
+| `leftCoordVariable` | 变量名 | variable | 是 | leftSource = command 且 leftCommand ∈ [getPixelColor, getRelativePixelColor] 且 leftCoordSource = variable | 占位：搜索或选择变量名；格式：^[A-Za-z_\u3400-\u4dbf\u4e00-\u9fff][A-Za-z0-9_\u3400-\u4dbf\u4e00-\u9fff]*$ |
 | `leftScriptId` | 要查询的脚本 | scriptSelect | 是 | leftSource = command 且 leftCommand = isScriptExists |  |
-| `leftProgramPath` | 程序路径或进程名 | text | 是 | leftSource = command 且 leftCommand = isProgramRunning | 占位：例如 C:\...\app.exe、快捷方式 .lnk 或 notepad.exe |
+| `leftProgramPath` | 程序路径或进程名 | programSelect | 是 | leftSource = command 且 leftCommand = isProgramRunning | 占位：选择当前打开的窗口程序，或输入程序路径 / 进程名 |
 | `operator` | 比较方式 | select | 是 |  | ===等于(==); !==不等于(!=); ====等于(===); !===不等于(!==); colorEquals=颜色相等; colorNotEquals=颜色不等; colorSimilar=颜色相似; colorNotSimilar=颜色不似; pointEquals=坐标相等; pointNotEquals=坐标不等; >=大于; >==大于等于; …共 17 项 |
 | `tolerance` | 颜色容差 | number | 是 | operator ∈ [colorSimilar, colorNotSimilar] |  |
 | `rightSource` | 右值来源 | select | 是 | operator ∉ [isTrue, isFalse] | literal=固定值; command=即时命令结果; variable=其它变量; lastResult=上一条命令结果 |
 | `rightLiteral` | 右值 | text | 是 | rightSource = literal 且 operator ∉ [isTrue, isFalse] |  |
-| `rightVariable` | 右值变量名 | variable | 是 | rightSource = variable 且 operator ∉ [isTrue, isFalse] | 格式：^[A-Za-z_][A-Za-z0-9_]*$ |
+| `rightVariable` | 右值变量名 | variable | 是 | rightSource = variable 且 operator ∉ [isTrue, isFalse] | 格式：^[A-Za-z_\u3400-\u4dbf\u4e00-\u9fff][A-Za-z0-9_\u3400-\u4dbf\u4e00-\u9fff]*$ |
 | `rightCommand` | 右值查询命令 | select | 是 | rightSource = command 且 operator ∉ [isTrue, isFalse] | getMouseX=获取鼠标 X 坐标; getMouseY=获取鼠标 Y 坐标; getCapsLock=查询 CapsLock 状态; getNumLock=查询 NumLock 状态; isKeyPressed=查询按键是否按下; isMouseButtonPressed=查询鼠标键是否按下; getPixelColor=取点颜色; getRelativePixelColor=相对取点颜色; isScriptExists=查询脚本是否存在; isProgramRunning=查询程序是否已启动 |
 | `rightKey` | 右值按键 | key | 是 | rightSource = command 且 rightCommand ∈ [isKeyPressed] 且 operator ∉ [isTrue, isFalse] |  |
 | `rightMbtn` | 右值鼠标键 | mouseButton | 是 | rightSource = command 且 rightCommand ∈ [isMouseButtonPressed] 且 operator ∉ [isTrue, isFalse] |  |
 | `rightCoordSource` | 取色坐标来源 | select | 是 | rightSource = command 且 rightCommand ∈ [getPixelColor, getRelativePixelColor] 且 operator ∉ [isTrue, isFalse] | literal=固定坐标; variable=变量 |
 | `rightCoordX` | X 坐标 | number | 是 | rightSource = command 且 rightCommand ∈ [getPixelColor, getRelativePixelColor] 且 operator ∉ [isTrue, isFalse] 且 rightCoordSource = literal |  |
 | `rightCoordY` | Y 坐标 | number | 是 | rightSource = command 且 rightCommand ∈ [getPixelColor, getRelativePixelColor] 且 operator ∉ [isTrue, isFalse] 且 rightCoordSource = literal |  |
-| `rightCoordVariable` | 变量名 | variable | 是 | rightSource = command 且 rightCommand ∈ [getPixelColor, getRelativePixelColor] 且 operator ∉ [isTrue, isFalse] 且 rightCoordSource = variable | 占位：搜索或选择变量名；格式：^[A-Za-z_][A-Za-z0-9_]*$ |
+| `rightCoordVariable` | 变量名 | variable | 是 | rightSource = command 且 rightCommand ∈ [getPixelColor, getRelativePixelColor] 且 operator ∉ [isTrue, isFalse] 且 rightCoordSource = variable | 占位：搜索或选择变量名；格式：^[A-Za-z_\u3400-\u4dbf\u4e00-\u9fff][A-Za-z0-9_\u3400-\u4dbf\u4e00-\u9fff]*$ |
 | `rightScriptId` | 要查询的脚本 | scriptSelect | 是 | rightSource = command 且 operator ∉ [isTrue, isFalse] 且 rightCommand = isScriptExists |  |
-| `rightProgramPath` | 程序路径或进程名 | text | 是 | rightSource = command 且 operator ∉ [isTrue, isFalse] 且 rightCommand = isProgramRunning | 占位：例如 C:\...\app.exe、快捷方式 .lnk 或 notepad.exe |
+| `rightProgramPath` | 程序路径或进程名 | programSelect | 是 | rightSource = command 且 operator ∉ [isTrue, isFalse] 且 rightCommand = isProgramRunning | 占位：选择当前打开的窗口程序，或输入程序路径 / 进程名 |
 
 ### `ifElse` — if else
 
@@ -435,30 +435,30 @@
 | --- | --- | --- | --- | --- | --- |
 | `leftSource` | 左值来源 | select | 是 |  | literal=固定值; command=即时命令结果; variable=其它变量; lastResult=上一条命令结果 |
 | `leftLiteral` | 左值 | text | 是 | leftSource = literal |  |
-| `leftVariable` | 左值变量名 | variable | 是 | leftSource = variable | 格式：^[A-Za-z_][A-Za-z0-9_]*$ |
+| `leftVariable` | 左值变量名 | variable | 是 | leftSource = variable | 格式：^[A-Za-z_\u3400-\u4dbf\u4e00-\u9fff][A-Za-z0-9_\u3400-\u4dbf\u4e00-\u9fff]*$ |
 | `leftCommand` | 左值查询命令 | select | 是 | leftSource = command | getMouseX=获取鼠标 X 坐标; getMouseY=获取鼠标 Y 坐标; getCapsLock=查询 CapsLock 状态; getNumLock=查询 NumLock 状态; isKeyPressed=查询按键是否按下; isMouseButtonPressed=查询鼠标键是否按下; getPixelColor=取点颜色; getRelativePixelColor=相对取点颜色; isScriptExists=查询脚本是否存在; isProgramRunning=查询程序是否已启动 |
 | `leftKey` | 左值按键 | key | 是 | leftSource = command 且 leftCommand ∈ [isKeyPressed] |  |
 | `leftMbtn` | 左值鼠标键 | mouseButton | 是 | leftSource = command 且 leftCommand ∈ [isMouseButtonPressed] |  |
 | `leftCoordSource` | 取色坐标来源 | select | 是 | leftSource = command 且 leftCommand ∈ [getPixelColor, getRelativePixelColor] | literal=固定坐标; variable=变量 |
 | `leftCoordX` | X 坐标 | number | 是 | leftSource = command 且 leftCommand ∈ [getPixelColor, getRelativePixelColor] 且 leftCoordSource = literal |  |
 | `leftCoordY` | Y 坐标 | number | 是 | leftSource = command 且 leftCommand ∈ [getPixelColor, getRelativePixelColor] 且 leftCoordSource = literal |  |
-| `leftCoordVariable` | 变量名 | variable | 是 | leftSource = command 且 leftCommand ∈ [getPixelColor, getRelativePixelColor] 且 leftCoordSource = variable | 占位：搜索或选择变量名；格式：^[A-Za-z_][A-Za-z0-9_]*$ |
+| `leftCoordVariable` | 变量名 | variable | 是 | leftSource = command 且 leftCommand ∈ [getPixelColor, getRelativePixelColor] 且 leftCoordSource = variable | 占位：搜索或选择变量名；格式：^[A-Za-z_\u3400-\u4dbf\u4e00-\u9fff][A-Za-z0-9_\u3400-\u4dbf\u4e00-\u9fff]*$ |
 | `leftScriptId` | 要查询的脚本 | scriptSelect | 是 | leftSource = command 且 leftCommand = isScriptExists |  |
-| `leftProgramPath` | 程序路径或进程名 | text | 是 | leftSource = command 且 leftCommand = isProgramRunning | 占位：例如 C:\...\app.exe、快捷方式 .lnk 或 notepad.exe |
+| `leftProgramPath` | 程序路径或进程名 | programSelect | 是 | leftSource = command 且 leftCommand = isProgramRunning | 占位：选择当前打开的窗口程序，或输入程序路径 / 进程名 |
 | `operator` | 比较方式 | select | 是 |  | ===等于(==); !==不等于(!=); ====等于(===); !===不等于(!==); colorEquals=颜色相等; colorNotEquals=颜色不等; colorSimilar=颜色相似; colorNotSimilar=颜色不似; pointEquals=坐标相等; pointNotEquals=坐标不等; >=大于; >==大于等于; …共 17 项 |
 | `tolerance` | 颜色容差 | number | 是 | operator ∈ [colorSimilar, colorNotSimilar] |  |
 | `rightSource` | 右值来源 | select | 是 | operator ∉ [isTrue, isFalse] | literal=固定值; command=即时命令结果; variable=其它变量; lastResult=上一条命令结果 |
 | `rightLiteral` | 右值 | text | 是 | rightSource = literal 且 operator ∉ [isTrue, isFalse] |  |
-| `rightVariable` | 右值变量名 | variable | 是 | rightSource = variable 且 operator ∉ [isTrue, isFalse] | 格式：^[A-Za-z_][A-Za-z0-9_]*$ |
+| `rightVariable` | 右值变量名 | variable | 是 | rightSource = variable 且 operator ∉ [isTrue, isFalse] | 格式：^[A-Za-z_\u3400-\u4dbf\u4e00-\u9fff][A-Za-z0-9_\u3400-\u4dbf\u4e00-\u9fff]*$ |
 | `rightCommand` | 右值查询命令 | select | 是 | rightSource = command 且 operator ∉ [isTrue, isFalse] | getMouseX=获取鼠标 X 坐标; getMouseY=获取鼠标 Y 坐标; getCapsLock=查询 CapsLock 状态; getNumLock=查询 NumLock 状态; isKeyPressed=查询按键是否按下; isMouseButtonPressed=查询鼠标键是否按下; getPixelColor=取点颜色; getRelativePixelColor=相对取点颜色; isScriptExists=查询脚本是否存在; isProgramRunning=查询程序是否已启动 |
 | `rightKey` | 右值按键 | key | 是 | rightSource = command 且 rightCommand ∈ [isKeyPressed] 且 operator ∉ [isTrue, isFalse] |  |
 | `rightMbtn` | 右值鼠标键 | mouseButton | 是 | rightSource = command 且 rightCommand ∈ [isMouseButtonPressed] 且 operator ∉ [isTrue, isFalse] |  |
 | `rightCoordSource` | 取色坐标来源 | select | 是 | rightSource = command 且 rightCommand ∈ [getPixelColor, getRelativePixelColor] 且 operator ∉ [isTrue, isFalse] | literal=固定坐标; variable=变量 |
 | `rightCoordX` | X 坐标 | number | 是 | rightSource = command 且 rightCommand ∈ [getPixelColor, getRelativePixelColor] 且 operator ∉ [isTrue, isFalse] 且 rightCoordSource = literal |  |
 | `rightCoordY` | Y 坐标 | number | 是 | rightSource = command 且 rightCommand ∈ [getPixelColor, getRelativePixelColor] 且 operator ∉ [isTrue, isFalse] 且 rightCoordSource = literal |  |
-| `rightCoordVariable` | 变量名 | variable | 是 | rightSource = command 且 rightCommand ∈ [getPixelColor, getRelativePixelColor] 且 operator ∉ [isTrue, isFalse] 且 rightCoordSource = variable | 占位：搜索或选择变量名；格式：^[A-Za-z_][A-Za-z0-9_]*$ |
+| `rightCoordVariable` | 变量名 | variable | 是 | rightSource = command 且 rightCommand ∈ [getPixelColor, getRelativePixelColor] 且 operator ∉ [isTrue, isFalse] 且 rightCoordSource = variable | 占位：搜索或选择变量名；格式：^[A-Za-z_\u3400-\u4dbf\u4e00-\u9fff][A-Za-z0-9_\u3400-\u4dbf\u4e00-\u9fff]*$ |
 | `rightScriptId` | 要查询的脚本 | scriptSelect | 是 | rightSource = command 且 operator ∉ [isTrue, isFalse] 且 rightCommand = isScriptExists |  |
-| `rightProgramPath` | 程序路径或进程名 | text | 是 | rightSource = command 且 operator ∉ [isTrue, isFalse] 且 rightCommand = isProgramRunning | 占位：例如 C:\...\app.exe、快捷方式 .lnk 或 notepad.exe |
+| `rightProgramPath` | 程序路径或进程名 | programSelect | 是 | rightSource = command 且 operator ∉ [isTrue, isFalse] 且 rightCommand = isProgramRunning | 占位：选择当前打开的窗口程序，或输入程序路径 / 进程名 |
 
 ### `switch` — switch
 
@@ -470,16 +470,16 @@
 | --- | --- | --- | --- | --- | --- |
 | `expressionSource` | 匹配值来源 | select | 是 |  | literal=固定值; command=即时命令结果; variable=其它变量; lastResult=上一条命令结果 |
 | `expressionLiteral` | 匹配值 | text | 是 | expressionSource = literal |  |
-| `expressionVariable` | 匹配值变量名 | variable | 是 | expressionSource = variable | 格式：^[A-Za-z_][A-Za-z0-9_]*$ |
+| `expressionVariable` | 匹配值变量名 | variable | 是 | expressionSource = variable | 格式：^[A-Za-z_\u3400-\u4dbf\u4e00-\u9fff][A-Za-z0-9_\u3400-\u4dbf\u4e00-\u9fff]*$ |
 | `expressionCommand` | 匹配值查询命令 | select | 是 | expressionSource = command | getMouseX=获取鼠标 X 坐标; getMouseY=获取鼠标 Y 坐标; getCapsLock=查询 CapsLock 状态; getNumLock=查询 NumLock 状态; isKeyPressed=查询按键是否按下; isMouseButtonPressed=查询鼠标键是否按下; getPixelColor=取点颜色; getRelativePixelColor=相对取点颜色; isScriptExists=查询脚本是否存在; isProgramRunning=查询程序是否已启动 |
 | `expressionKey` | 查询按键 | key | 是 | expressionSource = command 且 expressionCommand ∈ [isKeyPressed] |  |
 | `expressionMbtn` | 查询鼠标键 | mouseButton | 是 | expressionSource = command 且 expressionCommand ∈ [isMouseButtonPressed] |  |
 | `expressionCoordSource` | 取色坐标来源 | select | 是 | expressionSource = command 且 expressionCommand ∈ [getPixelColor, getRelativePixelColor] | literal=固定坐标; variable=变量 |
 | `expressionCoordX` | X 坐标 | number | 是 | expressionSource = command 且 expressionCommand ∈ [getPixelColor, getRelativePixelColor] 且 expressionCoordSource = literal |  |
 | `expressionCoordY` | Y 坐标 | number | 是 | expressionSource = command 且 expressionCommand ∈ [getPixelColor, getRelativePixelColor] 且 expressionCoordSource = literal |  |
-| `expressionCoordVariable` | 变量名 | variable | 是 | expressionSource = command 且 expressionCommand ∈ [getPixelColor, getRelativePixelColor] 且 expressionCoordSource = variable | 占位：搜索或选择变量名；格式：^[A-Za-z_][A-Za-z0-9_]*$ |
+| `expressionCoordVariable` | 变量名 | variable | 是 | expressionSource = command 且 expressionCommand ∈ [getPixelColor, getRelativePixelColor] 且 expressionCoordSource = variable | 占位：搜索或选择变量名；格式：^[A-Za-z_\u3400-\u4dbf\u4e00-\u9fff][A-Za-z0-9_\u3400-\u4dbf\u4e00-\u9fff]*$ |
 | `expressionScriptId` | 要查询的脚本 | scriptSelect | 是 | expressionSource = command 且 expressionCommand = isScriptExists |  |
-| `expressionProgramPath` | 程序路径或进程名 | text | 是 | expressionSource = command 且 expressionCommand = isProgramRunning | 占位：例如 C:\...\app.exe、快捷方式 .lnk 或 notepad.exe |
+| `expressionProgramPath` | 程序路径或进程名 | programSelect | 是 | expressionSource = command 且 expressionCommand = isProgramRunning | 占位：选择当前打开的窗口程序，或输入程序路径 / 进程名 |
 
 ### `while` — while
 
@@ -491,30 +491,30 @@
 | --- | --- | --- | --- | --- | --- |
 | `leftSource` | 左值来源 | select | 是 |  | literal=固定值; command=即时命令结果; variable=其它变量; lastResult=上一条命令结果 |
 | `leftLiteral` | 左值 | text | 是 | leftSource = literal |  |
-| `leftVariable` | 左值变量名 | variable | 是 | leftSource = variable | 格式：^[A-Za-z_][A-Za-z0-9_]*$ |
+| `leftVariable` | 左值变量名 | variable | 是 | leftSource = variable | 格式：^[A-Za-z_\u3400-\u4dbf\u4e00-\u9fff][A-Za-z0-9_\u3400-\u4dbf\u4e00-\u9fff]*$ |
 | `leftCommand` | 左值查询命令 | select | 是 | leftSource = command | getMouseX=获取鼠标 X 坐标; getMouseY=获取鼠标 Y 坐标; getCapsLock=查询 CapsLock 状态; getNumLock=查询 NumLock 状态; isKeyPressed=查询按键是否按下; isMouseButtonPressed=查询鼠标键是否按下; getPixelColor=取点颜色; getRelativePixelColor=相对取点颜色; isScriptExists=查询脚本是否存在; isProgramRunning=查询程序是否已启动 |
 | `leftKey` | 左值按键 | key | 是 | leftSource = command 且 leftCommand ∈ [isKeyPressed] |  |
 | `leftMbtn` | 左值鼠标键 | mouseButton | 是 | leftSource = command 且 leftCommand ∈ [isMouseButtonPressed] |  |
 | `leftCoordSource` | 取色坐标来源 | select | 是 | leftSource = command 且 leftCommand ∈ [getPixelColor, getRelativePixelColor] | literal=固定坐标; variable=变量 |
 | `leftCoordX` | X 坐标 | number | 是 | leftSource = command 且 leftCommand ∈ [getPixelColor, getRelativePixelColor] 且 leftCoordSource = literal |  |
 | `leftCoordY` | Y 坐标 | number | 是 | leftSource = command 且 leftCommand ∈ [getPixelColor, getRelativePixelColor] 且 leftCoordSource = literal |  |
-| `leftCoordVariable` | 变量名 | variable | 是 | leftSource = command 且 leftCommand ∈ [getPixelColor, getRelativePixelColor] 且 leftCoordSource = variable | 占位：搜索或选择变量名；格式：^[A-Za-z_][A-Za-z0-9_]*$ |
+| `leftCoordVariable` | 变量名 | variable | 是 | leftSource = command 且 leftCommand ∈ [getPixelColor, getRelativePixelColor] 且 leftCoordSource = variable | 占位：搜索或选择变量名；格式：^[A-Za-z_\u3400-\u4dbf\u4e00-\u9fff][A-Za-z0-9_\u3400-\u4dbf\u4e00-\u9fff]*$ |
 | `leftScriptId` | 要查询的脚本 | scriptSelect | 是 | leftSource = command 且 leftCommand = isScriptExists |  |
-| `leftProgramPath` | 程序路径或进程名 | text | 是 | leftSource = command 且 leftCommand = isProgramRunning | 占位：例如 C:\...\app.exe、快捷方式 .lnk 或 notepad.exe |
+| `leftProgramPath` | 程序路径或进程名 | programSelect | 是 | leftSource = command 且 leftCommand = isProgramRunning | 占位：选择当前打开的窗口程序，或输入程序路径 / 进程名 |
 | `operator` | 比较方式 | select | 是 |  | ===等于(==); !==不等于(!=); ====等于(===); !===不等于(!==); colorEquals=颜色相等; colorNotEquals=颜色不等; colorSimilar=颜色相似; colorNotSimilar=颜色不似; pointEquals=坐标相等; pointNotEquals=坐标不等; >=大于; >==大于等于; …共 17 项 |
 | `tolerance` | 颜色容差 | number | 是 | operator ∈ [colorSimilar, colorNotSimilar] |  |
 | `rightSource` | 右值来源 | select | 是 | operator ∉ [isTrue, isFalse] | literal=固定值; command=即时命令结果; variable=其它变量; lastResult=上一条命令结果 |
 | `rightLiteral` | 右值 | text | 是 | rightSource = literal 且 operator ∉ [isTrue, isFalse] |  |
-| `rightVariable` | 右值变量名 | variable | 是 | rightSource = variable 且 operator ∉ [isTrue, isFalse] | 格式：^[A-Za-z_][A-Za-z0-9_]*$ |
+| `rightVariable` | 右值变量名 | variable | 是 | rightSource = variable 且 operator ∉ [isTrue, isFalse] | 格式：^[A-Za-z_\u3400-\u4dbf\u4e00-\u9fff][A-Za-z0-9_\u3400-\u4dbf\u4e00-\u9fff]*$ |
 | `rightCommand` | 右值查询命令 | select | 是 | rightSource = command 且 operator ∉ [isTrue, isFalse] | getMouseX=获取鼠标 X 坐标; getMouseY=获取鼠标 Y 坐标; getCapsLock=查询 CapsLock 状态; getNumLock=查询 NumLock 状态; isKeyPressed=查询按键是否按下; isMouseButtonPressed=查询鼠标键是否按下; getPixelColor=取点颜色; getRelativePixelColor=相对取点颜色; isScriptExists=查询脚本是否存在; isProgramRunning=查询程序是否已启动 |
 | `rightKey` | 右值按键 | key | 是 | rightSource = command 且 rightCommand ∈ [isKeyPressed] 且 operator ∉ [isTrue, isFalse] |  |
 | `rightMbtn` | 右值鼠标键 | mouseButton | 是 | rightSource = command 且 rightCommand ∈ [isMouseButtonPressed] 且 operator ∉ [isTrue, isFalse] |  |
 | `rightCoordSource` | 取色坐标来源 | select | 是 | rightSource = command 且 rightCommand ∈ [getPixelColor, getRelativePixelColor] 且 operator ∉ [isTrue, isFalse] | literal=固定坐标; variable=变量 |
 | `rightCoordX` | X 坐标 | number | 是 | rightSource = command 且 rightCommand ∈ [getPixelColor, getRelativePixelColor] 且 operator ∉ [isTrue, isFalse] 且 rightCoordSource = literal |  |
 | `rightCoordY` | Y 坐标 | number | 是 | rightSource = command 且 rightCommand ∈ [getPixelColor, getRelativePixelColor] 且 operator ∉ [isTrue, isFalse] 且 rightCoordSource = literal |  |
-| `rightCoordVariable` | 变量名 | variable | 是 | rightSource = command 且 rightCommand ∈ [getPixelColor, getRelativePixelColor] 且 operator ∉ [isTrue, isFalse] 且 rightCoordSource = variable | 占位：搜索或选择变量名；格式：^[A-Za-z_][A-Za-z0-9_]*$ |
+| `rightCoordVariable` | 变量名 | variable | 是 | rightSource = command 且 rightCommand ∈ [getPixelColor, getRelativePixelColor] 且 operator ∉ [isTrue, isFalse] 且 rightCoordSource = variable | 占位：搜索或选择变量名；格式：^[A-Za-z_\u3400-\u4dbf\u4e00-\u9fff][A-Za-z0-9_\u3400-\u4dbf\u4e00-\u9fff]*$ |
 | `rightScriptId` | 要查询的脚本 | scriptSelect | 是 | rightSource = command 且 operator ∉ [isTrue, isFalse] 且 rightCommand = isScriptExists |  |
-| `rightProgramPath` | 程序路径或进程名 | text | 是 | rightSource = command 且 operator ∉ [isTrue, isFalse] 且 rightCommand = isProgramRunning | 占位：例如 C:\...\app.exe、快捷方式 .lnk 或 notepad.exe |
+| `rightProgramPath` | 程序路径或进程名 | programSelect | 是 | rightSource = command 且 operator ∉ [isTrue, isFalse] 且 rightCommand = isProgramRunning | 占位：选择当前打开的窗口程序，或输入程序路径 / 进程名 |
 | `loopLastResultWarning` |  | warning |  |  |  |
 | `loopWaitMinMs` | 每次循环等待最短时间（毫秒） | number（≥0） | 是 |  |  |
 | `loopWaitMaxMs` | 每次循环等待最长时间（毫秒） | number（≥0） | 是 |  |  |
@@ -527,7 +527,7 @@
 
 | 字段 | 标签 | 类型 | 必填 | 可见条件 | 选项 / 说明 |
 | --- | --- | --- | --- | --- | --- |
-| `name` | 计数变量名 | variable | 是 |  | 占位：输入或选择变量名，例如 i；格式：^[A-Za-z_][A-Za-z0-9_]*$ |
+| `name` | 计数变量名 | variable | 是 |  | 占位：输入或选择变量名，例如 i；格式：^[A-Za-z_\u3400-\u4dbf\u4e00-\u9fff][A-Za-z0-9_\u3400-\u4dbf\u4e00-\u9fff]*$ |
 | `start` | 起始值（包含） | number | 是 |  |  |
 | `end` | 结束值（不包含） | number | 是 |  |  |
 | `step` | 步长 | number | 是 |  |  |
@@ -552,17 +552,17 @@ return：普通脚本立即结束整个脚本，跳过剩余命令与剩余循�
 | --- | --- | --- | --- | --- | --- |
 | `source` | 返回值来源 | select | 是 |  | none=不返回（空值）; literal=固定值; command=即时命令结果; variable=其它变量; lastResult=上一条命令结果 |
 | `literal` | 返回值 | text | 是 | source = literal | 占位：支持 123、true、false 或普通文本 |
-| `variable` | 返回值变量名 | variable | 是 | source = variable | 占位：搜索或选择变量名；格式：^[A-Za-z_][A-Za-z0-9_]*$ |
+| `variable` | 返回值变量名 | variable | 是 | source = variable | 占位：搜索或选择变量名；格式：^[A-Za-z_\u3400-\u4dbf\u4e00-\u9fff][A-Za-z0-9_\u3400-\u4dbf\u4e00-\u9fff]*$ |
 | `command` | 返回值即时查询命令 | select | 是 | source = command | getMouseX=获取鼠标 X 坐标; getMouseY=获取鼠标 Y 坐标; getCapsLock=查询 CapsLock 状态; getNumLock=查询 NumLock 状态; isKeyPressed=查询按键是否按下; isMouseButtonPressed=查询鼠标键是否按下; getPixelColor=取点颜色; getRelativePixelColor=相对取点颜色; isScriptExists=查询脚本是否存在; isProgramRunning=查询程序是否已启动; getWindowBase=获取窗口基点 |
 | `key` | 查询按键 | key | 是 | source = command 且 command ∈ [isKeyPressed] |  |
 | `mbtn` | 查询鼠标键 | mouseButton | 是 | source = command 且 command ∈ [isMouseButtonPressed] |  |
 | `coordSource` | 取色坐标来源 | select | 是 | source = command 且 command ∈ [getPixelColor, getRelativePixelColor] | literal=固定坐标; variable=变量 |
 | `coordX` | X 坐标 | number | 是 | source = command 且 command ∈ [getPixelColor, getRelativePixelColor] 且 coordSource = literal |  |
 | `coordY` | Y 坐标 | number | 是 | source = command 且 command ∈ [getPixelColor, getRelativePixelColor] 且 coordSource = literal |  |
-| `coordVariable` | 变量名 | variable | 是 | source = command 且 command ∈ [getPixelColor, getRelativePixelColor] 且 coordSource = variable | 占位：搜索或选择变量名；格式：^[A-Za-z_][A-Za-z0-9_]*$ |
+| `coordVariable` | 变量名 | variable | 是 | source = command 且 command ∈ [getPixelColor, getRelativePixelColor] 且 coordSource = variable | 占位：搜索或选择变量名；格式：^[A-Za-z_\u3400-\u4dbf\u4e00-\u9fff][A-Za-z0-9_\u3400-\u4dbf\u4e00-\u9fff]*$ |
 | `windowName` | 目标窗口 | windowSelect | 是 | source = command 且 command = getWindowBase |  |
 | `scriptId` | 要查询的脚本 | scriptSelect | 是 | source = command 且 command = isScriptExists |  |
-| `programPath` | 程序路径或进程名 | text | 是 | source = command 且 command = isProgramRunning | 占位：例如 C:\...\app.exe、快捷方式 .lnk 或 notepad.exe |
+| `programPath` | 程序路径或进程名 | programSelect | 是 | source = command 且 command = isProgramRunning | 占位：选择当前打开的窗口程序，或输入程序路径 / 进程名 |
 
 ### `comment` — 注释
 

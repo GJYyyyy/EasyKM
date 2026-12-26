@@ -164,8 +164,8 @@
               "label": "变量名",
               "type": "variable",
               "placeholder": "搜索或选择变量名",
-              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
-              "patternMessage": "变量名只能包含字母、数字和下划线，且不能以数字开头",
+              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
+              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
               "visibleWhenAll": [
                 {
                   "key": "coordSource",
@@ -250,8 +250,8 @@
               "label": "变量名",
               "type": "variable",
               "placeholder": "搜索或选择变量名",
-              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
-              "patternMessage": "变量名只能包含字母、数字和下划线，且不能以数字开头",
+              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
+              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
               "visibleWhenAll": [
                 {
                   "key": "coordSource",
@@ -336,8 +336,8 @@
               "label": "变量名",
               "type": "variable",
               "placeholder": "搜索或选择变量名",
-              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
-              "patternMessage": "变量名只能包含字母、数字和下划线，且不能以数字开头",
+              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
+              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
               "visibleWhenAll": [
                 {
                   "key": "coordSource",
@@ -407,13 +407,13 @@
         {
           "type": "isProgramRunning",
           "label": "查询程序是否已启动",
-          "hint": "查询对应程序当前是否正在运行（结果为 true / false），常用于“程序已启动就不再重复启动”。支持 .exe/.com 路径、快捷方式（.lnk，取其目标）或直接填写进程名（如 notepad.exe，可省略 .exe）。按进程映像名匹配：同一映像名的程序即使路径不同也视为已启动；文档、批处理、URL 等没有唯一进程名，不支持查询。可在条件、switch 匹配值以及「设置变量 / 返回」的即时查询命令中使用。",
+          "hint": "查询对应程序当前是否正在运行（结果为 true / false），常用于“程序已启动就不再重复启动”。支持 .exe/.com 路径、快捷方式（.lnk，取其目标）或直接填写进程名（如 notepad.exe，可省略 .exe）。参数框可从下拉中选择当前打开的窗口程序（自动填入该窗口的进程名），也可手动输入；按进程映像名匹配：同一映像名的程序即使路径不同也视为已启动；文档、批处理、URL 等没有唯一进程名，不支持查询。可在条件、switch 匹配值以及「设置变量 / 返回」的即时查询命令中使用。",
           "fields": [
             {
               "key": "programPath",
               "label": "程序路径或进程名",
-              "type": "text",
-              "placeholder": "例如 C:\\...\\app.exe、快捷方式 .lnk 或 notepad.exe",
+              "type": "programSelect",
+              "placeholder": "选择当前打开的窗口程序，或输入程序路径 / 进程名",
               "required": true
             }
           ]
@@ -421,7 +421,7 @@
         {
           "type": "launchProgram",
           "label": "启动程序",
-          "hint": "由系统 Shell 打开程序、文件、快捷方式或网址（类似在资源管理器中双击），立即继续执行后续命令、不等待其退出。填写参数时，exe/com 会以独立进程启动并传入参数（未填工作目录时默认取程序所在目录）；快捷方式、批处理、文档与网址带参数或工作目录时通过 PowerShell Start-Process 启动。支持用双引号包裹含空格的参数。",
+          "hint": "由系统 Shell 打开程序、文件、快捷方式或网址（类似在资源管理器中双击），立即继续执行后续命令、不等待其退出。非 exe 文件（如 .chm、.pdf、Word/Excel 文档、快捷方式、批处理等）按系统文件关联用默认程序启动（例如 .chm 用 hh.exe 打开）；exe/com 带启动参数时以独立进程启动并传入参数（未填工作目录时默认取程序所在目录）；文档、快捷方式与网址带参数或工作目录时通过 PowerShell Start-Process 启动。支持用双引号包裹含空格的参数。",
           "fields": [
             {
               "key": "programPath",
@@ -612,8 +612,8 @@
               "label": "基点变量名",
               "type": "variable",
               "placeholder": "搜索或选择变量名",
-              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
-              "patternMessage": "变量名只能包含字母、数字和下划线，且不能以数字开头",
+              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
+              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
               "visibleWhenAll": [
                 {
                   "key": "coordSource",
@@ -689,8 +689,8 @@
               "label": "变量名",
               "type": "variable",
               "placeholder": "搜索或选择变量名",
-              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
-              "patternMessage": "变量名只能包含字母、数字和下划线，且不能以数字开头",
+              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
+              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
               "visibleWhenAll": [
                 {
                   "key": "coordSource",
@@ -752,8 +752,8 @@
               "label": "变量名",
               "type": "variable",
               "placeholder": "搜索或选择变量名",
-              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
-              "patternMessage": "变量名只能包含字母、数字和下划线，且不能以数字开头",
+              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
+              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
               "visibleWhenAll": [
                 {
                   "key": "coordSource",
@@ -1036,8 +1036,8 @@
               "type": "variable",
               "allowCreate": true,
               "placeholder": "输入或选择变量名，例如 xPos",
-              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
-              "patternMessage": "变量名只能包含字母、数字和下划线，且不能以数字开头",
+              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
+              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
               "required": true
             },
             {
@@ -1059,8 +1059,8 @@
               "label": "来源变量名",
               "type": "variable",
               "placeholder": "搜索或选择变量名",
-              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
-              "patternMessage": "变量名只能包含字母、数字和下划线，且不能以数字开头",
+              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
+              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
               "visibleWhenAll": [
                 {
                   "key": "source",
@@ -1243,8 +1243,8 @@
               "label": "变量名",
               "type": "variable",
               "placeholder": "搜索或选择变量名",
-              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
-              "patternMessage": "变量名只能包含字母、数字和下划线，且不能以数字开头",
+              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
+              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
               "visibleWhenAll": [
                 {
                   "key": "source",
@@ -1299,8 +1299,8 @@
             {
               "key": "programPath",
               "label": "程序路径或进程名",
-              "type": "text",
-              "placeholder": "例如 C:\\...\\app.exe、快捷方式 .lnk 或 notepad.exe",
+              "type": "programSelect",
+              "placeholder": "选择当前打开的窗口程序，或输入程序路径 / 进程名",
               "visibleWhenAll": [
                 {
                   "key": "source",
@@ -1317,8 +1317,8 @@
         },
         {
           "type": "setParam",
-          "label": "设置形参",
-          "hint": "在函数脚本中声明形参及未传入时的默认值：被其它脚本用「调用其它脚本」调用时，若调用方传入了同名实参则直接使用传入值并忽略这里的来源，未传入时按这里的来源得到默认值；函数脚本直接启动运行时按默认值生效，在普通脚本中执行等同于设置变量。",
+          "label": "设置参数",
+          "hint": "在函数脚本中声明参数及未传入时的默认值：被其它脚本用「调用其它脚本」调用时，若调用方传入了同名参数则直接使用传入值并忽略这里的来源，未传入时按这里的来源得到默认值；函数脚本直接启动运行时按默认值生效，在普通脚本中执行等同于设置变量。",
           "fields": [
             {
               "key": "source",
@@ -1346,12 +1346,12 @@
             },
             {
               "key": "name",
-              "label": "形参名",
+              "label": "参数名",
               "type": "variable",
               "allowCreate": true,
-              "placeholder": "输入或选择形参名，例如 count",
-              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
-              "patternMessage": "变量名只能包含字母、数字和下划线，且不能以数字开头",
+              "placeholder": "输入或选择参数名，例如 count",
+              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
+              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
               "required": true
             },
             {
@@ -1373,8 +1373,8 @@
               "label": "默认值来源变量名",
               "type": "variable",
               "placeholder": "搜索或选择变量名",
-              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
-              "patternMessage": "变量名只能包含字母、数字和下划线，且不能以数字开头",
+              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
+              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
               "visibleWhenAll": [
                 {
                   "key": "source",
@@ -1557,8 +1557,8 @@
               "label": "变量名",
               "type": "variable",
               "placeholder": "搜索或选择变量名",
-              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
-              "patternMessage": "变量名只能包含字母、数字和下划线，且不能以数字开头",
+              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
+              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
               "visibleWhenAll": [
                 {
                   "key": "source",
@@ -1613,8 +1613,8 @@
             {
               "key": "programPath",
               "label": "程序路径或进程名",
-              "type": "text",
-              "placeholder": "例如 C:\\...\\app.exe、快捷方式 .lnk 或 notepad.exe",
+              "type": "programSelect",
+              "placeholder": "选择当前打开的窗口程序，或输入程序路径 / 进程名",
               "visibleWhenAll": [
                 {
                   "key": "source",
@@ -1645,7 +1645,7 @@
         {
           "type": "callScript",
           "label": "调用其它脚本",
-          "hint": "运行期调用一个函数脚本（非宏展开）：执行被调用脚本的命令，并把其「返回」命令的值作为本次命令结果（写入上一条命令结果）；未执行返回命令时结果为 null。每次调用拥有独立变量，可在参数弹窗中为函数脚本声明的形参赋值（不传的形参使用函数脚本内默认值）。仅能调用脚本类型为「函数脚本」的脚本，支持函数脚本嵌套调用（最多 64 层）；被调用脚本不存在或不是函数脚本时命令报错并中止。",
+          "hint": "运行期调用一个函数脚本（非宏展开）：执行被调用脚本的命令，并把其「返回」命令的值作为本次命令结果（写入上一条命令结果）；未执行返回命令时结果为 null。每次调用拥有独立变量，可在参数弹窗中为函数脚本声明的参数赋值（不传的参数使用函数脚本内默认值）。仅能调用脚本类型为「函数脚本」的脚本，支持函数脚本嵌套调用（最多 64 层）；被调用脚本不存在或不是函数脚本时命令报错并中止。",
           "fields": [
             {
               "key": "scriptId",
@@ -1703,8 +1703,8 @@
               "key": "leftVariable",
               "label": "左值变量名",
               "type": "variable",
-              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
-              "patternMessage": "变量名只能包含字母、数字和下划线，且不能以数字开头",
+              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
+              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
               "visibleWhenAll": [
                 {
                   "key": "leftSource",
@@ -1890,8 +1890,8 @@
               "label": "变量名",
               "type": "variable",
               "placeholder": "搜索或选择变量名",
-              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
-              "patternMessage": "变量名只能包含字母、数字和下划线，且不能以数字开头",
+              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
+              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
               "visibleWhenAll": [
                 {
                   "key": "leftSource",
@@ -1932,8 +1932,8 @@
             {
               "key": "leftProgramPath",
               "label": "程序路径或进程名",
-              "type": "text",
-              "placeholder": "例如 C:\\...\\app.exe、快捷方式 .lnk 或 notepad.exe",
+              "type": "programSelect",
+              "placeholder": "选择当前打开的窗口程序，或输入程序路径 / 进程名",
               "visibleWhenAll": [
                 {
                   "key": "leftSource",
@@ -2098,8 +2098,8 @@
               "key": "rightVariable",
               "label": "右值变量名",
               "type": "variable",
-              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
-              "patternMessage": "变量名只能包含字母、数字和下划线，且不能以数字开头",
+              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
+              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
               "visibleWhenAll": [
                 {
                   "key": "rightSource",
@@ -2334,8 +2334,8 @@
               "label": "变量名",
               "type": "variable",
               "placeholder": "搜索或选择变量名",
-              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
-              "patternMessage": "变量名只能包含字母、数字和下划线，且不能以数字开头",
+              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
+              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
               "visibleWhenAll": [
                 {
                   "key": "rightSource",
@@ -2390,8 +2390,8 @@
             {
               "key": "rightProgramPath",
               "label": "程序路径或进程名",
-              "type": "text",
-              "placeholder": "例如 C:\\...\\app.exe、快捷方式 .lnk 或 notepad.exe",
+              "type": "programSelect",
+              "placeholder": "选择当前打开的窗口程序，或输入程序路径 / 进程名",
               "visibleWhenAll": [
                 {
                   "key": "rightSource",
@@ -2461,8 +2461,8 @@
               "key": "leftVariable",
               "label": "左值变量名",
               "type": "variable",
-              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
-              "patternMessage": "变量名只能包含字母、数字和下划线，且不能以数字开头",
+              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
+              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
               "visibleWhenAll": [
                 {
                   "key": "leftSource",
@@ -2648,8 +2648,8 @@
               "label": "变量名",
               "type": "variable",
               "placeholder": "搜索或选择变量名",
-              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
-              "patternMessage": "变量名只能包含字母、数字和下划线，且不能以数字开头",
+              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
+              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
               "visibleWhenAll": [
                 {
                   "key": "leftSource",
@@ -2690,8 +2690,8 @@
             {
               "key": "leftProgramPath",
               "label": "程序路径或进程名",
-              "type": "text",
-              "placeholder": "例如 C:\\...\\app.exe、快捷方式 .lnk 或 notepad.exe",
+              "type": "programSelect",
+              "placeholder": "选择当前打开的窗口程序，或输入程序路径 / 进程名",
               "visibleWhenAll": [
                 {
                   "key": "leftSource",
@@ -2856,8 +2856,8 @@
               "key": "rightVariable",
               "label": "右值变量名",
               "type": "variable",
-              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
-              "patternMessage": "变量名只能包含字母、数字和下划线，且不能以数字开头",
+              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
+              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
               "visibleWhenAll": [
                 {
                   "key": "rightSource",
@@ -3092,8 +3092,8 @@
               "label": "变量名",
               "type": "variable",
               "placeholder": "搜索或选择变量名",
-              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
-              "patternMessage": "变量名只能包含字母、数字和下划线，且不能以数字开头",
+              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
+              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
               "visibleWhenAll": [
                 {
                   "key": "rightSource",
@@ -3148,8 +3148,8 @@
             {
               "key": "rightProgramPath",
               "label": "程序路径或进程名",
-              "type": "text",
-              "placeholder": "例如 C:\\...\\app.exe、快捷方式 .lnk 或 notepad.exe",
+              "type": "programSelect",
+              "placeholder": "选择当前打开的窗口程序，或输入程序路径 / 进程名",
               "visibleWhenAll": [
                 {
                   "key": "rightSource",
@@ -3217,8 +3217,8 @@
               "key": "expressionVariable",
               "label": "匹配值变量名",
               "type": "variable",
-              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
-              "patternMessage": "变量名只能包含字母、数字和下划线，且不能以数字开头",
+              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
+              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
               "visibleWhenAll": [
                 {
                   "key": "expressionSource",
@@ -3397,8 +3397,8 @@
               "label": "变量名",
               "type": "variable",
               "placeholder": "搜索或选择变量名",
-              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
-              "patternMessage": "变量名只能包含字母、数字和下划线，且不能以数字开头",
+              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
+              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
               "visibleWhenAll": [
                 {
                   "key": "expressionSource",
@@ -3437,8 +3437,8 @@
             {
               "key": "expressionProgramPath",
               "label": "程序路径或进程名",
-              "type": "text",
-              "placeholder": "例如 C:\\...\\app.exe、快捷方式 .lnk 或 notepad.exe",
+              "type": "programSelect",
+              "placeholder": "选择当前打开的窗口程序，或输入程序路径 / 进程名",
               "visibleWhenAll": [
                 {
                   "key": "expressionSource",
@@ -3500,8 +3500,8 @@
               "key": "leftVariable",
               "label": "左值变量名",
               "type": "variable",
-              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
-              "patternMessage": "变量名只能包含字母、数字和下划线，且不能以数字开头",
+              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
+              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
               "visibleWhenAll": [
                 {
                   "key": "leftSource",
@@ -3687,8 +3687,8 @@
               "label": "变量名",
               "type": "variable",
               "placeholder": "搜索或选择变量名",
-              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
-              "patternMessage": "变量名只能包含字母、数字和下划线，且不能以数字开头",
+              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
+              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
               "visibleWhenAll": [
                 {
                   "key": "leftSource",
@@ -3729,8 +3729,8 @@
             {
               "key": "leftProgramPath",
               "label": "程序路径或进程名",
-              "type": "text",
-              "placeholder": "例如 C:\\...\\app.exe、快捷方式 .lnk 或 notepad.exe",
+              "type": "programSelect",
+              "placeholder": "选择当前打开的窗口程序，或输入程序路径 / 进程名",
               "visibleWhenAll": [
                 {
                   "key": "leftSource",
@@ -3895,8 +3895,8 @@
               "key": "rightVariable",
               "label": "右值变量名",
               "type": "variable",
-              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
-              "patternMessage": "变量名只能包含字母、数字和下划线，且不能以数字开头",
+              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
+              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
               "visibleWhenAll": [
                 {
                   "key": "rightSource",
@@ -4131,8 +4131,8 @@
               "label": "变量名",
               "type": "variable",
               "placeholder": "搜索或选择变量名",
-              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
-              "patternMessage": "变量名只能包含字母、数字和下划线，且不能以数字开头",
+              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
+              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
               "visibleWhenAll": [
                 {
                   "key": "rightSource",
@@ -4187,8 +4187,8 @@
             {
               "key": "rightProgramPath",
               "label": "程序路径或进程名",
-              "type": "text",
-              "placeholder": "例如 C:\\...\\app.exe、快捷方式 .lnk 或 notepad.exe",
+              "type": "programSelect",
+              "placeholder": "选择当前打开的窗口程序，或输入程序路径 / 进程名",
               "visibleWhenAll": [
                 {
                   "key": "rightSource",
@@ -4254,8 +4254,8 @@
               "type": "variable",
               "allowCreate": true,
               "placeholder": "输入或选择变量名，例如 i",
-              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
-              "patternMessage": "变量名只能包含字母、数字和下划线，且不能以数字开头",
+              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
+              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
               "required": true
             },
             {
@@ -4359,8 +4359,8 @@
               "label": "返回值变量名",
               "type": "variable",
               "placeholder": "搜索或选择变量名",
-              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
-              "patternMessage": "变量名只能包含字母、数字和下划线，且不能以数字开头",
+              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
+              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
               "visibleWhenAll": [
                 {
                   "key": "source",
@@ -4543,8 +4543,8 @@
               "label": "变量名",
               "type": "variable",
               "placeholder": "搜索或选择变量名",
-              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
-              "patternMessage": "变量名只能包含字母、数字和下划线，且不能以数字开头",
+              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
+              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
               "visibleWhenAll": [
                 {
                   "key": "source",
@@ -4599,8 +4599,8 @@
             {
               "key": "programPath",
               "label": "程序路径或进程名",
-              "type": "text",
-              "placeholder": "例如 C:\\...\\app.exe、快捷方式 .lnk 或 notepad.exe",
+              "type": "programSelect",
+              "placeholder": "选择当前打开的窗口程序，或输入程序路径 / 进程名",
               "visibleWhenAll": [
                 {
                   "key": "source",

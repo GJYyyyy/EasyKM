@@ -26,7 +26,7 @@ const activeTemplateField = ref('message')
 const windowList = ref([])
 const windowsLoading = ref(false)
 const definition = computed(() => getCommandDefinition(props.command?.type))
-// 「调用其它脚本」与「查询脚本是否存在」需要读取当前脚本列表（函数脚本选择与形参展示）。
+// 「调用其它脚本」与「查询脚本是否存在」需要读取当前脚本列表（函数脚本选择与参数展示）。
 const scripts = ref([])
 const scriptsLoading = ref(false)
 let scriptsRequestSeq = 0
@@ -53,7 +53,7 @@ function isFunctionScript(record) {
 
 function argSourceHint(source) {
   if (source === 'lastResult') return '使用调用方上一条命令结果'
-  return '不传该形参，使用函数脚本内「设置形参」的默认值'
+  return '不传该参数，使用函数脚本内「设置参数」的默认值'
 }
 const modeOption = computed(() => {
   if (!modeConfig.value) return null
@@ -134,6 +134,26 @@ function onWindowSelectChange(value) {
   // 参数只保存窗口名（标题）与进程名，不保存句柄；运行时按窗口名重新查找。
   params.value.windowName = item.title || ''
   params.value.windowProcess = item.processName || ''
+}
+
+// 查询程序是否已启动：从当前可见窗口的进程名生成候选项（按进程名去重），仍允许手动输入路径或进程名。
+const programOptions = computed(() => {
+  const seen = new Map()
+  for (const item of windowList.value) {
+    const proc = String(item.processName || '').trim()
+    if (!proc) continue
+    const key = proc.toLowerCase()
+    if (seen.has(key)) continue
+    const title = item.title ? ` — ${item.title}` : ''
+    seen.set(key, { value: proc, label: `${proc}${title}${item.minimized ? '（已最小化）' : ''}` })
+  }
+  return [...seen.values()].sort((a, b) => String(a.value).localeCompare(String(b.value), 'zh-CN'))
+})
+
+function filterProgramOption(input, option) {
+  const keyword = String(input ?? '').trim().toLowerCase()
+  if (!keyword) return true
+  return String(option?.label ?? option?.value ?? '').toLowerCase().includes(keyword)
 }
 
 async function refreshWindows() {
@@ -344,8 +364,8 @@ watch(() => props.open, async (open) => {
     params.value.loopWaitMinMs = 0
     params.value.loopWaitMaxMs = 0
   }
-  // 打开含窗口选择字段的弹窗时重新加载当前窗口列表。
-  if ((definition.value?.fields || []).some((field) => field.type === 'windowSelect')) {
+  // 打开含窗口选择/程序选择字段的弹窗时重新加载当前窗口列表。
+  if ((definition.value?.fields || []).some((field) => field.type === 'windowSelect' || field.type === 'programSelect')) {
     windowList.value = []
     refreshWindows()
   }
@@ -382,8 +402,8 @@ function validateCallScript() {
     const entry = functionArgs.value[name] || { source: 'unset' }
     if (entry.source !== 'variable') continue
     const variable = String(entry.variable ?? '').trim()
-    if (!variable) throw new Error(`请为形参 ${name} 选择来源变量，或将来源改为「不传（用默认值）」`)
-    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(variable)) throw new Error(`形参 ${name} 的来源变量名不合法`)
+    if (!variable) throw new Error(`请为参数 ${name} 选择来源变量，或将来源改为「不传（用默认值）」`)
+    if (!/^[A-Za-z_\u3400-\u4dbf\u4e00-\u9fff][A-Za-z0-9_\u3400-\u4dbf\u4e00-\u9fff]*$/.test(variable)) throw new Error(`参数 ${name} 的来源变量名不合法`)
   }
 }
 
@@ -606,6 +626,14 @@ function submit() {
                 :placeholder="field.placeholder || '输入或选择变量名'"
                 style="width: 100%"
               />
+              <a-auto-complete
+                v-else-if="field.type === 'programSelect'"
+                v-model:value="params[field.key]"
+                :options="programOptions"
+                :filter-option="filterProgramOption"
+                :placeholder="field.placeholder || '选择当前打开的窗口程序，或输入程序路径 / 进程名'"
+                style="width: 100%"
+              />
               <a-select v-else-if="field.type === 'mouseButton'" v-model:value="params[field.key]" style="width: 100%">
                 <a-select-option :value="1">左键</a-select-option>
                 <a-select-option :value="2">右键</a-select-option>
@@ -643,12 +671,12 @@ function submit() {
         </template>
       </div>
       <div v-if="isCallScript" class="function-args-section">
-        <div class="function-args-title">形参赋值</div>
+        <div class="function-args-title">参数赋值</div>
         <template v-if="selectedFunction">
           <div v-if="!functionParams.length" class="function-args-empty">
-            该函数脚本未声明形参（可在函数脚本中使用「设置形参」命令声明）。
+            该函数脚本未声明参数（可在函数脚本中使用「设置参数」命令声明）。
           </div>
-          <a-form-item v-for="name in functionParams" :key="name" :label="`形参 ${name}`">
+          <a-form-item v-for="name in functionParams" :key="name" :label="`参数 ${name}`">
             <div class="function-arg-row">
               <a-select
                 v-model:value="functionArgs[name].source"
@@ -674,7 +702,7 @@ function submit() {
           </a-form-item>
         </template>
         <div v-else class="function-args-empty">
-          {{ params.scriptId ? '所选函数脚本不存在或已不是函数脚本，请重新选择。' : '请先选择函数脚本，再为其形参赋值。' }}
+          {{ params.scriptId ? '所选函数脚本不存在或已不是函数脚本，请重新选择。' : '请先选择函数脚本，再为其参数赋值。' }}
         </div>
       </div>
     </a-form>

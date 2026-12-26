@@ -490,8 +490,9 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
         }
     }
 
+    // 变量名支持中文：首字符为英文字母、中文或下划线，后续可接英文字母、ASCII 数字、中文与下划线。
     function isValidVariableName(name) {
-        return typeof name === 'string' && /^[A-Za-z_][A-Za-z0-9_]*$/.test(name.trim());
+        return typeof name === 'string' && /^[A-Za-z_\u3400-\u4dbf\u4e00-\u9fff][A-Za-z0-9_\u3400-\u4dbf\u4e00-\u9fff]*$/.test(name.trim());
     }
 
     // 固定值支持 JSON 字面量：123、true、false、"文本"；无法解析时按原样字符串处理。
@@ -564,7 +565,7 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
         return frame;
     }
 
-    // 递归收集脚本内「设置形参」声明的参数名（与 UI 的 collectFunctionParams 规则一致）。
+    // 递归收集脚本内「设置参数」声明的参数名（与 UI 的 collectFunctionParams 规则一致）。
     const NESTED_PARAM_FIELDS = ['thenCommands', 'elseCommands', 'bodyCommands', 'defaultCommands', 'commands'];
     function collectParamNames(commands, out = []) {
         if (!Array.isArray(commands)) return out;
@@ -582,7 +583,7 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
         return out;
     }
 
-    // 统一解析「设置变量 / 设置形参 / 返回」的取值来源。
+    // 统一解析「设置变量 / 设置参数 / 返回」的取值来源。
     async function resolveValueSource(p, signal, context, { allowNone = false } = {}) {
         const source = p.source || (allowNone ? 'none' : '');
         if (source === 'none') return ok(null);
@@ -611,7 +612,7 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
 
     // 「调用其它脚本」：以运行期调用的方式执行函数脚本（非宏展开）。
     // - 被调用脚本必须是函数脚本；
-    // - 每次调用新建独立变量帧，形参由「设置形参」默认值/传入值决定；
+    // - 每次调用新建独立变量帧，参数由「设置参数」默认值/传入值决定；
     // - 函数内「返回」命令结束函数并把值作为本次调用命令结果写入调用方 lastResult；
     // - 未执行「返回」命令时返回 null；错误/停止按原链路向上传播，深度超限报错。
     async function callUserScriptFunction(p, signal, context) {
@@ -636,7 +637,7 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
             return fail(`函数调用层级过深（最多 ${MAX_FUNCTION_CALL_DEPTH} 层），请检查是否存在无限递归`);
         }
 
-        // 只接收目标函数声明的形参；未指定来源或来源为「不传」的形参不传入，由函数内默认值生效。
+        // 只接收目标函数声明的参数；未指定来源或来源为「不传」的参数不传入，由函数内默认值生效。
         const passed = Object.create(null);
         const declared = new Set(collectParamNames(record.commands));
         const args = Array.isArray(p.args) ? p.args : [];
@@ -647,20 +648,20 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
             const source = arg.source || 'unset';
             if (source === 'unset' || source === 'none') continue;
             if (source === 'literal') {
-                const parsed = parseVariableLiteral(arg.literal, `形参 ${name} 的固定值`);
+                const parsed = parseVariableLiteral(arg.literal, `参数 ${name} 的固定值`);
                 if (!parsed.ok) return parsed;
                 passed[name] = parsed.value;
             } else if (source === 'variable') {
                 const varName = String(arg.variable ?? '').trim();
-                if (!isValidVariableName(varName)) return fail(`形参 ${name} 的变量名不合法`);
+                if (!isValidVariableName(varName)) return fail(`参数 ${name} 的变量名不合法`);
                 if (!Object.prototype.hasOwnProperty.call(context.variables, varName)) {
-                    return fail(`形参 ${name} 的来源变量 ${varName} 未定义`);
+                    return fail(`参数 ${name} 的来源变量 ${varName} 未定义`);
                 }
                 passed[name] = context.variables[varName];
             } else if (source === 'lastResult') {
                 passed[name] = context.lastResult;
             } else {
-                return fail(`未知形参来源: ${source}`);
+                return fail(`未知参数来源: ${source}`);
             }
         }
 
@@ -692,7 +693,7 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
 
     // 弹窗消息模板：${lastResult} 取上一条命令结果，${name} 取变量值。
     function resolveTemplate(template, context) {
-        return String(template ?? '').replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_match, name) => {
+        return String(template ?? '').replace(/\$\{([A-Za-z_\u3400-\u4dbf\u4e00-\u9fff][A-Za-z0-9_\u3400-\u4dbf\u4e00-\u9fff]*)\}/g, (_match, name) => {
             if (name === 'lastResult') return formatTemplateValue(context.lastResult);
             if (Object.prototype.hasOwnProperty.call(context.variables, name)) {
                 return formatTemplateValue(context.variables[name]);
@@ -906,7 +907,7 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
         const p = command.params || {};
         const name = String(p.name ?? '').trim();
         if (!isValidVariableName(name)) {
-            return { status: 'error', error: '循环变量名只能包含字母、数字和下划线，且不能以数字开头' };
+            return { status: 'error', error: '循环变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头' };
         }
         if (name === 'lastResult') {
             return { status: 'error', error: 'lastResult 是内置名称，不能作为循环变量名' };
@@ -1447,11 +1448,11 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
                     return ok({ enabled, minPx, maxPx });
                 }
 
-                // 编程命令：变量、形参、函数调用、返回与输出弹窗
+                // 编程命令：变量、参数、函数调用、返回与输出弹窗
                 case 'setVariable': {
                     const name = String(p.name ?? '').trim();
                     if (!isValidVariableName(name)) {
-                        return fail('变量名只能包含字母、数字和下划线，且不能以数字开头');
+                        return fail('变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头');
                     }
                     if (name === 'lastResult') {
                         return fail('lastResult 是内置名称，不能作为变量名');
@@ -1464,14 +1465,14 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
                 case 'setParam': {
                     const name = String(p.name ?? '').trim();
                     if (!isValidVariableName(name)) {
-                        return fail('形参名只能包含字母、数字和下划线，且不能以数字开头');
+                        return fail('参数名只能包含字母（含中文）、数字和下划线，且不能以数字开头');
                     }
                     if (name === 'lastResult') {
-                        return fail('lastResult 是内置名称，不能作为形参名');
+                        return fail('lastResult 是内置名称，不能作为参数名');
                     }
                     let value;
                     if (context.passedArgs && Object.prototype.hasOwnProperty.call(context.passedArgs, name)) {
-                        // 调用方传入了同名实参：直接使用传入值，不计算默认值来源。
+                        // 调用方传入了同名参数：直接使用传入值，不计算默认值来源。
                         value = context.passedArgs[name];
                     } else {
                         const resolved = await resolveValueSource(p, signal, context);

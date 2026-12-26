@@ -31,6 +31,8 @@ const IMPORT_LIMITS = {
     maxZipEntries: 1000,
 };
 const SCRIPT_ID_RE = /^[A-Za-z0-9_-]+$/;
+// 变量名与参数名：首字符为英文字母、中文或下划线，后续可接英文字母、ASCII 数字、中文与下划线。
+const VARIABLE_NAME_RE = /^[A-Za-z_\u3400-\u4dbf\u4e00-\u9fff][A-Za-z0-9_\u3400-\u4dbf\u4e00-\u9fff]*$/;
 const PENDING_IMPORT_TTL_MS = 10 * 60 * 1000;
 
 const VALID_COMMAND_TYPES = new Set([
@@ -45,7 +47,7 @@ const VALID_COMMAND_TYPES = new Set([
     'launchProgram', 'isProgramRunning', 'setCaseSensitive', 'setKeyDelay',
     'setInputStringInterval', 'setMouseButtonDelay', 'setMouseMovementDelay', 'setMouseMovementSpeed', 'setMouseMovementMode', 'setMouseOvershoot',
     'setBaseCoord', 'setMouseJitter', 'setRandomLongRest',
-    // 编程命令：变量、形参、函数调用、返回、注释、判断、循环、分支与输出弹窗
+    // 编程命令：变量、参数、函数调用、返回、注释、判断、循环、分支与输出弹窗
     'if', 'ifElse', 'switch', 'while', 'for', 'break', 'continue', 'return', 'comment',
     'setVariable', 'setParam', 'callScript', 'showInfo', 'showConfirm', 'showInput',
 ]);
@@ -354,14 +356,14 @@ function createCustomScripts(options = {}) {
                 && params.loopWaitMinMs === undefined && params.loopWaitMaxMs === undefined) {
                 params = { ...params, loopWaitMinMs: 0, loopWaitMaxMs: 0 };
             }
-            // 调用其它脚本的实参列表只保留结构合法的条目，避免导入/手改文件带入脏数据。
+            // 调用其它脚本的参数列表只保留结构合法的条目，避免导入/手改文件带入脏数据。
             if (command.type === 'callScript') {
                 const rawArgs = Array.isArray(params.args) ? params.args : [];
                 const args = [];
                 for (const item of rawArgs) {
                     if (!item || typeof item !== 'object') continue;
                     const name = typeof item.name === 'string' ? item.name.trim() : '';
-                    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) || name === 'lastResult') continue;
+                    if (!VARIABLE_NAME_RE.test(name) || name === 'lastResult') continue;
                     const source = item.source === 'literal' || item.source === 'variable' || item.source === 'lastResult'
                         ? item.source
                         : 'unset';
@@ -370,7 +372,7 @@ function createCustomScripts(options = {}) {
                     if (source === 'literal') entry.literal = item.literal === undefined || item.literal === null ? '' : String(item.literal);
                     if (source === 'variable') {
                         entry.variable = typeof item.variable === 'string' ? item.variable.trim() : '';
-                        if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(entry.variable)) continue;
+                        if (!VARIABLE_NAME_RE.test(entry.variable)) continue;
                     }
                     args.push(entry);
                 }

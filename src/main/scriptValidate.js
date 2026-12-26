@@ -14,7 +14,7 @@ const NESTED_FIELDS = ['thenCommands', 'elseCommands', 'bodyCommands', 'defaultC
 const SCRIPT_ID_RE = /^[A-Za-z0-9_-]+$/;
 const SCRIPT_NAME_RE = /^[\u4e00-\u9fffA-Za-z0-9 _-]+$/;
 const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
-const VAR_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const VAR_NAME_RE = /^[A-Za-z_\u3400-\u4dbf\u4e00-\u9fff][A-Za-z0-9_\u3400-\u4dbf\u4e00-\u9fff]*$/;
 const MAX_SCRIPT_NAME_LEN = 32;
 
 // 这些字段在 catalog 中标记为必填，但运行期有兼容缺省/默认值，不因缺失报错。
@@ -80,14 +80,14 @@ function valueMatchesType(field, value) {
     }
     if (field.type === 'variable') {
         if (typeof value !== 'string' || !VAR_NAME_RE.test(value)) {
-            return '变量名只能包含字母、数字和下划线，且不能以数字开头';
+            return '变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头';
         }
         if (field.pattern && typeof value === 'string' && !(new RegExp(field.pattern).test(value))) {
             return field.patternMessage || '格式不符合要求';
         }
         return null;
     }
-    if (field.type === 'text' || field.type === 'textarea') {
+    if (field.type === 'text' || field.type === 'textarea' || field.type === 'programSelect') {
         if (typeof value !== 'string' && typeof value !== 'number') return '必须是字符串';
         return null;
     }
@@ -234,11 +234,11 @@ function validateCommand(command, path, errors, warnings) {
                 params.args.forEach((arg, index) => {
                     const ap = `${path}.params.args[${index}]`;
                     if (!isPlainObject(arg)) {
-                        errors.push({ path: ap, message: '实参必须是对象' });
+                        errors.push({ path: ap, message: '参数必须是对象' });
                         return;
                     }
                     if (typeof arg.name !== 'string' || !VAR_NAME_RE.test(arg.name) || arg.name === 'lastResult') {
-                        errors.push({ path: `${ap}.name`, message: '形参名不合法' });
+                        errors.push({ path: `${ap}.name`, message: '参数名不合法' });
                     }
                     if (!['unset', 'literal', 'variable', 'lastResult'].includes(arg.source)) {
                         errors.push({ path: `${ap}.source`, message: 'source 必须是 unset / literal / variable / lastResult' });

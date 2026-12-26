@@ -35,8 +35,8 @@ export function collectVariablesBefore(commands, index, availableVariables = [])
   return names
 }
 
-// 递归收集函数脚本中「设置形参」声明的参数名（保持出现顺序、去重）。
-// 供「调用其它脚本」参数弹窗展示可赋值形参，运行时也按同一规则筛选传入值。
+// 递归收集函数脚本中「设置参数」声明的参数名（保持出现顺序、去重）。
+// 供「调用其它脚本」参数弹窗展示可赋值参数，运行时也按同一规则筛选传入值。
 export function collectFunctionParams(commands) {
   const names = []
   const visit = (list) => {
@@ -45,7 +45,7 @@ export function collectFunctionParams(commands) {
       if (!command || typeof command !== 'object') continue
       if (command.type === 'setParam') {
         const name = String(command.params?.name ?? '').trim()
-        if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) && name !== 'lastResult' && !names.includes(name)) {
+        if (/^[A-Za-z_\u3400-\u4dbf\u4e00-\u9fff][A-Za-z0-9_\u3400-\u4dbf\u4e00-\u9fff]*$/.test(name) && name !== 'lastResult' && !names.includes(name)) {
           names.push(name)
         }
       }

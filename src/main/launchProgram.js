@@ -1,8 +1,11 @@
 // 启动程序命令的主进程实现。
 // 目标：尽量接近用户在资源管理器里双击的行为——
-// - 文件/快捷方式/URL 走系统 Shell（ShellExecute 语义），由系统决定关联程序与启动方式；
+// - exe/com 无参数且无工作目录时走 shell.openPath（失败再退回系统 Shell）；带参数或工作目录时
+//   以独立进程 spawn 启动，默认工作目录取程序所在目录；
+// - 非 exe 文件（文档、.chm、快捷方式、批处理、目录等）与 URL 交给系统 Shell（PowerShell
+//   Start-Process，ShellExecute 语义），由系统按文件关联找到默认打开程序（例如 .chm → hh.exe）；
+//   实测 Electron shell.openPath 在 Windows 上对 .chm 会返回 "Failed to open path"，不能作为主路径；
 // - 不等待被启动的程序退出，脚本继续执行；
-// - 默认工作目录对可执行文件取其所在目录，更接近双击启动时的当前目录；
 // - 启动前校验路径/工作目录，失败时返回明确错误，由脚本层报错中止。
 const { shell } = require('electron/main');
 const { spawn, execFile } = require('node:child_process');
@@ -63,7 +66,9 @@ async function runPowerShellStart(launchTarget, extraArgs, cwd) {
     ];
     if (extraArgs) parts.push(`-ArgumentList ${quotePowerShell(extraArgs)}`);
     if (cwd) parts.push(`-WorkingDirectory ${quotePowerShell(cwd)}`);
-    const command = parts.join(' ');
+    // Start-Process 失败（无关联程序、目标无法打开等）时必须让 PowerShell 以非 0 退出，
+    // 否则默认只写错误流、退出码仍为 0，会被误判为启动成功。
+    const command = `$ErrorActionPreference = 'Stop'; ${parts.join(' ')}`;
     const encoded = Buffer.from(command, 'utf16le').toString('base64');
     return await new Promise((resolve) => {
         let stderr = '';
@@ -120,17 +125,18 @@ async function launchProgram(input = {}) {
     }
 
     try {
-        if (!extraArgs && !cwd) {
-            if (isUrl) {
-                await shell.openExternal(launchTarget);
-                return { ok: true, value: launchTarget };
-            }
+        const isExecutable = !isUrl && EXECUTABLE_RE.test(launchTarget);
+
+        // exe/com：无参数且无工作目录时按资源管理器双击语义交给 shell.openPath；失败再退回系统 Shell。
+        if (isExecutable && !extraArgs && !cwd) {
             const errorMessage = await shell.openPath(launchTarget);
-            if (errorMessage) return { ok: false, error: `启动失败：${errorMessage}` };
-            return { ok: true, value: launchTarget };
+            if (!errorMessage) return { ok: true, value: launchTarget };
+            const ret = await runPowerShellStart(launchTarget, extraArgs, cwd);
+            if (ret.ok) return { ok: true, value: launchTarget };
+            return { ok: false, error: `启动失败：${errorMessage || ret.error || '未知错误'}` };
         }
 
-        if (!isUrl && EXECUTABLE_RE.test(launchTarget)) {
+        if (isExecutable) {
             // 指定了参数或工作目录时直接以独立进程启动可执行文件；
             // 未指定工作目录时默认取程序所在目录，贴近资源管理器双击启动的行为。
             const args = parseArgumentString(extraArgs);
@@ -157,10 +163,24 @@ async function launchProgram(input = {}) {
             return { ok: true, value: launchTarget };
         }
 
-        // 快捷方式 / 批处理 / 文档 / URL 需要带参数或工作目录时交给系统 Shell（Start-Process）。
+        if (isUrl && !extraArgs && !cwd) {
+            await shell.openExternal(launchTarget);
+            return { ok: true, value: launchTarget };
+        }
+
+        // 非 exe 文件（.chm、.pdf、.docx 等文档、快捷方式、批处理、目录）以及带参数或工作目录的
+        // 链接/快捷方式：统一交给系统 Shell（PowerShell Start-Process，即 ShellExecute 语义），
+        // 让系统按文件关联找到默认打开程序（如 .chm → hh.exe）。
         const ret = await runPowerShellStart(launchTarget, extraArgs, cwd);
-        if (!ret.ok) return { ok: false, error: `启动失败：${ret.error || '未知错误'}` };
-        return { ok: true, value: launchTarget };
+        if (ret.ok) return { ok: true, value: launchTarget };
+
+        // PowerShell 不可用时，无参数、无工作目录再退回 shell.openPath 兜底。
+        if (!extraArgs && !cwd) {
+            const errorMessage = await shell.openPath(launchTarget);
+            if (!errorMessage) return { ok: true, value: launchTarget };
+            return { ok: false, error: `启动失败：${ret.error || errorMessage || '未知错误'}` };
+        }
+        return { ok: false, error: `启动失败：${ret.error || '未知错误'}` };
     } catch (err) {
         return { ok: false, error: `启动失败：${err?.message || err}` };
     }
