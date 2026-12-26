@@ -129,6 +129,12 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
         return selectedKind !== null;
     }
 
+    // 当前选中项（null / 内置脚本名 / { type:'custom', id } 的副本），供 CLI/控制接口查询。
+    function getSelectedScript() {
+        if (selectedKind === null) return null;
+        return typeof selectedKind === 'object' ? { ...selectedKind } : selectedKind;
+    }
+
     // 启动等待由主进程管理：窗口隐藏时先显示倒计时，等待结束后再按设置隐藏。
     // 返回 false 表示等待期间被停止；停止时会同时清理计时器并唤醒 Promise。
     function waitForStartDelay(ms, token) {
@@ -1695,6 +1701,7 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
     return {
         stopCurrent,
         setSelectedScript,
+        getSelectedScript,
         configureScript,
         startSelected,
         isRunning,

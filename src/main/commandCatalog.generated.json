@@ -1,0 +1,5073 @@
+{
+  "format": 1,
+  "groups": [
+    {
+      "key": "keyboard",
+      "label": "键盘命令",
+      "commands": [
+        {
+          "type": "keyPress",
+          "label": "点击按键",
+          "fields": [
+            {
+              "key": "key",
+              "label": "按键",
+              "type": "key",
+              "required": true
+            }
+          ]
+        },
+        {
+          "type": "keyDown",
+          "label": "按下按键",
+          "fields": [
+            {
+              "key": "key",
+              "label": "按键",
+              "type": "key",
+              "required": true
+            }
+          ]
+        },
+        {
+          "type": "keyUp",
+          "label": "释放按键",
+          "fields": [
+            {
+              "key": "key",
+              "label": "按键",
+              "type": "key",
+              "required": true
+            }
+          ]
+        },
+        {
+          "type": "releaseAllKeys",
+          "label": "释放所有按键",
+          "fields": []
+        },
+        {
+          "type": "inputString",
+          "label": "输入字符串",
+          "fields": [
+            {
+              "key": "str",
+              "label": "字符串内容",
+              "type": "textarea",
+              "required": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "mouse",
+      "label": "鼠标命令",
+      "commands": [
+        {
+          "type": "mouseClick",
+          "label": "点击鼠标键",
+          "fields": [
+            {
+              "key": "mbtn",
+              "label": "鼠标键",
+              "type": "mouseButton",
+              "required": true
+            }
+          ]
+        },
+        {
+          "type": "mouseDown",
+          "label": "按下鼠标键",
+          "fields": [
+            {
+              "key": "mbtn",
+              "label": "鼠标键",
+              "type": "mouseButton",
+              "required": true
+            }
+          ]
+        },
+        {
+          "type": "mouseUp",
+          "label": "释放鼠标键",
+          "fields": [
+            {
+              "key": "mbtn",
+              "label": "鼠标键",
+              "type": "mouseButton",
+              "required": true
+            }
+          ]
+        },
+        {
+          "type": "releaseAllMouseButtons",
+          "label": "释放所有鼠标键",
+          "fields": []
+        },
+        {
+          "type": "moveMouseTo",
+          "label": "移动鼠标到",
+          "fields": [
+            {
+              "key": "coordSource",
+              "label": "坐标来源",
+              "type": "select",
+              "options": [
+                {
+                  "value": "literal",
+                  "label": "单独填写 X/Y"
+                },
+                {
+                  "value": "variable",
+                  "label": "变量"
+                },
+                {
+                  "value": "object",
+                  "label": "对象"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "x",
+              "label": "X 坐标",
+              "type": "number",
+              "required": true,
+              "visibleWhenAll": [
+                {
+                  "key": "coordSource",
+                  "in": [
+                    "literal",
+                    null
+                  ]
+                }
+              ]
+            },
+            {
+              "key": "y",
+              "label": "Y 坐标",
+              "type": "number",
+              "required": true,
+              "visibleWhenAll": [
+                {
+                  "key": "coordSource",
+                  "in": [
+                    "literal",
+                    null
+                  ]
+                }
+              ]
+            },
+            {
+              "key": "coordVariable",
+              "label": "变量名",
+              "type": "variable",
+              "placeholder": "搜索或选择变量名",
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+              "patternMessage": "变量名只能包含字母、数字和下划线，且不能以数字开头",
+              "visibleWhenAll": [
+                {
+                  "key": "coordSource",
+                  "value": "variable"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "coordObject",
+              "label": "对象",
+              "type": "text",
+              "coordObject": true,
+              "placeholder": "{\"x\": 100, \"y\": 200}",
+              "visibleWhenAll": [
+                {
+                  "key": "coordSource",
+                  "value": "object"
+                }
+              ],
+              "required": true
+            }
+          ],
+          "modeSelector": true
+        },
+        {
+          "type": "moveMouseRelativeToBase",
+          "label": "相对基点移动鼠标",
+          "fields": [
+            {
+              "key": "coordSource",
+              "label": "坐标来源",
+              "type": "select",
+              "options": [
+                {
+                  "value": "literal",
+                  "label": "单独填写 X/Y"
+                },
+                {
+                  "value": "variable",
+                  "label": "变量"
+                },
+                {
+                  "value": "object",
+                  "label": "对象"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "x",
+              "label": "X 坐标",
+              "type": "number",
+              "required": true,
+              "visibleWhenAll": [
+                {
+                  "key": "coordSource",
+                  "in": [
+                    "literal",
+                    null
+                  ]
+                }
+              ]
+            },
+            {
+              "key": "y",
+              "label": "Y 坐标",
+              "type": "number",
+              "required": true,
+              "visibleWhenAll": [
+                {
+                  "key": "coordSource",
+                  "in": [
+                    "literal",
+                    null
+                  ]
+                }
+              ]
+            },
+            {
+              "key": "coordVariable",
+              "label": "变量名",
+              "type": "variable",
+              "placeholder": "搜索或选择变量名",
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+              "patternMessage": "变量名只能包含字母、数字和下划线，且不能以数字开头",
+              "visibleWhenAll": [
+                {
+                  "key": "coordSource",
+                  "value": "variable"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "coordObject",
+              "label": "对象",
+              "type": "text",
+              "coordObject": true,
+              "placeholder": "{\"x\": 100, \"y\": 200}",
+              "visibleWhenAll": [
+                {
+                  "key": "coordSource",
+                  "value": "object"
+                }
+              ],
+              "required": true
+            }
+          ],
+          "variantOf": "moveMouseTo"
+        },
+        {
+          "type": "moveMouseRelative",
+          "label": "相对鼠标移动鼠标",
+          "fields": [
+            {
+              "key": "coordSource",
+              "label": "坐标来源",
+              "type": "select",
+              "options": [
+                {
+                  "value": "literal",
+                  "label": "单独填写 X/Y"
+                },
+                {
+                  "value": "variable",
+                  "label": "变量"
+                },
+                {
+                  "value": "object",
+                  "label": "对象"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "x",
+              "label": "X 坐标",
+              "type": "number",
+              "required": true,
+              "visibleWhenAll": [
+                {
+                  "key": "coordSource",
+                  "in": [
+                    "literal",
+                    null
+                  ]
+                }
+              ]
+            },
+            {
+              "key": "y",
+              "label": "Y 坐标",
+              "type": "number",
+              "required": true,
+              "visibleWhenAll": [
+                {
+                  "key": "coordSource",
+                  "in": [
+                    "literal",
+                    null
+                  ]
+                }
+              ]
+            },
+            {
+              "key": "coordVariable",
+              "label": "变量名",
+              "type": "variable",
+              "placeholder": "搜索或选择变量名",
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+              "patternMessage": "变量名只能包含字母、数字和下划线，且不能以数字开头",
+              "visibleWhenAll": [
+                {
+                  "key": "coordSource",
+                  "value": "variable"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "coordObject",
+              "label": "对象",
+              "type": "text",
+              "coordObject": true,
+              "placeholder": "{\"x\": 100, \"y\": 200}",
+              "visibleWhenAll": [
+                {
+                  "key": "coordSource",
+                  "value": "object"
+                }
+              ],
+              "required": true
+            }
+          ],
+          "variantOf": "moveMouseTo"
+        },
+        {
+          "type": "mouseWheel",
+          "label": "滚动鼠标滚轮",
+          "fields": [
+            {
+              "key": "z",
+              "label": "滚动格数（正数向上，负数向下）",
+              "type": "number",
+              "required": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "other",
+      "label": "其它命令",
+      "commands": [
+        {
+          "type": "wait",
+          "label": "等待",
+          "hint": "在最小与最大等待时间之间随机取一个整数毫秒（含两端）每次执行时重新取值；两者相等时为固定等待。旧脚本中已填写等待时间的命令会按原值作为最小与最大时间。",
+          "fields": [
+            {
+              "key": "minMs",
+              "label": "最小等待时间（毫秒）",
+              "type": "number",
+              "min": 0,
+              "precision": 0,
+              "required": true
+            },
+            {
+              "key": "maxMs",
+              "label": "最大等待时间（毫秒）",
+              "type": "number",
+              "min": 0,
+              "precision": 0,
+              "required": true
+            }
+          ]
+        },
+        {
+          "type": "isProgramRunning",
+          "label": "查询程序是否已启动",
+          "hint": "查询对应程序当前是否正在运行（结果为 true / false），常用于“程序已启动就不再重复启动”。支持 .exe/.com 路径、快捷方式（.lnk，取其目标）或直接填写进程名（如 notepad.exe，可省略 .exe）。按进程映像名匹配：同一映像名的程序即使路径不同也视为已启动；文档、批处理、URL 等没有唯一进程名，不支持查询。可在条件、switch 匹配值以及「设置变量 / 返回」的即时查询命令中使用。",
+          "fields": [
+            {
+              "key": "programPath",
+              "label": "程序路径或进程名",
+              "type": "text",
+              "placeholder": "例如 C:\\...\\app.exe、快捷方式 .lnk 或 notepad.exe",
+              "required": true
+            }
+          ]
+        },
+        {
+          "type": "launchProgram",
+          "label": "启动程序",
+          "hint": "由系统 Shell 打开程序、文件、快捷方式或网址（类似在资源管理器中双击），立即继续执行后续命令、不等待其退出。填写参数时，exe/com 会以独立进程启动并传入参数（未填工作目录时默认取程序所在目录）；快捷方式、批处理、文档与网址带参数或工作目录时通过 PowerShell Start-Process 启动。支持用双引号包裹含空格的参数。",
+          "fields": [
+            {
+              "key": "programPath",
+              "label": "程序或文件路径",
+              "type": "text",
+              "placeholder": "例如 C:\\Program Files\\App\\app.exe、D:\\文档\\a.docx 或 https://example.com",
+              "required": true
+            },
+            {
+              "key": "args",
+              "label": "启动参数（可选）",
+              "type": "text",
+              "placeholder": "例如 --fullscreen \"D:\\我的 文件.txt\"；含空格的参数请用双引号"
+            },
+            {
+              "key": "workingDir",
+              "label": "工作目录（可选）",
+              "type": "text",
+              "placeholder": "留空时使用程序所在目录"
+            }
+          ]
+        },
+        {
+          "type": "getCapsLock",
+          "label": "查询 CapsLock 状态",
+          "fields": []
+        },
+        {
+          "type": "getNumLock",
+          "label": "查询 NumLock 状态",
+          "fields": []
+        },
+        {
+          "type": "setCaseSensitive",
+          "label": "设置大小写敏感",
+          "fields": [
+            {
+              "key": "cs",
+              "label": "大小写敏感",
+              "type": "caseSensitive",
+              "required": true
+            }
+          ]
+        },
+        {
+          "type": "isKeyPressed",
+          "label": "查询按键是否按下",
+          "fields": [
+            {
+              "key": "key",
+              "label": "按键",
+              "type": "key",
+              "required": true
+            }
+          ]
+        },
+        {
+          "type": "setKeyDelay",
+          "label": "设置按键延迟",
+          "fields": [
+            {
+              "key": "mind",
+              "label": "最小延迟（毫秒）",
+              "type": "number",
+              "min": 0,
+              "required": true
+            },
+            {
+              "key": "maxd",
+              "label": "最大延迟（毫秒）",
+              "type": "number",
+              "min": 0,
+              "required": true
+            }
+          ]
+        },
+        {
+          "type": "setInputStringInterval",
+          "label": "设置输入字符串间隔",
+          "fields": [
+            {
+              "key": "mind",
+              "label": "最小延迟（毫秒）",
+              "type": "number",
+              "min": 0,
+              "required": true
+            },
+            {
+              "key": "maxd",
+              "label": "最大延迟（毫秒）",
+              "type": "number",
+              "min": 0,
+              "required": true
+            }
+          ]
+        },
+        {
+          "type": "isMouseButtonPressed",
+          "label": "查询鼠标键是否按下",
+          "fields": [
+            {
+              "key": "mbtn",
+              "label": "鼠标键",
+              "type": "mouseButton",
+              "required": true
+            }
+          ]
+        },
+        {
+          "type": "getMouseX",
+          "label": "获取鼠标 X 坐标",
+          "fields": []
+        },
+        {
+          "type": "getMouseY",
+          "label": "获取鼠标 Y 坐标",
+          "fields": []
+        },
+        {
+          "type": "getWindowBase",
+          "label": "获取窗口基点",
+          "fields": [
+            {
+              "key": "windowName",
+              "label": "目标窗口",
+              "type": "windowSelect",
+              "required": true
+            }
+          ],
+          "hint": "按窗口名查找目标窗口，返回其可见外框左上角的屏幕坐标 {x,y}（物理像素），与取点取色窗口的「窗口基点坐标对象」一致。窗口最小化时会先尝试还原，还原失败或找不到窗口则报错并中止脚本；运行时按保存的窗口标题匹配（同标题有多个时取窗口列表排序后的第一个）。"
+        },
+        {
+          "type": "setBaseCoord",
+          "label": "设置窗口基点",
+          "fields": [
+            {
+              "key": "coordSource",
+              "label": "基点来源",
+              "type": "select",
+              "options": [
+                {
+                  "value": "literal",
+                  "label": "单独填写 X/Y"
+                },
+                {
+                  "value": "variable",
+                  "label": "变量"
+                },
+                {
+                  "value": "object",
+                  "label": "对象"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "x",
+              "label": "基点 X 坐标",
+              "type": "number",
+              "required": true,
+              "visibleWhenAll": [
+                {
+                  "key": "coordSource",
+                  "in": [
+                    "literal",
+                    null
+                  ]
+                }
+              ]
+            },
+            {
+              "key": "y",
+              "label": "基点 Y 坐标",
+              "type": "number",
+              "required": true,
+              "visibleWhenAll": [
+                {
+                  "key": "coordSource",
+                  "in": [
+                    "literal",
+                    null
+                  ]
+                }
+              ]
+            },
+            {
+              "key": "coordVariable",
+              "label": "基点变量名",
+              "type": "variable",
+              "placeholder": "搜索或选择变量名",
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+              "patternMessage": "变量名只能包含字母、数字和下划线，且不能以数字开头",
+              "visibleWhenAll": [
+                {
+                  "key": "coordSource",
+                  "value": "variable"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "coordObject",
+              "label": "基点对象（可粘贴「窗口基点坐标对象」）",
+              "type": "text",
+              "coordObject": true,
+              "placeholder": "{\"x\": 100, \"y\": 200}",
+              "visibleWhenAll": [
+                {
+                  "key": "coordSource",
+                  "value": "object"
+                }
+              ],
+              "required": true
+            }
+          ],
+          "hint": "为整个脚本统一设置窗口基点（目标窗口可见外框左上角的屏幕坐标），供「相对基点移动鼠标」和「相对取点颜色」作为坐标原点：实际位置 = 窗口基点 + 窗口内坐标。支持单独填写 X/Y、变量或对象（可直接粘贴「窗口基点坐标对象」或 getWindowBase 的结果），坐标必须为整数。未设置时执行相对基点移动或相对取点颜色会报错中止。该设置无记忆，每次运行脚本默认未设置，需在脚本内设置一次。"
+        },
+        {
+          "type": "getPixelColor",
+          "label": "取点颜色",
+          "fields": [
+            {
+              "key": "coordSource",
+              "label": "取色坐标来源",
+              "type": "select",
+              "options": [
+                {
+                  "value": "literal",
+                  "label": "固定坐标"
+                },
+                {
+                  "value": "variable",
+                  "label": "变量"
+                }
+              ],
+              "visibleWhenAll": [],
+              "required": true
+            },
+            {
+              "key": "coordX",
+              "label": "X 坐标",
+              "type": "number",
+              "visibleWhenAll": [
+                {
+                  "key": "coordSource",
+                  "value": "literal"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "coordY",
+              "label": "Y 坐标",
+              "type": "number",
+              "visibleWhenAll": [
+                {
+                  "key": "coordSource",
+                  "value": "literal"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "coordVariable",
+              "label": "变量名",
+              "type": "variable",
+              "placeholder": "搜索或选择变量名",
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+              "patternMessage": "变量名只能包含字母、数字和下划线，且不能以数字开头",
+              "visibleWhenAll": [
+                {
+                  "key": "coordSource",
+                  "value": "variable"
+                }
+              ],
+              "required": true
+            }
+          ],
+          "modeSelector": true
+        },
+        {
+          "type": "getRelativePixelColor",
+          "label": "相对取点颜色",
+          "fields": [
+            {
+              "key": "coordSource",
+              "label": "取色坐标来源",
+              "type": "select",
+              "options": [
+                {
+                  "value": "literal",
+                  "label": "固定坐标"
+                },
+                {
+                  "value": "variable",
+                  "label": "变量"
+                }
+              ],
+              "visibleWhenAll": [],
+              "required": true
+            },
+            {
+              "key": "coordX",
+              "label": "X 坐标",
+              "type": "number",
+              "visibleWhenAll": [
+                {
+                  "key": "coordSource",
+                  "value": "literal"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "coordY",
+              "label": "Y 坐标",
+              "type": "number",
+              "visibleWhenAll": [
+                {
+                  "key": "coordSource",
+                  "value": "literal"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "coordVariable",
+              "label": "变量名",
+              "type": "variable",
+              "placeholder": "搜索或选择变量名",
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+              "patternMessage": "变量名只能包含字母、数字和下划线，且不能以数字开头",
+              "visibleWhenAll": [
+                {
+                  "key": "coordSource",
+                  "value": "variable"
+                }
+              ],
+              "required": true
+            }
+          ],
+          "variantOf": "getPixelColor"
+        },
+        {
+          "type": "setMouseButtonDelay",
+          "label": "设置鼠标按键延迟",
+          "fields": [
+            {
+              "key": "mind",
+              "label": "最小延迟（毫秒）",
+              "type": "number",
+              "min": 0,
+              "required": true
+            },
+            {
+              "key": "maxd",
+              "label": "最大延迟（毫秒）",
+              "type": "number",
+              "min": 0,
+              "required": true
+            }
+          ]
+        },
+        {
+          "type": "setMouseMovementDelay",
+          "label": "设置鼠标移动延迟",
+          "fields": [
+            {
+              "key": "mind",
+              "label": "最小延迟（毫秒）",
+              "type": "number",
+              "min": 4,
+              "required": true
+            },
+            {
+              "key": "maxd",
+              "label": "最大延迟（毫秒）",
+              "type": "number",
+              "min": 4,
+              "required": true
+            }
+          ],
+          "hint": "两次移动之间的随机延时区间（毫秒），最小延迟不得低于 4 毫秒（gbil 在过小延迟下可能出现时序折返）。新建命令默认 4~8，录制脚本默认写入 4~4。"
+        },
+        {
+          "type": "setMouseMovementSpeed",
+          "label": "设置鼠标移动速度",
+          "fields": [
+            {
+              "key": "speedvalue",
+              "label": "速度等级（1-10）",
+              "type": "number",
+              "min": 1,
+              "max": 10,
+              "required": true
+            }
+          ]
+        },
+        {
+          "type": "setMouseMovementMode",
+          "label": "设置鼠标移动模式",
+          "hint": "作用于「移动鼠标到」与「相对基点移动鼠标」。直线为默认；贝塞尔曲线为弧线轨迹；极速以最少步数快速到达，仍有轨迹、仍受移动延时影响。该设置无记忆，脚本每次运行都要设置一次。",
+          "fields": [
+            {
+              "key": "mode",
+              "label": "移动模式",
+              "type": "select",
+              "options": [
+                {
+                  "value": 1,
+                  "label": "直线"
+                },
+                {
+                  "value": 2,
+                  "label": "贝塞尔曲线"
+                },
+                {
+                  "value": 3,
+                  "label": "极速"
+                }
+              ],
+              "required": true
+            }
+          ]
+        },
+        {
+          "type": "setMouseJitter",
+          "label": "设置鼠标落点偏移",
+          "fields": [
+            {
+              "key": "radius",
+              "label": "落点随机偏移半径（像素）",
+              "type": "number",
+              "min": 0,
+              "precision": 0,
+              "required": true
+            }
+          ],
+          "hint": "作用于「移动鼠标到」与「相对基点移动鼠标」：0（默认）表示精确移动到目标；大于 0 时每次执行在目标为圆心、该值为半径的圆内均匀随机取一个整数偏移，落点钳制在虚拟桌面内。「相对鼠标移动鼠标」不受影响。该设置无记忆，每次运行脚本默认 0，需在脚本内设置。"
+        },
+        {
+          "type": "setMouseOvershoot",
+          "label": "设置鼠标过冲修正",
+          "hint": "对「移动鼠标到」「相对基点移动鼠标」生效，直线、贝塞尔曲线、极速三种移动模式均适用：先移动到终点后方（起点→终点延长线上）的过冲点，再回拉到目标，两段都沿用当前移动模式与移动参数。每次在最小~最大过冲距离间随机取值（不超过本次行程的一半，且受屏幕边界限制）；该设置无记忆，脚本每次运行需设置一次（未设置时不启用）。",
+          "fields": [
+            {
+              "key": "enabled",
+              "label": "过冲修正",
+              "type": "select",
+              "options": [
+                {
+                  "value": 1,
+                  "label": "开启"
+                },
+                {
+                  "value": 0,
+                  "label": "关闭"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "minPx",
+              "label": "最小过冲距离（像素）",
+              "type": "number",
+              "min": 1,
+              "max": 100,
+              "required": true
+            },
+            {
+              "key": "maxPx",
+              "label": "最大过冲距离（像素）",
+              "type": "number",
+              "min": 1,
+              "max": 100,
+              "required": true
+            }
+          ]
+        },
+        {
+          "type": "setRandomLongRest",
+          "label": "设置随机长等待",
+          "hint": "脚本全局设置，无记忆，每次运行默认不启用，需在脚本开头（循环外）执行一次。触发后阻塞等待一次随机休息（可随时停止）；休息结束后重新随机下一次触发时间或命令数。按命令数触发只统计鼠标/键盘操作类命令（不含查询、等待、变量、弹窗与流程控制）。",
+          "fields": [
+            {
+              "key": "triggerMode",
+              "label": "触发方式",
+              "type": "select",
+              "options": [
+                {
+                  "value": "time",
+                  "label": "按时间触发"
+                },
+                {
+                  "value": "commands",
+                  "label": "按命令数触发"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "restMinMinutes",
+              "label": "单次休息最短时长（分钟）",
+              "type": "number",
+              "min": 1,
+              "precision": 0,
+              "required": true
+            },
+            {
+              "key": "restMaxMinutes",
+              "label": "单次休息最长时长（分钟）",
+              "type": "number",
+              "min": 1,
+              "precision": 0,
+              "required": true
+            },
+            {
+              "key": "timeMinMinutes",
+              "label": "最短触发间隔（分钟）",
+              "type": "number",
+              "min": 1,
+              "precision": 0,
+              "required": true,
+              "visibleWhenAll": [
+                {
+                  "key": "triggerMode",
+                  "value": "time"
+                }
+              ]
+            },
+            {
+              "key": "timeMaxMinutes",
+              "label": "最长触发间隔（分钟）",
+              "type": "number",
+              "min": 1,
+              "precision": 0,
+              "required": true,
+              "visibleWhenAll": [
+                {
+                  "key": "triggerMode",
+                  "value": "time"
+                }
+              ]
+            },
+            {
+              "key": "commandMin",
+              "label": "最少触发命令数",
+              "type": "number",
+              "min": 1,
+              "precision": 0,
+              "required": true,
+              "visibleWhenAll": [
+                {
+                  "key": "triggerMode",
+                  "value": "commands"
+                }
+              ]
+            },
+            {
+              "key": "commandMax",
+              "label": "最多触发命令数",
+              "type": "number",
+              "min": 1,
+              "precision": 0,
+              "required": true,
+              "visibleWhenAll": [
+                {
+                  "key": "triggerMode",
+                  "value": "commands"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "program",
+      "label": "编程命令",
+      "commands": [
+        {
+          "type": "setVariable",
+          "label": "设置变量",
+          "fields": [
+            {
+              "key": "source",
+              "label": "来源",
+              "type": "select",
+              "options": [
+                {
+                  "value": "literal",
+                  "label": "固定值"
+                },
+                {
+                  "value": "command",
+                  "label": "即时命令结果"
+                },
+                {
+                  "value": "variable",
+                  "label": "其它变量"
+                },
+                {
+                  "value": "lastResult",
+                  "label": "上一条命令结果"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "name",
+              "label": "变量名",
+              "type": "variable",
+              "allowCreate": true,
+              "placeholder": "输入或选择变量名，例如 xPos",
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+              "patternMessage": "变量名只能包含字母、数字和下划线，且不能以数字开头",
+              "required": true
+            },
+            {
+              "key": "literal",
+              "label": "固定值",
+              "type": "text",
+              "placeholder": "支持 123、true、false 或普通文本",
+              "showLiteralType": true,
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "literal"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "variable",
+              "label": "来源变量名",
+              "type": "variable",
+              "placeholder": "搜索或选择变量名",
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+              "patternMessage": "变量名只能包含字母、数字和下划线，且不能以数字开头",
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "variable"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "command",
+              "label": "即时查询命令",
+              "type": "select",
+              "options": [
+                {
+                  "value": "getMouseX",
+                  "label": "获取鼠标 X 坐标"
+                },
+                {
+                  "value": "getMouseY",
+                  "label": "获取鼠标 Y 坐标"
+                },
+                {
+                  "value": "getCapsLock",
+                  "label": "查询 CapsLock 状态"
+                },
+                {
+                  "value": "getNumLock",
+                  "label": "查询 NumLock 状态"
+                },
+                {
+                  "value": "isKeyPressed",
+                  "label": "查询按键是否按下"
+                },
+                {
+                  "value": "isMouseButtonPressed",
+                  "label": "查询鼠标键是否按下"
+                },
+                {
+                  "value": "getPixelColor",
+                  "label": "取点颜色"
+                },
+                {
+                  "value": "getRelativePixelColor",
+                  "label": "相对取点颜色"
+                },
+                {
+                  "value": "isScriptExists",
+                  "label": "查询脚本是否存在"
+                },
+                {
+                  "value": "isProgramRunning",
+                  "label": "查询程序是否已启动"
+                },
+                {
+                  "value": "getWindowBase",
+                  "label": "获取窗口基点"
+                }
+              ],
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "key",
+              "label": "查询按键",
+              "type": "key",
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "in": [
+                    "isKeyPressed"
+                  ]
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "mbtn",
+              "label": "查询鼠标键",
+              "type": "mouseButton",
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "in": [
+                    "isMouseButtonPressed"
+                  ]
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "coordSource",
+              "label": "取色坐标来源",
+              "type": "select",
+              "options": [
+                {
+                  "value": "literal",
+                  "label": "固定坐标"
+                },
+                {
+                  "value": "variable",
+                  "label": "变量"
+                }
+              ],
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "in": [
+                    "getPixelColor",
+                    "getRelativePixelColor"
+                  ]
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "coordX",
+              "label": "X 坐标",
+              "type": "number",
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "in": [
+                    "getPixelColor",
+                    "getRelativePixelColor"
+                  ]
+                },
+                {
+                  "key": "coordSource",
+                  "value": "literal"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "coordY",
+              "label": "Y 坐标",
+              "type": "number",
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "in": [
+                    "getPixelColor",
+                    "getRelativePixelColor"
+                  ]
+                },
+                {
+                  "key": "coordSource",
+                  "value": "literal"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "coordVariable",
+              "label": "变量名",
+              "type": "variable",
+              "placeholder": "搜索或选择变量名",
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+              "patternMessage": "变量名只能包含字母、数字和下划线，且不能以数字开头",
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "in": [
+                    "getPixelColor",
+                    "getRelativePixelColor"
+                  ]
+                },
+                {
+                  "key": "coordSource",
+                  "value": "variable"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "windowName",
+              "label": "目标窗口",
+              "type": "windowSelect",
+              "required": true,
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "value": "getWindowBase"
+                }
+              ]
+            },
+            {
+              "key": "scriptId",
+              "label": "要查询的脚本",
+              "type": "scriptSelect",
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "value": "isScriptExists"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "programPath",
+              "label": "程序路径或进程名",
+              "type": "text",
+              "placeholder": "例如 C:\\...\\app.exe、快捷方式 .lnk 或 notepad.exe",
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "value": "isProgramRunning"
+                }
+              ],
+              "required": true
+            }
+          ]
+        },
+        {
+          "type": "setParam",
+          "label": "设置形参",
+          "hint": "在函数脚本中声明形参及未传入时的默认值：被其它脚本用「调用其它脚本」调用时，若调用方传入了同名实参则直接使用传入值并忽略这里的来源，未传入时按这里的来源得到默认值；函数脚本直接启动运行时按默认值生效，在普通脚本中执行等同于设置变量。",
+          "fields": [
+            {
+              "key": "source",
+              "label": "默认值来源",
+              "type": "select",
+              "options": [
+                {
+                  "value": "literal",
+                  "label": "固定值"
+                },
+                {
+                  "value": "command",
+                  "label": "即时命令结果"
+                },
+                {
+                  "value": "variable",
+                  "label": "其它变量"
+                },
+                {
+                  "value": "lastResult",
+                  "label": "上一条命令结果"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "name",
+              "label": "形参名",
+              "type": "variable",
+              "allowCreate": true,
+              "placeholder": "输入或选择形参名，例如 count",
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+              "patternMessage": "变量名只能包含字母、数字和下划线，且不能以数字开头",
+              "required": true
+            },
+            {
+              "key": "literal",
+              "label": "默认值（固定值）",
+              "type": "text",
+              "placeholder": "支持 123、true、false 或普通文本",
+              "showLiteralType": true,
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "literal"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "variable",
+              "label": "默认值来源变量名",
+              "type": "variable",
+              "placeholder": "搜索或选择变量名",
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+              "patternMessage": "变量名只能包含字母、数字和下划线，且不能以数字开头",
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "variable"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "command",
+              "label": "默认值即时查询命令",
+              "type": "select",
+              "options": [
+                {
+                  "value": "getMouseX",
+                  "label": "获取鼠标 X 坐标"
+                },
+                {
+                  "value": "getMouseY",
+                  "label": "获取鼠标 Y 坐标"
+                },
+                {
+                  "value": "getCapsLock",
+                  "label": "查询 CapsLock 状态"
+                },
+                {
+                  "value": "getNumLock",
+                  "label": "查询 NumLock 状态"
+                },
+                {
+                  "value": "isKeyPressed",
+                  "label": "查询按键是否按下"
+                },
+                {
+                  "value": "isMouseButtonPressed",
+                  "label": "查询鼠标键是否按下"
+                },
+                {
+                  "value": "getPixelColor",
+                  "label": "取点颜色"
+                },
+                {
+                  "value": "getRelativePixelColor",
+                  "label": "相对取点颜色"
+                },
+                {
+                  "value": "isScriptExists",
+                  "label": "查询脚本是否存在"
+                },
+                {
+                  "value": "isProgramRunning",
+                  "label": "查询程序是否已启动"
+                },
+                {
+                  "value": "getWindowBase",
+                  "label": "获取窗口基点"
+                }
+              ],
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "key",
+              "label": "查询按键",
+              "type": "key",
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "in": [
+                    "isKeyPressed"
+                  ]
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "mbtn",
+              "label": "查询鼠标键",
+              "type": "mouseButton",
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "in": [
+                    "isMouseButtonPressed"
+                  ]
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "coordSource",
+              "label": "取色坐标来源",
+              "type": "select",
+              "options": [
+                {
+                  "value": "literal",
+                  "label": "固定坐标"
+                },
+                {
+                  "value": "variable",
+                  "label": "变量"
+                }
+              ],
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "in": [
+                    "getPixelColor",
+                    "getRelativePixelColor"
+                  ]
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "coordX",
+              "label": "X 坐标",
+              "type": "number",
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "in": [
+                    "getPixelColor",
+                    "getRelativePixelColor"
+                  ]
+                },
+                {
+                  "key": "coordSource",
+                  "value": "literal"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "coordY",
+              "label": "Y 坐标",
+              "type": "number",
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "in": [
+                    "getPixelColor",
+                    "getRelativePixelColor"
+                  ]
+                },
+                {
+                  "key": "coordSource",
+                  "value": "literal"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "coordVariable",
+              "label": "变量名",
+              "type": "variable",
+              "placeholder": "搜索或选择变量名",
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+              "patternMessage": "变量名只能包含字母、数字和下划线，且不能以数字开头",
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "in": [
+                    "getPixelColor",
+                    "getRelativePixelColor"
+                  ]
+                },
+                {
+                  "key": "coordSource",
+                  "value": "variable"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "windowName",
+              "label": "目标窗口",
+              "type": "windowSelect",
+              "required": true,
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "value": "getWindowBase"
+                }
+              ]
+            },
+            {
+              "key": "scriptId",
+              "label": "要查询的脚本",
+              "type": "scriptSelect",
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "value": "isScriptExists"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "programPath",
+              "label": "程序路径或进程名",
+              "type": "text",
+              "placeholder": "例如 C:\\...\\app.exe、快捷方式 .lnk 或 notepad.exe",
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "value": "isProgramRunning"
+                }
+              ],
+              "required": true
+            }
+          ]
+        },
+        {
+          "type": "isScriptExists",
+          "label": "查询脚本是否存在",
+          "hint": "按所选脚本查询它当前是否仍存在于脚本列表中（结果为 true / false）。脚本按 ID 匹配：脚本被删除后返回 false，改名不影响结果。可在条件、switch 匹配值以及「设置变量 / 返回」的即时查询命令中使用。",
+          "fields": [
+            {
+              "key": "scriptId",
+              "label": "要查询的脚本",
+              "type": "scriptSelect",
+              "required": true
+            }
+          ]
+        },
+        {
+          "type": "callScript",
+          "label": "调用其它脚本",
+          "hint": "运行期调用一个函数脚本（非宏展开）：执行被调用脚本的命令，并把其「返回」命令的值作为本次命令结果（写入上一条命令结果）；未执行返回命令时结果为 null。每次调用拥有独立变量，可在参数弹窗中为函数脚本声明的形参赋值（不传的形参使用函数脚本内默认值）。仅能调用脚本类型为「函数脚本」的脚本，支持函数脚本嵌套调用（最多 64 层）；被调用脚本不存在或不是函数脚本时命令报错并中止。",
+          "fields": [
+            {
+              "key": "scriptId",
+              "label": "函数脚本",
+              "type": "scriptSelect",
+              "functionOnly": true,
+              "required": true
+            }
+          ]
+        },
+        {
+          "type": "if",
+          "label": "if",
+          "hint": "条件成立时执行“条件成立时命令块”。子命令块会显示在主界面的该命令下方，可继续嵌套。",
+          "fields": [
+            {
+              "key": "leftSource",
+              "label": "左值来源",
+              "type": "select",
+              "options": [
+                {
+                  "value": "literal",
+                  "label": "固定值"
+                },
+                {
+                  "value": "command",
+                  "label": "即时命令结果"
+                },
+                {
+                  "value": "variable",
+                  "label": "其它变量"
+                },
+                {
+                  "value": "lastResult",
+                  "label": "上一条命令结果"
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftLiteral",
+              "label": "左值",
+              "type": "text",
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "literal"
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftVariable",
+              "label": "左值变量名",
+              "type": "variable",
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+              "patternMessage": "变量名只能包含字母、数字和下划线，且不能以数字开头",
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "variable"
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftCommand",
+              "label": "左值查询命令",
+              "type": "select",
+              "options": [
+                {
+                  "value": "getMouseX",
+                  "label": "获取鼠标 X 坐标"
+                },
+                {
+                  "value": "getMouseY",
+                  "label": "获取鼠标 Y 坐标"
+                },
+                {
+                  "value": "getCapsLock",
+                  "label": "查询 CapsLock 状态"
+                },
+                {
+                  "value": "getNumLock",
+                  "label": "查询 NumLock 状态"
+                },
+                {
+                  "value": "isKeyPressed",
+                  "label": "查询按键是否按下"
+                },
+                {
+                  "value": "isMouseButtonPressed",
+                  "label": "查询鼠标键是否按下"
+                },
+                {
+                  "value": "getPixelColor",
+                  "label": "取点颜色"
+                },
+                {
+                  "value": "getRelativePixelColor",
+                  "label": "相对取点颜色"
+                },
+                {
+                  "value": "isScriptExists",
+                  "label": "查询脚本是否存在"
+                },
+                {
+                  "value": "isProgramRunning",
+                  "label": "查询程序是否已启动"
+                }
+              ],
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftKey",
+              "label": "左值按键",
+              "type": "key",
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "in": [
+                    "isKeyPressed"
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftMbtn",
+              "label": "左值鼠标键",
+              "type": "mouseButton",
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "in": [
+                    "isMouseButtonPressed"
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftCoordSource",
+              "label": "取色坐标来源",
+              "type": "select",
+              "options": [
+                {
+                  "value": "literal",
+                  "label": "固定坐标"
+                },
+                {
+                  "value": "variable",
+                  "label": "变量"
+                }
+              ],
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "in": [
+                    "getPixelColor",
+                    "getRelativePixelColor"
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftCoordX",
+              "label": "X 坐标",
+              "type": "number",
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "in": [
+                    "getPixelColor",
+                    "getRelativePixelColor"
+                  ]
+                },
+                {
+                  "key": "leftCoordSource",
+                  "value": "literal"
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftCoordY",
+              "label": "Y 坐标",
+              "type": "number",
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "in": [
+                    "getPixelColor",
+                    "getRelativePixelColor"
+                  ]
+                },
+                {
+                  "key": "leftCoordSource",
+                  "value": "literal"
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftCoordVariable",
+              "label": "变量名",
+              "type": "variable",
+              "placeholder": "搜索或选择变量名",
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+              "patternMessage": "变量名只能包含字母、数字和下划线，且不能以数字开头",
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "in": [
+                    "getPixelColor",
+                    "getRelativePixelColor"
+                  ]
+                },
+                {
+                  "key": "leftCoordSource",
+                  "value": "variable"
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftScriptId",
+              "label": "要查询的脚本",
+              "type": "scriptSelect",
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "value": "isScriptExists"
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftProgramPath",
+              "label": "程序路径或进程名",
+              "type": "text",
+              "placeholder": "例如 C:\\...\\app.exe、快捷方式 .lnk 或 notepad.exe",
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "value": "isProgramRunning"
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "operator",
+              "label": "比较方式",
+              "type": "select",
+              "options": [
+                {
+                  "value": "==",
+                  "label": "等于(==)"
+                },
+                {
+                  "value": "!=",
+                  "label": "不等于(!=)"
+                },
+                {
+                  "value": "===",
+                  "label": "等于(===)"
+                },
+                {
+                  "value": "!==",
+                  "label": "不等于(!==)"
+                },
+                {
+                  "value": "colorEquals",
+                  "label": "颜色相等"
+                },
+                {
+                  "value": "colorNotEquals",
+                  "label": "颜色不等"
+                },
+                {
+                  "value": "colorSimilar",
+                  "label": "颜色相似"
+                },
+                {
+                  "value": "colorNotSimilar",
+                  "label": "颜色不似"
+                },
+                {
+                  "value": "pointEquals",
+                  "label": "坐标相等"
+                },
+                {
+                  "value": "pointNotEquals",
+                  "label": "坐标不等"
+                },
+                {
+                  "value": ">",
+                  "label": "大于"
+                },
+                {
+                  "value": ">=",
+                  "label": "大于等于"
+                },
+                {
+                  "value": "<",
+                  "label": "小于"
+                },
+                {
+                  "value": "<=",
+                  "label": "小于等于"
+                },
+                {
+                  "value": "isTrue",
+                  "label": "为真"
+                },
+                {
+                  "value": "isFalse",
+                  "label": "为假"
+                },
+                {
+                  "value": "contains",
+                  "label": "包含"
+                }
+              ],
+              "required": true,
+              "column": "operator"
+            },
+            {
+              "key": "tolerance",
+              "label": "颜色容差",
+              "type": "number",
+              "visibleWhenAll": [
+                {
+                  "key": "operator",
+                  "in": [
+                    "colorSimilar",
+                    "colorNotSimilar"
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "operator"
+            },
+            {
+              "key": "rightSource",
+              "label": "右值来源",
+              "type": "select",
+              "options": [
+                {
+                  "value": "literal",
+                  "label": "固定值"
+                },
+                {
+                  "value": "command",
+                  "label": "即时命令结果"
+                },
+                {
+                  "value": "variable",
+                  "label": "其它变量"
+                },
+                {
+                  "value": "lastResult",
+                  "label": "上一条命令结果"
+                }
+              ],
+              "visibleWhenAll": [
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightLiteral",
+              "label": "右值",
+              "type": "text",
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "literal"
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightVariable",
+              "label": "右值变量名",
+              "type": "variable",
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+              "patternMessage": "变量名只能包含字母、数字和下划线，且不能以数字开头",
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "variable"
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightCommand",
+              "label": "右值查询命令",
+              "type": "select",
+              "options": [
+                {
+                  "value": "getMouseX",
+                  "label": "获取鼠标 X 坐标"
+                },
+                {
+                  "value": "getMouseY",
+                  "label": "获取鼠标 Y 坐标"
+                },
+                {
+                  "value": "getCapsLock",
+                  "label": "查询 CapsLock 状态"
+                },
+                {
+                  "value": "getNumLock",
+                  "label": "查询 NumLock 状态"
+                },
+                {
+                  "value": "isKeyPressed",
+                  "label": "查询按键是否按下"
+                },
+                {
+                  "value": "isMouseButtonPressed",
+                  "label": "查询鼠标键是否按下"
+                },
+                {
+                  "value": "getPixelColor",
+                  "label": "取点颜色"
+                },
+                {
+                  "value": "getRelativePixelColor",
+                  "label": "相对取点颜色"
+                },
+                {
+                  "value": "isScriptExists",
+                  "label": "查询脚本是否存在"
+                },
+                {
+                  "value": "isProgramRunning",
+                  "label": "查询程序是否已启动"
+                }
+              ],
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightKey",
+              "label": "右值按键",
+              "type": "key",
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "rightCommand",
+                  "in": [
+                    "isKeyPressed"
+                  ]
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightMbtn",
+              "label": "右值鼠标键",
+              "type": "mouseButton",
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "rightCommand",
+                  "in": [
+                    "isMouseButtonPressed"
+                  ]
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightCoordSource",
+              "label": "取色坐标来源",
+              "type": "select",
+              "options": [
+                {
+                  "value": "literal",
+                  "label": "固定坐标"
+                },
+                {
+                  "value": "variable",
+                  "label": "变量"
+                }
+              ],
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "rightCommand",
+                  "in": [
+                    "getPixelColor",
+                    "getRelativePixelColor"
+                  ]
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightCoordX",
+              "label": "X 坐标",
+              "type": "number",
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "rightCommand",
+                  "in": [
+                    "getPixelColor",
+                    "getRelativePixelColor"
+                  ]
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                },
+                {
+                  "key": "rightCoordSource",
+                  "value": "literal"
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightCoordY",
+              "label": "Y 坐标",
+              "type": "number",
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "rightCommand",
+                  "in": [
+                    "getPixelColor",
+                    "getRelativePixelColor"
+                  ]
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                },
+                {
+                  "key": "rightCoordSource",
+                  "value": "literal"
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightCoordVariable",
+              "label": "变量名",
+              "type": "variable",
+              "placeholder": "搜索或选择变量名",
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+              "patternMessage": "变量名只能包含字母、数字和下划线，且不能以数字开头",
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "rightCommand",
+                  "in": [
+                    "getPixelColor",
+                    "getRelativePixelColor"
+                  ]
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                },
+                {
+                  "key": "rightCoordSource",
+                  "value": "variable"
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightScriptId",
+              "label": "要查询的脚本",
+              "type": "scriptSelect",
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                },
+                {
+                  "key": "rightCommand",
+                  "value": "isScriptExists"
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightProgramPath",
+              "label": "程序路径或进程名",
+              "type": "text",
+              "placeholder": "例如 C:\\...\\app.exe、快捷方式 .lnk 或 notepad.exe",
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                },
+                {
+                  "key": "rightCommand",
+                  "value": "isProgramRunning"
+                }
+              ],
+              "required": true,
+              "column": "right"
+            }
+          ]
+        },
+        {
+          "type": "ifElse",
+          "label": "if else",
+          "hint": "条件成立时执行 thenCommands，否则执行 elseCommands。两个子命令块都显示在主界面该命令下方。",
+          "fields": [
+            {
+              "key": "leftSource",
+              "label": "左值来源",
+              "type": "select",
+              "options": [
+                {
+                  "value": "literal",
+                  "label": "固定值"
+                },
+                {
+                  "value": "command",
+                  "label": "即时命令结果"
+                },
+                {
+                  "value": "variable",
+                  "label": "其它变量"
+                },
+                {
+                  "value": "lastResult",
+                  "label": "上一条命令结果"
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftLiteral",
+              "label": "左值",
+              "type": "text",
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "literal"
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftVariable",
+              "label": "左值变量名",
+              "type": "variable",
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+              "patternMessage": "变量名只能包含字母、数字和下划线，且不能以数字开头",
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "variable"
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftCommand",
+              "label": "左值查询命令",
+              "type": "select",
+              "options": [
+                {
+                  "value": "getMouseX",
+                  "label": "获取鼠标 X 坐标"
+                },
+                {
+                  "value": "getMouseY",
+                  "label": "获取鼠标 Y 坐标"
+                },
+                {
+                  "value": "getCapsLock",
+                  "label": "查询 CapsLock 状态"
+                },
+                {
+                  "value": "getNumLock",
+                  "label": "查询 NumLock 状态"
+                },
+                {
+                  "value": "isKeyPressed",
+                  "label": "查询按键是否按下"
+                },
+                {
+                  "value": "isMouseButtonPressed",
+                  "label": "查询鼠标键是否按下"
+                },
+                {
+                  "value": "getPixelColor",
+                  "label": "取点颜色"
+                },
+                {
+                  "value": "getRelativePixelColor",
+                  "label": "相对取点颜色"
+                },
+                {
+                  "value": "isScriptExists",
+                  "label": "查询脚本是否存在"
+                },
+                {
+                  "value": "isProgramRunning",
+                  "label": "查询程序是否已启动"
+                }
+              ],
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftKey",
+              "label": "左值按键",
+              "type": "key",
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "in": [
+                    "isKeyPressed"
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftMbtn",
+              "label": "左值鼠标键",
+              "type": "mouseButton",
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "in": [
+                    "isMouseButtonPressed"
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftCoordSource",
+              "label": "取色坐标来源",
+              "type": "select",
+              "options": [
+                {
+                  "value": "literal",
+                  "label": "固定坐标"
+                },
+                {
+                  "value": "variable",
+                  "label": "变量"
+                }
+              ],
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "in": [
+                    "getPixelColor",
+                    "getRelativePixelColor"
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftCoordX",
+              "label": "X 坐标",
+              "type": "number",
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "in": [
+                    "getPixelColor",
+                    "getRelativePixelColor"
+                  ]
+                },
+                {
+                  "key": "leftCoordSource",
+                  "value": "literal"
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftCoordY",
+              "label": "Y 坐标",
+              "type": "number",
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "in": [
+                    "getPixelColor",
+                    "getRelativePixelColor"
+                  ]
+                },
+                {
+                  "key": "leftCoordSource",
+                  "value": "literal"
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftCoordVariable",
+              "label": "变量名",
+              "type": "variable",
+              "placeholder": "搜索或选择变量名",
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+              "patternMessage": "变量名只能包含字母、数字和下划线，且不能以数字开头",
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "in": [
+                    "getPixelColor",
+                    "getRelativePixelColor"
+                  ]
+                },
+                {
+                  "key": "leftCoordSource",
+                  "value": "variable"
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftScriptId",
+              "label": "要查询的脚本",
+              "type": "scriptSelect",
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "value": "isScriptExists"
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftProgramPath",
+              "label": "程序路径或进程名",
+              "type": "text",
+              "placeholder": "例如 C:\\...\\app.exe、快捷方式 .lnk 或 notepad.exe",
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "value": "isProgramRunning"
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "operator",
+              "label": "比较方式",
+              "type": "select",
+              "options": [
+                {
+                  "value": "==",
+                  "label": "等于(==)"
+                },
+                {
+                  "value": "!=",
+                  "label": "不等于(!=)"
+                },
+                {
+                  "value": "===",
+                  "label": "等于(===)"
+                },
+                {
+                  "value": "!==",
+                  "label": "不等于(!==)"
+                },
+                {
+                  "value": "colorEquals",
+                  "label": "颜色相等"
+                },
+                {
+                  "value": "colorNotEquals",
+                  "label": "颜色不等"
+                },
+                {
+                  "value": "colorSimilar",
+                  "label": "颜色相似"
+                },
+                {
+                  "value": "colorNotSimilar",
+                  "label": "颜色不似"
+                },
+                {
+                  "value": "pointEquals",
+                  "label": "坐标相等"
+                },
+                {
+                  "value": "pointNotEquals",
+                  "label": "坐标不等"
+                },
+                {
+                  "value": ">",
+                  "label": "大于"
+                },
+                {
+                  "value": ">=",
+                  "label": "大于等于"
+                },
+                {
+                  "value": "<",
+                  "label": "小于"
+                },
+                {
+                  "value": "<=",
+                  "label": "小于等于"
+                },
+                {
+                  "value": "isTrue",
+                  "label": "为真"
+                },
+                {
+                  "value": "isFalse",
+                  "label": "为假"
+                },
+                {
+                  "value": "contains",
+                  "label": "包含"
+                }
+              ],
+              "required": true,
+              "column": "operator"
+            },
+            {
+              "key": "tolerance",
+              "label": "颜色容差",
+              "type": "number",
+              "visibleWhenAll": [
+                {
+                  "key": "operator",
+                  "in": [
+                    "colorSimilar",
+                    "colorNotSimilar"
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "operator"
+            },
+            {
+              "key": "rightSource",
+              "label": "右值来源",
+              "type": "select",
+              "options": [
+                {
+                  "value": "literal",
+                  "label": "固定值"
+                },
+                {
+                  "value": "command",
+                  "label": "即时命令结果"
+                },
+                {
+                  "value": "variable",
+                  "label": "其它变量"
+                },
+                {
+                  "value": "lastResult",
+                  "label": "上一条命令结果"
+                }
+              ],
+              "visibleWhenAll": [
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightLiteral",
+              "label": "右值",
+              "type": "text",
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "literal"
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightVariable",
+              "label": "右值变量名",
+              "type": "variable",
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+              "patternMessage": "变量名只能包含字母、数字和下划线，且不能以数字开头",
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "variable"
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightCommand",
+              "label": "右值查询命令",
+              "type": "select",
+              "options": [
+                {
+                  "value": "getMouseX",
+                  "label": "获取鼠标 X 坐标"
+                },
+                {
+                  "value": "getMouseY",
+                  "label": "获取鼠标 Y 坐标"
+                },
+                {
+                  "value": "getCapsLock",
+                  "label": "查询 CapsLock 状态"
+                },
+                {
+                  "value": "getNumLock",
+                  "label": "查询 NumLock 状态"
+                },
+                {
+                  "value": "isKeyPressed",
+                  "label": "查询按键是否按下"
+                },
+                {
+                  "value": "isMouseButtonPressed",
+                  "label": "查询鼠标键是否按下"
+                },
+                {
+                  "value": "getPixelColor",
+                  "label": "取点颜色"
+                },
+                {
+                  "value": "getRelativePixelColor",
+                  "label": "相对取点颜色"
+                },
+                {
+                  "value": "isScriptExists",
+                  "label": "查询脚本是否存在"
+                },
+                {
+                  "value": "isProgramRunning",
+                  "label": "查询程序是否已启动"
+                }
+              ],
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightKey",
+              "label": "右值按键",
+              "type": "key",
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "rightCommand",
+                  "in": [
+                    "isKeyPressed"
+                  ]
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightMbtn",
+              "label": "右值鼠标键",
+              "type": "mouseButton",
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "rightCommand",
+                  "in": [
+                    "isMouseButtonPressed"
+                  ]
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightCoordSource",
+              "label": "取色坐标来源",
+              "type": "select",
+              "options": [
+                {
+                  "value": "literal",
+                  "label": "固定坐标"
+                },
+                {
+                  "value": "variable",
+                  "label": "变量"
+                }
+              ],
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "rightCommand",
+                  "in": [
+                    "getPixelColor",
+                    "getRelativePixelColor"
+                  ]
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightCoordX",
+              "label": "X 坐标",
+              "type": "number",
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "rightCommand",
+                  "in": [
+                    "getPixelColor",
+                    "getRelativePixelColor"
+                  ]
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                },
+                {
+                  "key": "rightCoordSource",
+                  "value": "literal"
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightCoordY",
+              "label": "Y 坐标",
+              "type": "number",
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "rightCommand",
+                  "in": [
+                    "getPixelColor",
+                    "getRelativePixelColor"
+                  ]
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                },
+                {
+                  "key": "rightCoordSource",
+                  "value": "literal"
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightCoordVariable",
+              "label": "变量名",
+              "type": "variable",
+              "placeholder": "搜索或选择变量名",
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+              "patternMessage": "变量名只能包含字母、数字和下划线，且不能以数字开头",
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "rightCommand",
+                  "in": [
+                    "getPixelColor",
+                    "getRelativePixelColor"
+                  ]
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                },
+                {
+                  "key": "rightCoordSource",
+                  "value": "variable"
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightScriptId",
+              "label": "要查询的脚本",
+              "type": "scriptSelect",
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                },
+                {
+                  "key": "rightCommand",
+                  "value": "isScriptExists"
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightProgramPath",
+              "label": "程序路径或进程名",
+              "type": "text",
+              "placeholder": "例如 C:\\...\\app.exe、快捷方式 .lnk 或 notepad.exe",
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                },
+                {
+                  "key": "rightCommand",
+                  "value": "isProgramRunning"
+                }
+              ],
+              "required": true,
+              "column": "right"
+            }
+          ]
+        },
+        {
+          "type": "switch",
+          "label": "switch",
+          "hint": "计算“匹配值”，从上到下按宽松相等匹配各分支，命中后执行该分支命令块并跳出 switch（不穿透）；都不匹配时执行默认分支。分支可增删，子命令块显示在主界面该命令下方，可继续嵌套。",
+          "fields": [
+            {
+              "key": "expressionSource",
+              "label": "匹配值来源",
+              "type": "select",
+              "options": [
+                {
+                  "value": "literal",
+                  "label": "固定值"
+                },
+                {
+                  "value": "command",
+                  "label": "即时命令结果"
+                },
+                {
+                  "value": "variable",
+                  "label": "其它变量"
+                },
+                {
+                  "value": "lastResult",
+                  "label": "上一条命令结果"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "expressionLiteral",
+              "label": "匹配值",
+              "type": "text",
+              "visibleWhenAll": [
+                {
+                  "key": "expressionSource",
+                  "value": "literal"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "expressionVariable",
+              "label": "匹配值变量名",
+              "type": "variable",
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+              "patternMessage": "变量名只能包含字母、数字和下划线，且不能以数字开头",
+              "visibleWhenAll": [
+                {
+                  "key": "expressionSource",
+                  "value": "variable"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "expressionCommand",
+              "label": "匹配值查询命令",
+              "type": "select",
+              "options": [
+                {
+                  "value": "getMouseX",
+                  "label": "获取鼠标 X 坐标"
+                },
+                {
+                  "value": "getMouseY",
+                  "label": "获取鼠标 Y 坐标"
+                },
+                {
+                  "value": "getCapsLock",
+                  "label": "查询 CapsLock 状态"
+                },
+                {
+                  "value": "getNumLock",
+                  "label": "查询 NumLock 状态"
+                },
+                {
+                  "value": "isKeyPressed",
+                  "label": "查询按键是否按下"
+                },
+                {
+                  "value": "isMouseButtonPressed",
+                  "label": "查询鼠标键是否按下"
+                },
+                {
+                  "value": "getPixelColor",
+                  "label": "取点颜色"
+                },
+                {
+                  "value": "getRelativePixelColor",
+                  "label": "相对取点颜色"
+                },
+                {
+                  "value": "isScriptExists",
+                  "label": "查询脚本是否存在"
+                },
+                {
+                  "value": "isProgramRunning",
+                  "label": "查询程序是否已启动"
+                }
+              ],
+              "visibleWhenAll": [
+                {
+                  "key": "expressionSource",
+                  "value": "command"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "expressionKey",
+              "label": "查询按键",
+              "type": "key",
+              "visibleWhenAll": [
+                {
+                  "key": "expressionSource",
+                  "value": "command"
+                },
+                {
+                  "key": "expressionCommand",
+                  "in": [
+                    "isKeyPressed"
+                  ]
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "expressionMbtn",
+              "label": "查询鼠标键",
+              "type": "mouseButton",
+              "visibleWhenAll": [
+                {
+                  "key": "expressionSource",
+                  "value": "command"
+                },
+                {
+                  "key": "expressionCommand",
+                  "in": [
+                    "isMouseButtonPressed"
+                  ]
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "expressionCoordSource",
+              "label": "取色坐标来源",
+              "type": "select",
+              "options": [
+                {
+                  "value": "literal",
+                  "label": "固定坐标"
+                },
+                {
+                  "value": "variable",
+                  "label": "变量"
+                }
+              ],
+              "visibleWhenAll": [
+                {
+                  "key": "expressionSource",
+                  "value": "command"
+                },
+                {
+                  "key": "expressionCommand",
+                  "in": [
+                    "getPixelColor",
+                    "getRelativePixelColor"
+                  ]
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "expressionCoordX",
+              "label": "X 坐标",
+              "type": "number",
+              "visibleWhenAll": [
+                {
+                  "key": "expressionSource",
+                  "value": "command"
+                },
+                {
+                  "key": "expressionCommand",
+                  "in": [
+                    "getPixelColor",
+                    "getRelativePixelColor"
+                  ]
+                },
+                {
+                  "key": "expressionCoordSource",
+                  "value": "literal"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "expressionCoordY",
+              "label": "Y 坐标",
+              "type": "number",
+              "visibleWhenAll": [
+                {
+                  "key": "expressionSource",
+                  "value": "command"
+                },
+                {
+                  "key": "expressionCommand",
+                  "in": [
+                    "getPixelColor",
+                    "getRelativePixelColor"
+                  ]
+                },
+                {
+                  "key": "expressionCoordSource",
+                  "value": "literal"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "expressionCoordVariable",
+              "label": "变量名",
+              "type": "variable",
+              "placeholder": "搜索或选择变量名",
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+              "patternMessage": "变量名只能包含字母、数字和下划线，且不能以数字开头",
+              "visibleWhenAll": [
+                {
+                  "key": "expressionSource",
+                  "value": "command"
+                },
+                {
+                  "key": "expressionCommand",
+                  "in": [
+                    "getPixelColor",
+                    "getRelativePixelColor"
+                  ]
+                },
+                {
+                  "key": "expressionCoordSource",
+                  "value": "variable"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "expressionScriptId",
+              "label": "要查询的脚本",
+              "type": "scriptSelect",
+              "visibleWhenAll": [
+                {
+                  "key": "expressionSource",
+                  "value": "command"
+                },
+                {
+                  "key": "expressionCommand",
+                  "value": "isScriptExists"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "expressionProgramPath",
+              "label": "程序路径或进程名",
+              "type": "text",
+              "placeholder": "例如 C:\\...\\app.exe、快捷方式 .lnk 或 notepad.exe",
+              "visibleWhenAll": [
+                {
+                  "key": "expressionSource",
+                  "value": "command"
+                },
+                {
+                  "key": "expressionCommand",
+                  "value": "isProgramRunning"
+                }
+              ],
+              "required": true
+            }
+          ]
+        },
+        {
+          "type": "while",
+          "label": "while",
+          "hint": "每轮先判断条件，成立时执行“循环体”。需要实时查询请用“即时命令结果”；可用“跳出循环”和“继续下一轮”控制流程。每轮可设置“每次循环等待时间”（随机区间毫秒，默认 50~50，设为 0 不等待），用于防止忘记在循环体内添加等待命令导致空转阻塞；该等待在条件成立后、执行循环体前进行，不改变上一条命令结果，可被停止。",
+          "fields": [
+            {
+              "key": "leftSource",
+              "label": "左值来源",
+              "type": "select",
+              "options": [
+                {
+                  "value": "literal",
+                  "label": "固定值"
+                },
+                {
+                  "value": "command",
+                  "label": "即时命令结果"
+                },
+                {
+                  "value": "variable",
+                  "label": "其它变量"
+                },
+                {
+                  "value": "lastResult",
+                  "label": "上一条命令结果"
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftLiteral",
+              "label": "左值",
+              "type": "text",
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "literal"
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftVariable",
+              "label": "左值变量名",
+              "type": "variable",
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+              "patternMessage": "变量名只能包含字母、数字和下划线，且不能以数字开头",
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "variable"
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftCommand",
+              "label": "左值查询命令",
+              "type": "select",
+              "options": [
+                {
+                  "value": "getMouseX",
+                  "label": "获取鼠标 X 坐标"
+                },
+                {
+                  "value": "getMouseY",
+                  "label": "获取鼠标 Y 坐标"
+                },
+                {
+                  "value": "getCapsLock",
+                  "label": "查询 CapsLock 状态"
+                },
+                {
+                  "value": "getNumLock",
+                  "label": "查询 NumLock 状态"
+                },
+                {
+                  "value": "isKeyPressed",
+                  "label": "查询按键是否按下"
+                },
+                {
+                  "value": "isMouseButtonPressed",
+                  "label": "查询鼠标键是否按下"
+                },
+                {
+                  "value": "getPixelColor",
+                  "label": "取点颜色"
+                },
+                {
+                  "value": "getRelativePixelColor",
+                  "label": "相对取点颜色"
+                },
+                {
+                  "value": "isScriptExists",
+                  "label": "查询脚本是否存在"
+                },
+                {
+                  "value": "isProgramRunning",
+                  "label": "查询程序是否已启动"
+                }
+              ],
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftKey",
+              "label": "左值按键",
+              "type": "key",
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "in": [
+                    "isKeyPressed"
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftMbtn",
+              "label": "左值鼠标键",
+              "type": "mouseButton",
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "in": [
+                    "isMouseButtonPressed"
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftCoordSource",
+              "label": "取色坐标来源",
+              "type": "select",
+              "options": [
+                {
+                  "value": "literal",
+                  "label": "固定坐标"
+                },
+                {
+                  "value": "variable",
+                  "label": "变量"
+                }
+              ],
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "in": [
+                    "getPixelColor",
+                    "getRelativePixelColor"
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftCoordX",
+              "label": "X 坐标",
+              "type": "number",
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "in": [
+                    "getPixelColor",
+                    "getRelativePixelColor"
+                  ]
+                },
+                {
+                  "key": "leftCoordSource",
+                  "value": "literal"
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftCoordY",
+              "label": "Y 坐标",
+              "type": "number",
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "in": [
+                    "getPixelColor",
+                    "getRelativePixelColor"
+                  ]
+                },
+                {
+                  "key": "leftCoordSource",
+                  "value": "literal"
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftCoordVariable",
+              "label": "变量名",
+              "type": "variable",
+              "placeholder": "搜索或选择变量名",
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+              "patternMessage": "变量名只能包含字母、数字和下划线，且不能以数字开头",
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "in": [
+                    "getPixelColor",
+                    "getRelativePixelColor"
+                  ]
+                },
+                {
+                  "key": "leftCoordSource",
+                  "value": "variable"
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftScriptId",
+              "label": "要查询的脚本",
+              "type": "scriptSelect",
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "value": "isScriptExists"
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftProgramPath",
+              "label": "程序路径或进程名",
+              "type": "text",
+              "placeholder": "例如 C:\\...\\app.exe、快捷方式 .lnk 或 notepad.exe",
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "value": "isProgramRunning"
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "operator",
+              "label": "比较方式",
+              "type": "select",
+              "options": [
+                {
+                  "value": "==",
+                  "label": "等于(==)"
+                },
+                {
+                  "value": "!=",
+                  "label": "不等于(!=)"
+                },
+                {
+                  "value": "===",
+                  "label": "等于(===)"
+                },
+                {
+                  "value": "!==",
+                  "label": "不等于(!==)"
+                },
+                {
+                  "value": "colorEquals",
+                  "label": "颜色相等"
+                },
+                {
+                  "value": "colorNotEquals",
+                  "label": "颜色不等"
+                },
+                {
+                  "value": "colorSimilar",
+                  "label": "颜色相似"
+                },
+                {
+                  "value": "colorNotSimilar",
+                  "label": "颜色不似"
+                },
+                {
+                  "value": "pointEquals",
+                  "label": "坐标相等"
+                },
+                {
+                  "value": "pointNotEquals",
+                  "label": "坐标不等"
+                },
+                {
+                  "value": ">",
+                  "label": "大于"
+                },
+                {
+                  "value": ">=",
+                  "label": "大于等于"
+                },
+                {
+                  "value": "<",
+                  "label": "小于"
+                },
+                {
+                  "value": "<=",
+                  "label": "小于等于"
+                },
+                {
+                  "value": "isTrue",
+                  "label": "为真"
+                },
+                {
+                  "value": "isFalse",
+                  "label": "为假"
+                },
+                {
+                  "value": "contains",
+                  "label": "包含"
+                }
+              ],
+              "required": true,
+              "column": "operator"
+            },
+            {
+              "key": "tolerance",
+              "label": "颜色容差",
+              "type": "number",
+              "visibleWhenAll": [
+                {
+                  "key": "operator",
+                  "in": [
+                    "colorSimilar",
+                    "colorNotSimilar"
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "operator"
+            },
+            {
+              "key": "rightSource",
+              "label": "右值来源",
+              "type": "select",
+              "options": [
+                {
+                  "value": "literal",
+                  "label": "固定值"
+                },
+                {
+                  "value": "command",
+                  "label": "即时命令结果"
+                },
+                {
+                  "value": "variable",
+                  "label": "其它变量"
+                },
+                {
+                  "value": "lastResult",
+                  "label": "上一条命令结果"
+                }
+              ],
+              "visibleWhenAll": [
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightLiteral",
+              "label": "右值",
+              "type": "text",
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "literal"
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightVariable",
+              "label": "右值变量名",
+              "type": "variable",
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+              "patternMessage": "变量名只能包含字母、数字和下划线，且不能以数字开头",
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "variable"
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightCommand",
+              "label": "右值查询命令",
+              "type": "select",
+              "options": [
+                {
+                  "value": "getMouseX",
+                  "label": "获取鼠标 X 坐标"
+                },
+                {
+                  "value": "getMouseY",
+                  "label": "获取鼠标 Y 坐标"
+                },
+                {
+                  "value": "getCapsLock",
+                  "label": "查询 CapsLock 状态"
+                },
+                {
+                  "value": "getNumLock",
+                  "label": "查询 NumLock 状态"
+                },
+                {
+                  "value": "isKeyPressed",
+                  "label": "查询按键是否按下"
+                },
+                {
+                  "value": "isMouseButtonPressed",
+                  "label": "查询鼠标键是否按下"
+                },
+                {
+                  "value": "getPixelColor",
+                  "label": "取点颜色"
+                },
+                {
+                  "value": "getRelativePixelColor",
+                  "label": "相对取点颜色"
+                },
+                {
+                  "value": "isScriptExists",
+                  "label": "查询脚本是否存在"
+                },
+                {
+                  "value": "isProgramRunning",
+                  "label": "查询程序是否已启动"
+                }
+              ],
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightKey",
+              "label": "右值按键",
+              "type": "key",
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "rightCommand",
+                  "in": [
+                    "isKeyPressed"
+                  ]
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightMbtn",
+              "label": "右值鼠标键",
+              "type": "mouseButton",
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "rightCommand",
+                  "in": [
+                    "isMouseButtonPressed"
+                  ]
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightCoordSource",
+              "label": "取色坐标来源",
+              "type": "select",
+              "options": [
+                {
+                  "value": "literal",
+                  "label": "固定坐标"
+                },
+                {
+                  "value": "variable",
+                  "label": "变量"
+                }
+              ],
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "rightCommand",
+                  "in": [
+                    "getPixelColor",
+                    "getRelativePixelColor"
+                  ]
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightCoordX",
+              "label": "X 坐标",
+              "type": "number",
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "rightCommand",
+                  "in": [
+                    "getPixelColor",
+                    "getRelativePixelColor"
+                  ]
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                },
+                {
+                  "key": "rightCoordSource",
+                  "value": "literal"
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightCoordY",
+              "label": "Y 坐标",
+              "type": "number",
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "rightCommand",
+                  "in": [
+                    "getPixelColor",
+                    "getRelativePixelColor"
+                  ]
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                },
+                {
+                  "key": "rightCoordSource",
+                  "value": "literal"
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightCoordVariable",
+              "label": "变量名",
+              "type": "variable",
+              "placeholder": "搜索或选择变量名",
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+              "patternMessage": "变量名只能包含字母、数字和下划线，且不能以数字开头",
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "rightCommand",
+                  "in": [
+                    "getPixelColor",
+                    "getRelativePixelColor"
+                  ]
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                },
+                {
+                  "key": "rightCoordSource",
+                  "value": "variable"
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightScriptId",
+              "label": "要查询的脚本",
+              "type": "scriptSelect",
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                },
+                {
+                  "key": "rightCommand",
+                  "value": "isScriptExists"
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightProgramPath",
+              "label": "程序路径或进程名",
+              "type": "text",
+              "placeholder": "例如 C:\\...\\app.exe、快捷方式 .lnk 或 notepad.exe",
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                },
+                {
+                  "key": "rightCommand",
+                  "value": "isProgramRunning"
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "loopLastResultWarning",
+              "type": "warning",
+              "label": "",
+              "message": "循环中谨慎使用“上一条命令结果”：每轮判断读取的是循环体最后一条命令的结果，而不是进入循环前那条命令的结果，容易误判或死循环。需要每次重新获取鼠标位置、按键状态时，请改用“即时命令结果”。",
+              "visibleWhenAny": [
+                {
+                  "key": "leftSource",
+                  "value": "lastResult"
+                },
+                {
+                  "key": "rightSource",
+                  "value": "lastResult"
+                }
+              ]
+            },
+            {
+              "key": "loopWaitMinMs",
+              "label": "每次循环等待最短时间（毫秒）",
+              "type": "number",
+              "min": 0,
+              "precision": 0,
+              "required": true
+            },
+            {
+              "key": "loopWaitMaxMs",
+              "label": "每次循环等待最长时间（毫秒）",
+              "type": "number",
+              "min": 0,
+              "precision": 0,
+              "required": true
+            }
+          ]
+        },
+        {
+          "type": "for",
+          "label": "for",
+          "hint": "从起始值开始按步长递增或递减，结束值不包含。计数变量会写入变量表，可在循环体内直接引用；支持“跳出循环”和“继续下一轮”。每轮可设置“每次循环等待时间”（随机区间毫秒，默认 50~50，设为 0 不等待），在确认本轮有效后、执行循环体前等待，可被停止。",
+          "fields": [
+            {
+              "key": "name",
+              "label": "计数变量名",
+              "type": "variable",
+              "allowCreate": true,
+              "placeholder": "输入或选择变量名，例如 i",
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+              "patternMessage": "变量名只能包含字母、数字和下划线，且不能以数字开头",
+              "required": true
+            },
+            {
+              "key": "start",
+              "label": "起始值（包含）",
+              "type": "number",
+              "required": true
+            },
+            {
+              "key": "end",
+              "label": "结束值（不包含）",
+              "type": "number",
+              "required": true
+            },
+            {
+              "key": "step",
+              "label": "步长",
+              "type": "number",
+              "notZero": true,
+              "required": true
+            },
+            {
+              "key": "loopWaitMinMs",
+              "label": "每次循环等待最短时间（毫秒）",
+              "type": "number",
+              "min": 0,
+              "precision": 0,
+              "required": true
+            },
+            {
+              "key": "loopWaitMaxMs",
+              "label": "每次循环等待最长时间（毫秒）",
+              "type": "number",
+              "min": 0,
+              "precision": 0,
+              "required": true
+            }
+          ]
+        },
+        {
+          "type": "break",
+          "label": "break",
+          "hint": "结束当前所在的最内层循环；在 switch 分支内则只跳出 switch 本身。",
+          "fields": []
+        },
+        {
+          "type": "continue",
+          "label": "continue",
+          "hint": "跳过本轮剩余命令，立即进入下一次循环，只能在循环的命令块中使用。",
+          "fields": []
+        },
+        {
+          "type": "return",
+          "label": "return",
+          "hint": "return：普通脚本立即结束整个脚本，跳过剩余命令与剩余循环；函数脚本结束本次调用并把返回值交给调用方（调用命令的结果即该值，写入调用方的上一条命令结果）；不选择返回值时返回空值。函数脚本被直接启动测试时等同于普通脚本立即结束。",
+          "fields": [
+            {
+              "key": "source",
+              "label": "返回值来源",
+              "type": "select",
+              "options": [
+                {
+                  "value": "none",
+                  "label": "不返回（空值）"
+                },
+                {
+                  "value": "literal",
+                  "label": "固定值"
+                },
+                {
+                  "value": "command",
+                  "label": "即时命令结果"
+                },
+                {
+                  "value": "variable",
+                  "label": "其它变量"
+                },
+                {
+                  "value": "lastResult",
+                  "label": "上一条命令结果"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "literal",
+              "label": "返回值",
+              "type": "text",
+              "placeholder": "支持 123、true、false 或普通文本",
+              "showLiteralType": true,
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "literal"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "variable",
+              "label": "返回值变量名",
+              "type": "variable",
+              "placeholder": "搜索或选择变量名",
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+              "patternMessage": "变量名只能包含字母、数字和下划线，且不能以数字开头",
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "variable"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "command",
+              "label": "返回值即时查询命令",
+              "type": "select",
+              "options": [
+                {
+                  "value": "getMouseX",
+                  "label": "获取鼠标 X 坐标"
+                },
+                {
+                  "value": "getMouseY",
+                  "label": "获取鼠标 Y 坐标"
+                },
+                {
+                  "value": "getCapsLock",
+                  "label": "查询 CapsLock 状态"
+                },
+                {
+                  "value": "getNumLock",
+                  "label": "查询 NumLock 状态"
+                },
+                {
+                  "value": "isKeyPressed",
+                  "label": "查询按键是否按下"
+                },
+                {
+                  "value": "isMouseButtonPressed",
+                  "label": "查询鼠标键是否按下"
+                },
+                {
+                  "value": "getPixelColor",
+                  "label": "取点颜色"
+                },
+                {
+                  "value": "getRelativePixelColor",
+                  "label": "相对取点颜色"
+                },
+                {
+                  "value": "isScriptExists",
+                  "label": "查询脚本是否存在"
+                },
+                {
+                  "value": "isProgramRunning",
+                  "label": "查询程序是否已启动"
+                },
+                {
+                  "value": "getWindowBase",
+                  "label": "获取窗口基点"
+                }
+              ],
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "key",
+              "label": "查询按键",
+              "type": "key",
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "in": [
+                    "isKeyPressed"
+                  ]
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "mbtn",
+              "label": "查询鼠标键",
+              "type": "mouseButton",
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "in": [
+                    "isMouseButtonPressed"
+                  ]
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "coordSource",
+              "label": "取色坐标来源",
+              "type": "select",
+              "options": [
+                {
+                  "value": "literal",
+                  "label": "固定坐标"
+                },
+                {
+                  "value": "variable",
+                  "label": "变量"
+                }
+              ],
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "in": [
+                    "getPixelColor",
+                    "getRelativePixelColor"
+                  ]
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "coordX",
+              "label": "X 坐标",
+              "type": "number",
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "in": [
+                    "getPixelColor",
+                    "getRelativePixelColor"
+                  ]
+                },
+                {
+                  "key": "coordSource",
+                  "value": "literal"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "coordY",
+              "label": "Y 坐标",
+              "type": "number",
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "in": [
+                    "getPixelColor",
+                    "getRelativePixelColor"
+                  ]
+                },
+                {
+                  "key": "coordSource",
+                  "value": "literal"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "coordVariable",
+              "label": "变量名",
+              "type": "variable",
+              "placeholder": "搜索或选择变量名",
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+              "patternMessage": "变量名只能包含字母、数字和下划线，且不能以数字开头",
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "in": [
+                    "getPixelColor",
+                    "getRelativePixelColor"
+                  ]
+                },
+                {
+                  "key": "coordSource",
+                  "value": "variable"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "windowName",
+              "label": "目标窗口",
+              "type": "windowSelect",
+              "required": true,
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "value": "getWindowBase"
+                }
+              ]
+            },
+            {
+              "key": "scriptId",
+              "label": "要查询的脚本",
+              "type": "scriptSelect",
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "value": "isScriptExists"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "programPath",
+              "label": "程序路径或进程名",
+              "type": "text",
+              "placeholder": "例如 C:\\...\\app.exe、快捷方式 .lnk 或 notepad.exe",
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "value": "isProgramRunning"
+                }
+              ],
+              "required": true
+            }
+          ]
+        },
+        {
+          "type": "comment",
+          "label": "注释",
+          "hint": "仅用于说明脚本：不执行任何操作、不改变上一条命令结果、不触发长等待统计，也不影响循环或返回。",
+          "fields": [
+            {
+              "key": "text",
+              "label": "注释内容",
+              "type": "textarea",
+              "placeholder": "输入注释说明，不会被执行"
+            }
+          ]
+        },
+        {
+          "type": "showInfo",
+          "label": "信息框",
+          "templateHint": true,
+          "fields": [
+            {
+              "key": "message",
+              "label": "信息内容",
+              "type": "textarea",
+              "templateField": true,
+              "required": true,
+              "placeholder": "可直接输入文字，也可插入 ${lastResult} 或 ${变量名}"
+            }
+          ]
+        },
+        {
+          "type": "showConfirm",
+          "label": "确认框",
+          "templateHint": true,
+          "fields": [
+            {
+              "key": "message",
+              "label": "确认信息",
+              "type": "textarea",
+              "templateField": true,
+              "required": true,
+              "placeholder": "可直接输入文字，也可插入 ${lastResult} 或 ${变量名}"
+            }
+          ]
+        },
+        {
+          "type": "showInput",
+          "label": "输入框",
+          "templateHint": true,
+          "fields": [
+            {
+              "key": "message",
+              "label": "提示信息",
+              "type": "textarea",
+              "templateField": true,
+              "required": true,
+              "placeholder": "可直接输入文字，也可插入 ${lastResult} 或 ${变量名}"
+            },
+            {
+              "key": "defaultValue",
+              "label": "默认值",
+              "type": "text",
+              "templateField": true,
+              "placeholder": "可留空，也支持变量插值"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "commandTypes": [
+    "keyPress",
+    "keyDown",
+    "keyUp",
+    "releaseAllKeys",
+    "inputString",
+    "mouseClick",
+    "mouseDown",
+    "mouseUp",
+    "releaseAllMouseButtons",
+    "moveMouseTo",
+    "moveMouseRelativeToBase",
+    "moveMouseRelative",
+    "mouseWheel",
+    "wait",
+    "isProgramRunning",
+    "launchProgram",
+    "getCapsLock",
+    "getNumLock",
+    "setCaseSensitive",
+    "isKeyPressed",
+    "setKeyDelay",
+    "setInputStringInterval",
+    "isMouseButtonPressed",
+    "getMouseX",
+    "getMouseY",
+    "getWindowBase",
+    "setBaseCoord",
+    "getPixelColor",
+    "getRelativePixelColor",
+    "setMouseButtonDelay",
+    "setMouseMovementDelay",
+    "setMouseMovementSpeed",
+    "setMouseMovementMode",
+    "setMouseJitter",
+    "setMouseOvershoot",
+    "setRandomLongRest",
+    "setVariable",
+    "setParam",
+    "isScriptExists",
+    "callScript",
+    "if",
+    "ifElse",
+    "switch",
+    "while",
+    "for",
+    "break",
+    "continue",
+    "return",
+    "comment",
+    "showInfo",
+    "showConfirm",
+    "showInput"
+  ],
+  "defaults": {
+    "keyPress": {
+      "key": 65
+    },
+    "keyDown": {
+      "key": 65
+    },
+    "keyUp": {
+      "key": 65
+    },
+    "releaseAllKeys": {},
+    "inputString": {
+      "str": ""
+    },
+    "mouseClick": {
+      "mbtn": 1
+    },
+    "mouseDown": {
+      "mbtn": 1
+    },
+    "mouseUp": {
+      "mbtn": 1
+    },
+    "releaseAllMouseButtons": {},
+    "moveMouseTo": {
+      "coordSource": "literal",
+      "x": 0,
+      "y": 0,
+      "coordVariable": "",
+      "coordObject": ""
+    },
+    "moveMouseRelativeToBase": {
+      "coordSource": "literal",
+      "x": 0,
+      "y": 0,
+      "coordVariable": "",
+      "coordObject": ""
+    },
+    "moveMouseRelative": {
+      "coordSource": "literal",
+      "x": 0,
+      "y": 0,
+      "coordVariable": "",
+      "coordObject": ""
+    },
+    "mouseWheel": {
+      "z": 0
+    },
+    "wait": {
+      "minMs": 500,
+      "maxMs": 3000
+    },
+    "isProgramRunning": {
+      "programPath": ""
+    },
+    "launchProgram": {
+      "programPath": "",
+      "args": "",
+      "workingDir": ""
+    },
+    "getCapsLock": {},
+    "getNumLock": {},
+    "setCaseSensitive": {
+      "cs": 1
+    },
+    "isKeyPressed": {
+      "key": 65
+    },
+    "setKeyDelay": {
+      "mind": 30,
+      "maxd": 100
+    },
+    "setInputStringInterval": {
+      "mind": 60,
+      "maxd": 200
+    },
+    "isMouseButtonPressed": {
+      "mbtn": 1
+    },
+    "getMouseX": {},
+    "getMouseY": {},
+    "getWindowBase": {
+      "windowName": "",
+      "windowProcess": ""
+    },
+    "setBaseCoord": {
+      "coordSource": "literal",
+      "x": 0,
+      "y": 0,
+      "coordVariable": "",
+      "coordObject": ""
+    },
+    "getPixelColor": {
+      "coordSource": "literal",
+      "coordX": 0,
+      "coordY": 0,
+      "coordVariable": ""
+    },
+    "getRelativePixelColor": {
+      "coordSource": "literal",
+      "coordX": 0,
+      "coordY": 0,
+      "coordVariable": ""
+    },
+    "setMouseButtonDelay": {
+      "mind": 30,
+      "maxd": 100
+    },
+    "setMouseMovementDelay": {
+      "mind": 4,
+      "maxd": 8
+    },
+    "setMouseMovementSpeed": {
+      "speedvalue": 7
+    },
+    "setMouseMovementMode": {
+      "mode": 1
+    },
+    "setMouseJitter": {
+      "radius": 0
+    },
+    "setMouseOvershoot": {
+      "enabled": 1,
+      "minPx": 2,
+      "maxPx": 6
+    },
+    "setRandomLongRest": {
+      "triggerMode": "time",
+      "restMinMinutes": 3,
+      "restMaxMinutes": 8,
+      "timeMinMinutes": 15,
+      "timeMaxMinutes": 45,
+      "commandMin": 200,
+      "commandMax": 1000
+    },
+    "setVariable": {
+      "source": "literal",
+      "name": "",
+      "literal": "",
+      "variable": "",
+      "command": "getMouseX",
+      "key": 65,
+      "mbtn": 1,
+      "coordSource": "literal",
+      "coordX": 0,
+      "coordY": 0,
+      "coordVariable": "",
+      "windowName": "",
+      "scriptId": "",
+      "programPath": ""
+    },
+    "setParam": {
+      "source": "literal",
+      "name": "",
+      "literal": "",
+      "variable": "",
+      "command": "getMouseX",
+      "key": 65,
+      "mbtn": 1,
+      "coordSource": "literal",
+      "coordX": 0,
+      "coordY": 0,
+      "coordVariable": "",
+      "windowName": "",
+      "scriptId": "",
+      "programPath": ""
+    },
+    "isScriptExists": {
+      "scriptId": ""
+    },
+    "callScript": {
+      "scriptId": "",
+      "args": []
+    },
+    "if": {
+      "leftSource": "lastResult",
+      "leftLiteral": "",
+      "leftVariable": "",
+      "leftCommand": "getMouseX",
+      "leftKey": 65,
+      "leftMbtn": 1,
+      "leftCoordSource": "literal",
+      "leftCoordX": 0,
+      "leftCoordY": 0,
+      "leftCoordVariable": "",
+      "leftScriptId": "",
+      "leftProgramPath": "",
+      "operator": "==",
+      "tolerance": 10,
+      "rightSource": "literal",
+      "rightLiteral": "",
+      "rightVariable": "",
+      "rightCommand": "getMouseX",
+      "rightKey": 65,
+      "rightMbtn": 1,
+      "rightCoordSource": "literal",
+      "rightCoordX": 0,
+      "rightCoordY": 0,
+      "rightCoordVariable": "",
+      "rightScriptId": "",
+      "rightProgramPath": ""
+    },
+    "ifElse": {
+      "leftSource": "lastResult",
+      "leftLiteral": "",
+      "leftVariable": "",
+      "leftCommand": "getMouseX",
+      "leftKey": 65,
+      "leftMbtn": 1,
+      "leftCoordSource": "literal",
+      "leftCoordX": 0,
+      "leftCoordY": 0,
+      "leftCoordVariable": "",
+      "leftScriptId": "",
+      "leftProgramPath": "",
+      "operator": "==",
+      "tolerance": 10,
+      "rightSource": "literal",
+      "rightLiteral": "",
+      "rightVariable": "",
+      "rightCommand": "getMouseX",
+      "rightKey": 65,
+      "rightMbtn": 1,
+      "rightCoordSource": "literal",
+      "rightCoordX": 0,
+      "rightCoordY": 0,
+      "rightCoordVariable": "",
+      "rightScriptId": "",
+      "rightProgramPath": ""
+    },
+    "switch": {
+      "expressionSource": "lastResult",
+      "expressionLiteral": "",
+      "expressionVariable": "",
+      "expressionCommand": "getMouseX",
+      "expressionKey": 65,
+      "expressionMbtn": 1,
+      "expressionCoordSource": "literal",
+      "expressionCoordX": 0,
+      "expressionCoordY": 0,
+      "expressionCoordVariable": "",
+      "expressionScriptId": "",
+      "expressionProgramPath": ""
+    },
+    "while": {
+      "leftSource": "command",
+      "leftLiteral": "",
+      "leftVariable": "",
+      "leftCommand": "getMouseX",
+      "leftKey": 65,
+      "leftMbtn": 1,
+      "leftCoordSource": "literal",
+      "leftCoordX": 0,
+      "leftCoordY": 0,
+      "leftCoordVariable": "",
+      "leftScriptId": "",
+      "leftProgramPath": "",
+      "operator": "<",
+      "tolerance": 10,
+      "rightSource": "literal",
+      "rightLiteral": "1000",
+      "rightVariable": "",
+      "rightCommand": "getMouseX",
+      "rightKey": 65,
+      "rightMbtn": 1,
+      "rightCoordSource": "literal",
+      "rightCoordX": 0,
+      "rightCoordY": 0,
+      "rightCoordVariable": "",
+      "rightScriptId": "",
+      "rightProgramPath": "",
+      "loopLastResultWarning": 0,
+      "loopWaitMinMs": 50,
+      "loopWaitMaxMs": 50
+    },
+    "for": {
+      "name": "i",
+      "start": 0,
+      "end": 10,
+      "step": 1,
+      "loopWaitMinMs": 50,
+      "loopWaitMaxMs": 50
+    },
+    "break": {},
+    "continue": {},
+    "return": {
+      "source": "none",
+      "literal": "",
+      "variable": "",
+      "command": "getMouseX",
+      "key": 65,
+      "mbtn": 1,
+      "coordSource": "literal",
+      "coordX": 0,
+      "coordY": 0,
+      "coordVariable": "",
+      "windowName": "",
+      "scriptId": "",
+      "programPath": ""
+    },
+    "comment": {
+      "text": ""
+    },
+    "showInfo": {
+      "message": ""
+    },
+    "showConfirm": {
+      "message": ""
+    },
+    "showInput": {
+      "message": "",
+      "defaultValue": ""
+    }
+  },
+  "branchTypes": [
+    "if",
+    "ifElse",
+    "switch",
+    "while",
+    "for",
+    "break",
+    "continue",
+    "return"
+  ],
+  "mouseMoveTypes": [
+    "moveMouseTo",
+    "moveMouseRelative",
+    "moveMouseRelativeToBase"
+  ],
+  "pixelColorTypes": [
+    "getPixelColor",
+    "getRelativePixelColor"
+  ]
+}

@@ -387,6 +387,7 @@ function createLogServer(options = {}) {
 
     return {
         push,
+        listSince,
         start,
         restart,
         stop,

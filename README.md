@@ -1,6 +1,6 @@
 # EasyKM
 
-基于 Electron 的键鼠自动化工具。C++ 层封装硬件 SDK、全局键鼠录制钩子与 Win32 备用实现，Electron 负责界面、脚本执行与进程管理。当前版本为 `3.6.0`，在 2.1.1 对齐 Win32 与 gbil 后端鼠键参数和移动轨迹行为的基础上，新增自定义脚本编程命令体系：变量、调试弹窗、判断、switch 分支、循环与条件即时查询，并提供取点取色、脚本编辑撤回/重做、变量名搜索选择、条件三栏布局等编辑体验；3.5.0 新增简洁/常规脚本界面、自启动与脚本存放目录设置、脚本导入导出，并进一步对齐 gbil 与 Win32 后端语义；3.6.0 新增取点取色目标窗口选择与窗口控制、窗口内坐标与相对取点颜色、鼠标移动模式与 Win32 轨迹对齐、全局窗口基点与落点偏移、获取窗口基点、贝塞尔过冲修正、等待随机延时、最长脚本运行时间与随机长等待，并改善高 DPI 坐标、长耗时移动停止与 gbil 贝塞尔水平移动的稳定性。
+基于 Electron 的键鼠自动化工具。C++ 层封装硬件 SDK、全局键鼠录制钩子与 Win32 备用实现，Electron 负责界面、脚本执行与进程管理。当前版本为 `3.6.0`，在 2.1.1 对齐 Win32 与 gbil 后端鼠键参数和移动轨迹行为的基础上，新增自定义脚本编程命令体系：变量、调试弹窗、判断、switch 分支、循环与条件即时查询，并提供取点取色、脚本编辑撤回/重做、变量名搜索选择、条件三栏布局等编辑体验；3.5.0 新增简洁/常规脚本界面、自启动与脚本存放目录设置、脚本导入导出，并进一步对齐 gbil 与 Win32 后端语义；3.6.0 新增取点取色目标窗口选择与窗口控制、窗口内坐标与相对取点颜色、鼠标移动模式与 Win32 轨迹对齐、全局窗口基点与落点偏移、获取窗口基点、贝塞尔过冲修正、等待随机延时、最长脚本运行时间与随机长等待，并改善高 DPI 坐标、长耗时移动停止与 gbil 贝塞尔水平移动的稳定性；同时新增以 `EasyKM.exe` 子命令形式提供的本机 CLI、仅本机可访问的随机端口控制接口，以及配套的 Agent Skill（`skills/easykm`）。
 
 ## 项目结构
 
@@ -11,18 +11,26 @@ vite.preload.config.mjs   preload Vite 构建配置（输出到 .vite/build/prel
 vite.renderer.config.mjs  渲染进程 Vite 配置（Vue3 + Ant Design Vue 按需引入）
 forge.config.js           Forge 配置：Vite 插件 + native 资源打包 + makers + fuses
 src/
-├── main.js              Electron 主进程：窗口、IPC 注册、模块装配
+├── main.js              Electron 主进程：窗口、IPC 注册、模块装配、CLI 模式分流与本地控制接口接入
 ├── preload.js           向渲染进程暴露 window.easykm API
 ├── main/
 │   ├── initEasyKM.js     C++ 子进程生命周期、JSON-RPC 与 native 事件订阅
 │   ├── baseScript.js     基础连点与自定义 AST 脚本的统一执行器
 │   ├── customScripts.js  自定义脚本文件存储、校验、CRUD 与导入导出
 │   ├── logServer.js      本地 HTTP 日志服务（内存记录 native 输入/输出并网页实时展示）
-│   └── recorder.js       录制事件转 AST（按下/释放、滚轮、定位、等待）
+│   ├── recorder.js       录制事件转 AST（按下/释放、滚轮、定位、等待）
+│   ├── cli.js            命令行入口（EasyKM.exe 子命令解析、JSON 输出、转发控制接口）
+│   ├── controlServer.js  本机控制接口服务端（127.0.0.1 随机端口 + control.json 令牌）
+│   ├── controlClient.js  本机控制接口客户端（CLI 读取 control.json 并调用）
+│   ├── controlHandler.js 控制接口操作分发（op → 主进程现有能力）
+│   ├── scriptValidate.js 脚本离线静态校验器（供 validate / create / update 使用）
+│   ├── commandCatalog.generated.json  由命令目录生成的机器可读 schema
+│   ├── commandDialog.js  脚本弹窗命令通道（渲染层/CLI 响应）
+│   └── singleInstance.js 单实例协调（含隔离 userData 模式）
 ├── renderer/             Vue3 界面
 │   ├── main.js           Vue createApp 入口
 │   ├── router.js         Hash 路由
-│   ├── commandCatalog.js 友好命令目录、参数字段与摘要
+│   ├── functions/commandCatalog.js 友好命令目录、参数字段与摘要
 │   ├── components/       新增脚本、录制脚本、命令参数、脚本设置 Modal
 │   ├── views/            首页、连点、设置与自定义脚本页面
 │   └── App.vue           根组件
@@ -37,6 +45,9 @@ src/
     │   ├── recorder.h/.cpp   WH_KEYBOARD_LL / WH_MOUSE_LL 全局键鼠录制
     │   └── main.cpp          含 --probe 探针模式与后端选择逻辑
     └── build/            编译产物（已 gitignore）
+scripts/
+└── export-command-schema.mjs  从 commandCatalog.js 生成 commandCatalog.generated.json 与 Skill 命令参考
+skills/easykm/          Agent Skill：EasyKM 使用手册（SKILL.md + references + scripts/check-install.mjs）
 ```
 
 > `.vite/` 是 Vite 构建产物目录（已 gitignore）。`package.json` 的 `main` 指向 `.vite/build/main.cjs`（Forge 的 Vite 插件把主进程与 preload 产物输出为 `.cjs`，渲染进程仍是 `.vite/renderer/main_window/index.html`），由 `@electron-forge/plugin-vite` 在 `npm run start` / `package` / `make` 时自动生成，**不要**手写或修改该目录。主进程里 preload 路径也相应是 `preload.cjs`。
@@ -174,6 +185,65 @@ native exe 的定位（见 `src/main/initEasyKM.js`）：
 - 录制脚本只生成 `keyDown` / `keyUp`、`mouseDown` / `mouseUp`、`mouseWheel`、`moveMouseTo` 和 `wait`，不会生成无法从真实事件中判断意图的“点击”命令。「仅鼠标（但不含移动）」只保留鼠标按键与滚轮事件，不录鼠标移动，也不录按键事件。
 - 录到鼠标移动时，脚本开头会插入三条参数命令：`设置鼠标移动延迟`（`4~4ms`）、`设置鼠标移动速度`（`7`）、`设置鼠标移动模式`（`3` 极速），用于把移动类命令从遗留的全局设置中隔离出来、尽量贴近录制时的原始节奏（按键、鼠标按键与滚轮命令本身不读取移动参数，只有「移动鼠标到」等移动命令受影响）。速度 `7` 是 SDK 默认值，且极速模式本身不读取速度等级，因此不会改变轨迹节奏；`4~4ms` 是命令层允许的最小延迟下限；没有鼠标移动的录制不会添加这些命令。
 - 按键与鼠标事件之间的时间差会如实转换为 `wait`，因此能够保留操作节奏。
+
+## 本机 CLI、控制接口与 Agent Skill
+
+为了让脚本化工具（包括 Agent）在不依赖界面点击、也不需要 Computer Use 类插件的情况下使用 EasyKM，3.6.0 提供**统一以 `EasyKM.exe` 开头的命令行**与仅供本机访问的控制接口，并附带一份可交给任意 Agent 阅读的 `skills/easykm` 使用手册（Skill）。
+
+### 为什么统一用 `EasyKM.exe` 而不是 `easymkm-native.exe`
+
+`easymkm-native.exe` 是主进程通过标准输入输出 JSON-RPC 驱动的内部 C++ 子进程（键鼠后端、取色、窗口枚举、录制钩子），其协议不是给人或 Agent 用的 CLI，也不应该被直接调用；直接操作它会绕过主进程的脚本/设置/录制互斥、错误处理与清理逻辑。因此所有命令行都从 Electron 入口 `EasyKM.exe` 进入：主进程识别到子命令后进入 **CLI 模式**（不创建窗口、托盘、全局热键，也不启动 native 引擎），由 `src/main/cli.js` 解析参数并通过本机控制接口转发给**正在运行的 GUI 实例**，然后退出。这样既统一了入口，又保证 CLI 与界面走同一套业务逻辑和状态。
+
+- 打包版：`out\EasyKM-win32-x64\EasyKM.exe <命令>`；安装版：`%LOCALAPPDATA%\EasyKM\EasyKM.exe <命令>`（Squirrel 根入口会把参数转发给最新的 `app-<版本>\EasyKM.exe`）。
+- 开发模式：`electron . <命令>` 或 `electron . --cli <命令>`（第二个参数是应用路径会被跳过；`--cli` 可强制进入 CLI 模式）。
+- 分流规则：跳过 Electron/应用路径后，首个参数是已知命令词（`help`、`version`、`doctor`、`validate`、`schema`、`app`、`script`、`record`、`settings`、`pixel`、`cursor`、`screen`、`windows`、`picker`、`logs`、`dialog`）或显式 `--cli` 时走 CLI；否则按原有方式启动 GUI（`--hidden` 仍表示静默驻留托盘）。
+- 所有数据命令向 stdout 输出单个 JSON 对象（`help` 为文本）；stderr 可能混有 Chromium 缓存/GPU 日志，不是命令错误。退出码：`0` 成功、`1` 业务失败、`2` 应用未运行/控制接口不可用、`3` 用法错误。无法读取 stdout 的环境可加 `--result-file <绝对路径>` 把同一份输出写入文件。
+
+```text
+EasyKM.exe doctor                          # 环境与连接自检（离线可运行）
+EasyKM.exe app start --hidden              # 启动后台 GUI 实例并等待控制接口就绪
+EasyKM.exe app status                      # 运行态、选中脚本、录制、后端、lastRun、控制端口
+EasyKM.exe script list
+EasyKM.exe script get <ID或名称>           # 完整脚本记录
+EasyKM.exe script create <名称> --file draft.json
+EasyKM.exe validate draft.json             # 离线校验脚本 JSON（无需运行实例）
+EasyKM.exe script update <ID> --file draft.json
+EasyKM.exe script select <ID>              # 或 script start <ID/名称/内置类型>
+EasyKM.exe script start
+EasyKM.exe script stop
+EasyKM.exe script export <ID> --out C:\abs\path\a.json [--zip]
+EasyKM.exe script import C:\abs\a.json --decision keep-both
+EasyKM.exe record start <名称> [--mode all|keyboard|mouse|mouseNoMove] [--delay 3000|--now]
+EasyKM.exe record stop
+EasyKM.exe settings get | settings set <键名> <值>
+EasyKM.exe pixel 960 540 | cursor | screen
+EasyKM.exe windows list | windows info <hwnd> | windows action <hwnd> activate|move|minimize|maximize|restore|close [x y]
+EasyKM.exe picker open
+EasyKM.exe logs [--after <序号>] [--limit N]
+EasyKM.exe dialog list | dialog respond <id> [--ok|--cancel] [--value 文本] [--response JSON]
+```
+
+完整参数、返回字段与错误码见 `skills/easykm/references/cli.md`。要点：
+
+- **本机控制接口**（`src/main/controlServer.js`）：GUI 启动后在 `127.0.0.1` 随机端口监听（不监听局域网），每个实例生成 32 字节随机令牌写入 `<userData>\control.json`（`protocol:1`、`pid`、`port`、`token`、`version`、`startedAt`，权限 0600）；请求需带 `Authorization: Bearer <token>`。`POST /api/rpc {op,payload}` 分发到 `controlHandler.js`，`GET /api/health` 用于就绪探测。进程退出时删除自己写入的控制文件；不沿用日志服务的 `0.0.0.0` 无鉴权方式。CLI 只读取该文件并调用，不直接改 GUI 状态。控制文件含令牌，不要外传或写进日志。
+- **CLI 覆盖的能力**：应用状态/显示隐藏/打开设置窗/退出/管理员重启请求/启动等待就绪；脚本列表、详情、创建、更新、删除、选中、内置连点参数、启动停止、导入导出与冲突决策；录制开始/停止/状态；设置读取与逐项写入（热键、隐藏窗口、最长运行时间、日志端口、视图、自启动、后端、脚本目录）；固定点取色、鼠标坐标、虚拟桌面尺寸；窗口列表/详情/激活/移动/最小化/最大化/还原/关闭；打开取点取色窗口；运行日志读取；脚本弹窗列表与响应。脚本列表或选中项被 CLI 修改后会广播 `scripts:changed` / `selection:changed`，打开着的界面同步刷新。
+- **仍需 GUI（或人 / Computer Use 辅助）的能力**：取点取色窗口内的截屏快照、放大镜、整体视图点选、方向键微调准星、目标窗口选择面板与窗口控制按钮；主窗口/设置窗口/录制弹窗/参数弹窗的界面交互（等价操作多数已有 CLI，如改脚本用 `script update`、改设置用 `settings set`）；编辑器内拖拽排序、右键菜单、撤回/重做与命令级联插入；UAC 授权确认框（CLI 可发起请求，无法替用户点同意）；托盘菜单点击、安装/升级/卸载流程；日志服务网页的渲染展示（CLI 只返回 JSON 数据）。`picker open` 只负责打开窗口，不驱动其界面交互。
+- **能力边界不变**：控制接口只暴露 EasyKM 已有能力，不提供 OCR、找图/模板匹配、全屏识图、进程注入、读内存、改封包或任意命令执行；脚本里的 `launchProgram` 仍是脚本作者显式写出的命令。CLI 的写操作同样受「脚本运行中禁止编辑脚本/改设置」「录制与运行互斥」等约束。
+- **测试隔离**：设置环境变量 `EASYKM_USER_DATA_DIR=<目录>` 可把 userData 重定向到隔离目录（正常启动不设置时行为不变）；在隔离模式下，单实例协调只在隔离目录内互斥，不会关闭机器上正在运行的正式实例（`singleInstance.coordinateIsolatedStartup`）。CLI 可用 `--user-data-dir <目录>` 指定同一目录；测试完 `app quit --user-data-dir <目录>`。测试实例仍会创建托盘图标与全局热键注册尝试，正式实例运行时部分热键可能被占用而回退，建议无正式实例占用时再测热键相关功能。
+
+### Agent Skill（`skills/easykm`）
+
+`skills/easykm` 是以 EasyKM 使用手册为内容的 Skill，用于让任意能读文件并执行命令的 Agent 学会操作本机的 EasyKM（不绑定特定 Agent 框架）：
+
+- `SKILL.md`：入口与总览——何时使用、定位 CLI、安全边界（脚本会发送真实键鼠输入，运行前需确认）、从体检到编写/校验/运行/排错的完整工作流、能力边界表与常见错误处理。
+- `references/cli.md`：全部 CLI 子命令、选项、输出字段、退出码、控制接口 op 对照表。
+- `references/commands.md`：52 种脚本命令的字段、类型、必填、可见条件与默认参数（**自动生成**，勿手改）。
+- `references/script-authoring.md`：脚本 JSON 格式、坐标/颜色约定、条件与分支/循环、函数脚本与 `callScript`/`return`、弹窗模板、常见写法与校验清单。
+- `scripts/check-install.mjs`：跨平台 Node 自检脚本，自动定位 `EasyKM.exe` 并调用 `doctor` 输出 JSON（`node skills/easykm/scripts/check-install.mjs [--exe <路径>] [--user-data-dir <目录>]`）。
+
+使用方式：把整个 `skills/easykm` 目录交给 Agent（放入其 skills 目录，或直接让 Agent 阅读 `SKILL.md`），Agent 按手册调用 `EasyKM.exe` 即可；若 Agent 无法执行命令，只能读取文件，也可用其中的规范指导用户操作或生成草稿。Skill 与 README 均不写入具体程序/游戏名，只描述通用的固定点取色与坐标操作方式。
+
+维护注意：修改 `src/renderer/functions/commandCatalog.js` 的命令或字段后，必须执行 `node scripts/export-command-schema.mjs` 重新生成 `src/main/commandCatalog.generated.json` 与 `skills/easykm/references/commands.md`；否则离线校验、`schema` 与 Skill 文档会落后于界面命令目录。生成的 schema 会把移动/取色的变体命令（`moveMouseRelativeToBase`、`moveMouseRelative`、`getRelativePixelColor`）展开为独立类型，保证校验不误报。
 
 ## 安装与自动更新
 

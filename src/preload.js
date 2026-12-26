@@ -68,6 +68,17 @@ contextBridge.exposeInMainWorld('easykm', {
         ipcRenderer.on('scriptsDir:changed', listener);
         return () => ipcRenderer.removeListener('scriptsDir:changed', listener);
     },
+    // 本地 CLI / 控制接口改动脚本列表或选中项后通知界面刷新
+    onScriptsChanged: (callback) => {
+        const listener = (_event, payload) => callback(payload);
+        ipcRenderer.on('scripts:changed', listener);
+        return () => ipcRenderer.removeListener('scripts:changed', listener);
+    },
+    onSelectionChanged: (callback) => {
+        const listener = (_event, payload) => callback(payload);
+        ipcRenderer.on('selection:changed', listener);
+        return () => ipcRenderer.removeListener('selection:changed', listener);
+    },
     onSettingsChanged: (callback) => {
         const listener = (_event, payload) => callback(payload);
         ipcRenderer.on('settings:changed', listener);

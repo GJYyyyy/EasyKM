@@ -58,6 +58,8 @@ let unsubRecordingHotkey = null
 let unsubRecordingStarted = null
 let unsubRecordingFinished = null
 let unsubScriptsDirChanged = null
+let unsubScriptsChanged = null
+let unsubSelectionChanged = null
 const editingCommand = ref(null)
 const editingExisting = ref(false)
 const saveStatus = ref('')
@@ -947,6 +949,16 @@ onMounted(async () => {
   unsubScriptsDirChanged = window.easykm.onScriptsDirChanged(() => {
     loadRecords()
   })
+  // 本地 CLI / 控制接口新增、修改、删除脚本或切换选中项后同步到界面。
+  unsubScriptsChanged = window.easykm.onScriptsChanged(() => {
+    loadRecords()
+  })
+  unsubSelectionChanged = window.easykm.onSelectionChanged((payload) => {
+    const next = payload && payload.selected
+    const nextKey = next && typeof next === 'object' && next.type === 'custom' ? next.id : ''
+    if (nextKey) loadRecords().finally(() => { selectedKey.value = nextKey })
+    else selectedKey.value = ''
+  })
   window.addEventListener('resize', onWindowResize)
   window.addEventListener('dragover', onWindowFileDragOver)
   window.addEventListener('drop', onWindowFileDrop)
@@ -960,6 +972,8 @@ onUnmounted(() => {
   if (unsubRecordingStarted) unsubRecordingStarted()
   if (unsubRecordingFinished) unsubRecordingFinished()
   if (unsubScriptsDirChanged) unsubScriptsDirChanged()
+  if (unsubScriptsChanged) unsubScriptsChanged()
+  if (unsubSelectionChanged) unsubSelectionChanged()
   window.easykm.setRecordingModalActive(false).catch(() => {})
   window.removeEventListener('resize', onWindowResize)
   window.removeEventListener('dragover', onWindowFileDragOver)

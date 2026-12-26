@@ -1,5 +1,6 @@
 const { app, BrowserWindow, ipcMain, Menu, Tray, nativeImage, globalShortcut, screen, dialog } = require('electron/main')
 const path = require('node:path')
+const fs = require('node:fs')
 const { createEasyKM } = require('./main/initEasyKM')
 const { createBaseScripts } = require('./main/baseScript')
 const { createSettings } = require('./main/settings')
@@ -7,18 +8,63 @@ const { createCustomScripts } = require('./main/customScripts')
 const { createRecorder, RECORDING_MODES } = require('./main/recorder')
 const { createLogServer } = require('./main/logServer')
 const { createCommandDialog } = require('./main/commandDialog')
+const { createControlServer } = require('./main/controlServer')
+const { createControlHandler } = require('./main/controlHandler')
+const cli = require('./main/cli')
 const { launchProgram, isProgramRunning } = require('./main/launchProgram')
 const { isAdmin } = require('./main/adminStatus')
 const singleInstance = require('./main/singleInstance')
 const { startInstallerWatcher } = require('./main/installerWatcher')
 
+// 测试/调试隔离：在 Electron 读取 userData 之前改写到指定目录，避免测试实例触碰
+// 正式脚本与设置；正常启动不设置该环境变量，行为保持不变。
+// 隔离模式下单实例互斥只在隔离目录内生效，不会关闭机器上正在运行的正式实例。
+const userDataIsolated = !!(process.env.EASYKM_USER_DATA_DIR && String(process.env.EASYKM_USER_DATA_DIR).trim());
+if (userDataIsolated) {
+    try {
+        const dir = path.resolve(String(process.env.EASYKM_USER_DATA_DIR).trim());
+        fs.mkdirSync(dir, { recursive: true });
+        app.setPath('userData', dir);
+    } catch (err) {
+        console.error('[easykm] apply EASYKM_USER_DATA_DIR failed:', err.message || err);
+    }
+}
+
 // 判断是否是 Squirrel 安装器的启动事件，如果是，则退出应用程序
 if (require('electron-squirrel-startup')) {
     app.quit();
+} else if (cli.isCliInvocation(process.argv)) {
+    // CLI 模式：不创建窗口/托盘/热键/引擎，只执行命令并退出。
+    // （需要操作运行中实例的命令由 cli.js 通过本机控制接口转发。）
+    // CLI 进程自身不需要 Chromium 持久化数据：把自身 userData 指向进程级临时目录，
+    // 避免触碰正式实例的 userData（缓存/文件锁），并发 CLI 也不再互相争用；
+    // 默认目标 userData 仍按原值交给 runCliMain，隔离/正式目录语义不变。
+    const cliDefaultUserData = app.getPath('userData');
+    let cliRuntimeDir = '';
+    try {
+        const os = require('node:os');
+        cliRuntimeDir = path.join(os.tmpdir(), `EasyKM-cli-${process.pid}`);
+        fs.mkdirSync(cliRuntimeDir, { recursive: true });
+        app.setPath('userData', cliRuntimeDir);
+    } catch (_) { cliRuntimeDir = ''; }
+    app.whenReady().then(async () => {
+        let code = 1;
+        try {
+            code = await cli.runCliMain(process.argv, { userDataDir: cliDefaultUserData });
+        } catch (err) {
+            try {
+                process.stdout.write(JSON.stringify({ ok: false, error: (err && err.message) || String(err) }, null, 2) + '\n');
+            } catch (_) { /* ignore */ }
+            code = 1;
+        }
+        try { if (cliRuntimeDir) fs.rmSync(cliRuntimeDir, { recursive: true, force: true }); } catch (_) { /* ignore */ }
+        app.exit(Number.isInteger(code) ? code : 1);
+    });
 } else {
     Menu.setApplicationMenu(null); // 隐藏菜单栏
 
     const logServer = createLogServer();
+    const controlServer = createControlServer();
     const easykm = createEasyKM({ onLog: (entry) => logServer.push(entry) });
     const settings = createSettings();
     const customScripts = createCustomScripts({ getConfiguredDir: () => settings.get().scriptsDir });
@@ -29,6 +75,7 @@ if (require('electron-squirrel-startup')) {
     let recordingActive = false;
     let recordingPending = null;
     let recordingModalActive = false;
+    let lastScriptResult = null;
     let isQuitting = false;
     let quitReason = '';
     let instanceLockPath = null;
@@ -98,6 +145,44 @@ if (require('electron-squirrel-startup')) {
         };
     }
 
+    async function getSettingsPayload() {
+        try { await easykm.waitForReady(3000); } catch (_) { /* 使用当前已知信息 */ }
+        return currentSettingsPayload();
+    }
+
+    // 本地控制接口的运行时快照（CLI app status / doctor 使用）。
+    function getRuntimeState() {
+        return {
+            recording: {
+                active: !!recordingActive,
+                pending: !!recordingPending,
+                modalActive: !!recordingModalActive,
+            },
+            window: {
+                main: !!(mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()),
+                settings: !!(settingsWindow && !settingsWindow.isDestroyed() && settingsWindow.isVisible()),
+                picker: !!(colorPickerWindow && !colorPickerWindow.isDestroyed() && colorPickerWindow.isVisible()),
+            },
+            hotkeys: { ...hotkeys },
+            lastRun: lastScriptResult,
+        };
+    }
+
+    function getControlPort() {
+        try { return controlServer.getState().port || 0; } catch (_) { return 0; }
+    }
+
+    // 控制接口改动脚本/选择后通知渲染层刷新（与页面内操作保持同一份界面状态）。
+    function broadcastScriptsChanged() {
+        broadcast('scripts:changed', {});
+    }
+
+    function broadcastSelectionChanged(selected) {
+        broadcast('selection:changed', {
+            selected: selected === undefined ? scripts.getSelectedScript() : selected,
+        });
+    }
+
     function broadcastSettingsChanged() {
         broadcast('settings:changed', {
             settings: settings.get(),
@@ -143,6 +228,11 @@ if (require('electron-squirrel-startup')) {
             if (scripts.isRunning()) hideMainWindowForScript();
         },
         onFinished: (status, error) => {
+            lastScriptResult = {
+                status,
+                error: String(error || ''),
+                finishedAt: Date.now(),
+            };
             if (!mainWindow || mainWindow.isDestroyed()) return;
             if (!mainWindow.isVisible()) showMainWindow();
             mainWindow.webContents.send('script:finished', {
@@ -289,6 +379,12 @@ if (require('electron-squirrel-startup')) {
 
     ipcMain.handle('picker:windowAction', async (_event, action, payload) => {
         const target = Number(payload && payload.hwnd) || pickerTargetHwnd;
+        return await windowActionForHwnd(target, action, payload);
+    });
+
+    // 窗口控制：取色页与本地控制接口共用。target 为 0 时回退到取色窗口当前目标。
+    async function windowActionForHwnd(hwnd, action, payload = {}) {
+        const target = Number(hwnd) || pickerTargetHwnd;
         if (!target) return { ok: false, error: '未选择目标窗口' };
         try {
             let ret = null;
@@ -312,7 +408,7 @@ if (require('electron-squirrel-startup')) {
         } catch (err) {
             return { ok: false, error: err.message || String(err) };
         }
-    });
+    }
 
     ipcMain.handle('picker:open', async () => {
         showColorPickerWindow();
@@ -322,7 +418,7 @@ if (require('electron-squirrel-startup')) {
     // 未截屏时整体视图的占位区域需要按真实屏幕比例撑开，避免打开窗口时
     // 下方大片空白、截屏后布局再跳动。优先用 native 的物理像素虚拟桌面尺寸
     // （与截屏位图同一坐标系）；失败时回退到 Electron 的 DIP 显示信息。
-    ipcMain.handle('picker:screenInfo', async () => {
+    async function getScreenInfo() {
         try {
             const nativeInfo = await easykm.invokeNative('getvirtualscreen');
             if (
@@ -353,7 +449,9 @@ if (require('electron-squirrel-startup')) {
         } catch (err) {
             return { ok: false, error: err.message || String(err) };
         }
-    });
+    }
+
+    ipcMain.handle('picker:screenInfo', async () => await getScreenInfo());
 
     // 截屏：每次调用都重新抓一次全屏到内存，不保留上一次的快照。
     ipcMain.handle('picker:capture', async () => {
@@ -511,7 +609,7 @@ if (require('electron-squirrel-startup')) {
 
     // 以管理员模式重启：UAC 通过后新实例会通过单实例协调接管并关闭当前实例；
     // 取消 UAC 或启动失败时当前实例继续运行，由渲染层提示失败原因。
-    ipcMain.handle('app:restart-as-admin', async () => {
+    async function restartAsAdmin() {
         if (!app.isPackaged) return { ok: false, error: '开发模式不支持以管理员模式重启' };
         if (isAdmin()) return { ok: true, alreadyAdmin: true };
         const ok = singleInstance.launchElevatedInstance({
@@ -520,7 +618,9 @@ if (require('electron-squirrel-startup')) {
         });
         if (!ok) return { ok: false, error: '已取消管理员授权，或无法以管理员模式启动' };
         return { ok: true };
-    });
+    }
+
+    ipcMain.handle('app:restart-as-admin', async () => await restartAsAdmin());
 
     // ── 录制流程 ──────────────────────────────────────────
     function hotkeyToVk(key) {
@@ -1127,15 +1227,15 @@ if (require('electron-squirrel-startup')) {
     // ── 设置 IPC ────────────────────────────────────────
     ipcMain.handle('settings:get', async () => {
         try {
-            await easykm.waitForReady(3000);
-            return currentSettingsPayload();
+            return await getSettingsPayload();
         } catch (err) {
             return { ok: false, error: err.message };
         }
     });
 
     // 修改快捷键：verification 靠真实 register；失败则回退默认键。
-    ipcMain.handle('settings:setHotkeys', async (_event, recordStartKey, recordStopKey, startKey, stopKey, pickerToggleKey) => {
+    // IPC 与本地控制接口共用这一函数，保证两条路径行为一致。
+    async function updateHotkeysSetting(recordStartKey, recordStopKey, startKey, stopKey, pickerToggleKey) {
         if (scripts.isRunning()) {
             return { ok: false, error: '脚本运行中不能修改设置', settings: settings.get() };
         }
@@ -1163,9 +1263,13 @@ if (require('electron-squirrel-startup')) {
         refreshTrayMenu();
         broadcastSettingsChanged();
         return { ok: true, hotkeys: { ...hotkeys }, settings: settings.get() };
+    }
+
+    ipcMain.handle('settings:setHotkeys', async (_event, recordStartKey, recordStopKey, startKey, stopKey, pickerToggleKey) => {
+        return await updateHotkeysSetting(recordStartKey, recordStopKey, startKey, stopKey, pickerToggleKey);
     });
 
-    ipcMain.handle('settings:setHideWindowOnRun', async (_event, value) => {
+    async function setHideWindowOnRunSetting(value) {
         if (scripts.isRunning()) {
             return { ok: false, error: '脚本运行中不能修改设置', settings: settings.get() };
         }
@@ -1175,9 +1279,11 @@ if (require('electron-squirrel-startup')) {
         registerHotkeys();
         broadcastSettingsChanged();
         return { ok: true, settings: settings.get() };
-    });
+    }
 
-    ipcMain.handle('settings:setMaxRuntimeHours', async (_event, value) => {
+    ipcMain.handle('settings:setHideWindowOnRun', async (_event, value) => await setHideWindowOnRunSetting(value));
+
+    async function setMaxRuntimeHoursSetting(value) {
         if (scripts.isRunning()) {
             return { ok: false, error: '脚本运行中不能修改设置', settings: settings.get() };
         }
@@ -1188,9 +1294,11 @@ if (require('electron-squirrel-startup')) {
         settings.save({ maxRuntimeHours: hours });
         broadcastSettingsChanged();
         return { ok: true, settings: settings.get() };
-    });
+    }
 
-    ipcMain.handle('settings:setLogPort', async (_event, value) => {
+    ipcMain.handle('settings:setMaxRuntimeHours', async (_event, value) => await setMaxRuntimeHoursSetting(value));
+
+    async function setLogPortSetting(value) {
         if (scripts.isRunning()) {
             return { ok: false, error: '脚本运行中不能修改设置', settings: settings.get() };
         }
@@ -1217,15 +1325,19 @@ if (require('electron-squirrel-startup')) {
         } catch (err) {
             return { ok: false, error: err?.message || '日志端口设置失败', settings: settings.get() };
         }
-    });
+    }
+
+    ipcMain.handle('settings:setLogPort', async (_event, value) => await setLogPortSetting(value));
 
     // 命令区视图模式：纯显示设置，脚本运行中也可切换，不触碰 AST 与执行逻辑。
-    ipcMain.handle('settings:setCommandViewMode', async (_event, mode) => {
+    async function setCommandViewModeSetting(mode) {
         const next = mode === 'compact' ? 'compact' : 'normal';
         settings.save({ commandViewMode: next });
         broadcastSettingsChanged();
         return { ok: true, settings: settings.get() };
-    });
+    }
+
+    ipcMain.handle('settings:setCommandViewMode', async (_event, mode) => await setCommandViewModeSetting(mode));
 
     // 跟随系统启动：仅打包版写入 Windows 登录启动项，登录启动时静默驻留托盘。
     function loginItemOptions(openAtLogin) {
@@ -1259,7 +1371,7 @@ if (require('electron-squirrel-startup')) {
         }
     }
 
-    ipcMain.handle('settings:setAutoStart', async (_event, value) => {
+    async function setAutoStartSetting(value) {
         if (scripts.isRunning()) {
             return { ok: false, error: '脚本运行中不能修改设置', settings: settings.get() };
         }
@@ -1275,7 +1387,9 @@ if (require('electron-squirrel-startup')) {
         settings.save({ autoStart: !!value });
         broadcastSettingsChanged();
         return { ok: true, settings: settings.get() };
-    });
+    }
+
+    ipcMain.handle('settings:setAutoStart', async (_event, value) => await setAutoStartSetting(value));
 
     // ── 脚本存放目录 ────────────────────────────────────
     function changeScriptsDir(targetDir) {
@@ -1326,7 +1440,7 @@ if (require('electron-squirrel-startup')) {
         return changeScriptsDir(info.defaultDir);
     });
 
-    ipcMain.handle('settings:setBackend', async (_event, backend) => {
+    async function setBackendSetting(backend) {
         if (scripts.isRunning()) {
             return { ok: false, error: '脚本运行中不能修改设置' };
         }
@@ -1341,7 +1455,34 @@ if (require('electron-squirrel-startup')) {
         registerHotkeys();
         broadcastSettingsChanged();
         return { ok: true, backend: ret.info };
-    });
+    }
+
+    ipcMain.handle('settings:setBackend', async (_event, backend) => await setBackendSetting(backend));
+
+    // 本地控制接口：按设置键名写入单个设置（CLI / Agent 使用）。
+    // 与设置页 IPC 复用同一批写入函数；目录类设置走 changeScriptsDir 迁移流程。
+    async function setSettingByKey(key, value) {
+        switch (key) {
+            case 'hideWindowOnRun': return await setHideWindowOnRunSetting(value);
+            case 'maxRuntimeHours': return await setMaxRuntimeHoursSetting(value);
+            case 'logPort': return await setLogPortSetting(value);
+            case 'commandViewMode': return await setCommandViewModeSetting(value);
+            case 'autoStart': return await setAutoStartSetting(value);
+            case 'backend': return await setBackendSetting(value);
+            case 'scriptsDir': {
+                if (scripts.isRunning()) return { ok: false, error: '脚本运行中不能修改脚本存放目录' };
+                if (recordingActive || recordingPending) return { ok: false, error: '录制中不能修改脚本存放目录' };
+                if (value === null || value === undefined || String(value).trim() === '') {
+                    return changeScriptsDir(customScripts.getDirInfo().defaultDir);
+                }
+                const raw = String(value).trim();
+                if (!path.isAbsolute(raw)) return { ok: false, error: 'scriptsDir 必须是绝对路径' };
+                return changeScriptsDir(raw);
+            }
+            default:
+                return { ok: false, error: `不支持的设置键名：${key}` };
+        }
+    }
 
     // 这两个全局变量由 @electron-forge/plugin-vite 在启动时注入：
     //  - 开发模式：MAIN_WINDOW_VITE_DEV_SERVER_URL 指向 Vite dev server（如 http://localhost:5173）
@@ -1627,15 +1768,55 @@ if (require('electron-squirrel-startup')) {
         }
     }
 
+    // 组装本地控制接口处理器：全部复用主进程现有闭包函数，不复制业务逻辑。
+    function buildControlHandler() {
+        return createControlHandler({
+            app,
+            settings,
+            customScripts,
+            scripts,
+            easykm,
+            logServer,
+            commandDialog,
+            isAdmin,
+            getRuntimeState,
+            getControlPort,
+            broadcastScriptsChanged,
+            broadcastSelection: broadcastSelectionChanged,
+            refreshTrayMenu,
+            updateHotkeysSetting,
+            setSettingByKey,
+            getSettingsPayload,
+            prepareRecordingFlow,
+            stopRecordingFlow,
+            startSelectedScript,
+            stopCurrentScript,
+            showMainWindow,
+            hideMainWindow,
+            showSettingsWindow,
+            showColorPickerWindow,
+            requestAppQuit,
+            restartAsAdmin,
+            getScreenInfo,
+            getWindowInfo: getPickerWindowInfo,
+            windowPayload: pickerWindowPayload,
+            windowAction: windowActionForHwnd,
+            respondDialog: commandDialog.respond,
+        });
+    }
+
     app.whenReady().then(async () => {
         // 启动前单实例协调：保持唯一一个最新版本运行。
-        const coord = singleInstance.coordinateStartup({
-            userDataDir: app.getPath('userData'),
-            version: app.getVersion(),
-            exePath: process.execPath,
-            isPackaged: app.isPackaged,
-            appRoot: app.getAppPath(),
-        });
+        // userData 被显式隔离（EASYKM_USER_DATA_DIR）时只在隔离目录内互斥。
+        const coord = userDataIsolated
+            ? singleInstance.coordinateIsolatedStartup({ userDataDir: app.getPath('userData') })
+            : singleInstance.coordinateStartup({
+                userDataDir: app.getPath('userData'),
+                version: app.getVersion(),
+                exePath: process.execPath,
+                isPackaged: app.isPackaged,
+                appRoot: app.getAppPath(),
+            });
         if (coord.action === 'exit') {
             console.log(`[single-instance] exit current instance: ${coord.reason}`);
             app.exit(0);
@@ -1687,6 +1868,16 @@ if (require('electron-squirrel-startup')) {
         if (!hotkeyResult.ok) restoreDefaultHotkeys();
         createWindow()
         createTray()
+        try {
+            const state = await controlServer.start({
+                userDataDir: app.getPath('userData'),
+                version: app.getVersion(),
+                handler: buildControlHandler(),
+            });
+            console.log(`[control] 本机 CLI 控制接口已启动：http://127.0.0.1:${state.port} (pid=${process.pid})`);
+        } catch (err) {
+            console.error('[control] 本机 CLI 控制接口启动失败:', err && err.message ? err.message : err);
+        }
     })
 
     app.on('window-all-closed', () => {
@@ -1710,6 +1901,7 @@ if (require('electron-squirrel-startup')) {
             easykm.invokeNative('stopRecording').catch(() => {});
         }
         easykm.shutdownNative();
+        controlServer.stop().catch(() => {});
         logServer.stop().catch(() => {});
     })
 

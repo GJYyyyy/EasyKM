@@ -288,6 +288,25 @@ function launchElevatedInstance({ isPackaged, appRoot }) {
     }
 }
 
+// 隔离 userData（EASYKM_USER_DATA_DIR）启动时使用：只在指定 userData 目录内做互斥，
+// 不枚举也不关闭机器上其它 EasyKM 实例，便于测试/调试实例与正式实例同时存在。
+function coordinateIsolatedStartup({ userDataDir }) {
+    ensureDir(userDataDir);
+    const lockPath = path.join(userDataDir, LOCK_NAME);
+    const existing = readJson(lockPath);
+    if (existing && existing.pid !== process.pid && isProcessAlive(existing.pid)) {
+        return { action: 'exit', reason: 'isolated-instance-running' };
+    }
+    fs.writeFileSync(lockPath, JSON.stringify({
+        pid: process.pid,
+        version: '',
+        exePath: process.execPath,
+        isolated: true,
+        startedAt: Date.now(),
+    }), 'utf8');
+    return { action: 'start', lockPath };
+}
+
 // 启动前的单实例协调。返回：
 // - { action: 'start', lockPath }   可以继续启动
 // - { action: 'exit', reason }      保持已有实例 / 已交给管理员实例，当前进程直接退出
@@ -390,6 +409,7 @@ function releaseLock(lockPath) {
 module.exports = {
     compareVersions,
     coordinateStartup,
+    coordinateIsolatedStartup,
     writeShutdownRequest,
     readShutdownRequest,
     clearShutdownRequest,
