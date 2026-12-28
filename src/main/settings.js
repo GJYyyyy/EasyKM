@@ -5,14 +5,20 @@ const path = require('node:path');
 const fs = require('node:fs');
 const { app } = require('electron/main');
 const { DEFAULT_PORT: DEFAULT_LOG_PORT, MIN_PORT: MIN_LOG_PORT, MAX_PORT: MAX_LOG_PORT } = require('./logServer');
+const {
+    normalizeHotkey,
+    HOTKEY_MODIFIERS,
+    HOTKEY_KEYS,
+    HOTKEY_HELP,
+} = require('./hotkey');
 
 const DEFAULTS = {
-    recordStartHotkey: 'F5',
-    recordStopHotkey: 'F6',
-    startHotkey: 'F7',
-    stopHotkey: 'F8',
+    recordStartHotkey: 'Ctrl+Alt+F5',
+    recordStopHotkey: 'Ctrl+Alt+F6',
+    startHotkey: 'Ctrl+Alt+F7',
+    stopHotkey: 'Ctrl+Alt+F8',
     // 取点取色窗口的截屏键。仅在窗口打开时注册，不冲突时才会生效。
-    pickerToggleHotkey: 'F9',
+    pickerToggleHotkey: 'Ctrl+Alt+F9',
     backend: 'gbil',
     hideWindowOnRun: false,
     // 跟随系统启动（Windows 登录启动项）。仅打包版写入系统；默认关闭。
@@ -23,6 +29,8 @@ const DEFAULTS = {
     commandViewMode: 'normal',
     // 最长脚本运行时间（小时）：0 表示不限制；超限自动停止并提示。
     maxRuntimeHours: 24,
+    // 是否开启本地 HTTP 日志服务。默认关闭；开启后实时监听，关闭后立即停止；程序每次启动都会重置为关闭。
+    logEnabled: false,
     // 本地 HTTP 日志服务端口：启动时被占用会自动向上顺延到可用端口。
     logPort: DEFAULT_LOG_PORT,
 };
@@ -35,11 +43,8 @@ function normalizeScriptsDir(value) {
     return path.resolve(trimmed);
 }
 
-// 全局快捷键预设：只收 F1~F12 单键。
-// 字母/数字单键作为全局热键会拦截所有应用里的正常输入，不适合做启动/停止键；
-// 组合键按用户要求不提供。合法性由 globalShortcut.register() 实际注册结果决定。
-const HOTKEY_OPTIONS = Array.from({ length: 12 }, (_, i) => `F${i + 1}`);
-
+// 全局快捷键支持组合键（Ctrl/Alt/Shift 叠加主键），并继续兼容旧的单 F 键配置。
+// 合法性由 hotkey.parseHotkey 决定，实际能否注册仍由 globalShortcut.register() 判断。
 function createSettings() {
     const file = path.join(app.getPath('userData'), 'settings.json');
     let data = { ...DEFAULTS };
@@ -49,11 +54,11 @@ function createSettings() {
             const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
             if (raw && typeof raw === 'object') {
                 data = {
-                    recordStartHotkey: HOTKEY_OPTIONS.includes(raw.recordStartHotkey) ? raw.recordStartHotkey : DEFAULTS.recordStartHotkey,
-                    recordStopHotkey: HOTKEY_OPTIONS.includes(raw.recordStopHotkey) ? raw.recordStopHotkey : DEFAULTS.recordStopHotkey,
-                    startHotkey: HOTKEY_OPTIONS.includes(raw.startHotkey) ? raw.startHotkey : DEFAULTS.startHotkey,
-                    stopHotkey: HOTKEY_OPTIONS.includes(raw.stopHotkey) ? raw.stopHotkey : DEFAULTS.stopHotkey,
-                    pickerToggleHotkey: HOTKEY_OPTIONS.includes(raw.pickerToggleHotkey) ? raw.pickerToggleHotkey : DEFAULTS.pickerToggleHotkey,
+                    recordStartHotkey: normalizeHotkey(raw.recordStartHotkey) || DEFAULTS.recordStartHotkey,
+                    recordStopHotkey: normalizeHotkey(raw.recordStopHotkey) || DEFAULTS.recordStopHotkey,
+                    startHotkey: normalizeHotkey(raw.startHotkey) || DEFAULTS.startHotkey,
+                    stopHotkey: normalizeHotkey(raw.stopHotkey) || DEFAULTS.stopHotkey,
+                    pickerToggleHotkey: normalizeHotkey(raw.pickerToggleHotkey) || DEFAULTS.pickerToggleHotkey,
                     // backend 的合法性还要看运行时是否有硬件，这里只做字符串白名单。
                     backend: ['gbil', 'win32'].includes(raw.backend) ? raw.backend : DEFAULTS.backend,
                     hideWindowOnRun: raw.hideWindowOnRun === true,
@@ -66,6 +71,7 @@ function createSettings() {
                         const hours = Number(raw.maxRuntimeHours);
                         return Number.isFinite(hours) && hours >= 0 ? hours : DEFAULTS.maxRuntimeHours;
                     })(),
+                    logEnabled: raw.logEnabled === true,
                     logPort: (() => {
                         const port = Number(raw.logPort);
                         return Number.isInteger(port) && port >= MIN_LOG_PORT && port <= MAX_LOG_PORT
@@ -95,7 +101,7 @@ function createSettings() {
         return get();
     }
 
-    return { get, save, DEFAULTS, HOTKEY_OPTIONS };
+    return { get, save, DEFAULTS, HOTKEY_MODIFIERS, HOTKEY_KEYS, HOTKEY_HELP };
 }
 
 module.exports = { createSettings };

@@ -7,24 +7,38 @@ import {
   loadSettingsInfo,
   clearError,
 } from '../store'
+import HotkeyInput from '../components/HotkeyInput.vue'
 
-// 快捷键预设只有 F1~F12 单键，组合键与字母/数字单键不提供：
-// 字母/数字作为全局热键会拦截正常输入。
-const fallbackOptions = ['F7', 'F8', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F9', 'F10', 'F11', 'F12']
-const options = computed(() =>
-  settingsInfo.hotkeyOptions.length ? settingsInfo.hotkeyOptions : fallbackOptions
-)
+// 快捷键控件：修饰键多选（Ctrl/Alt/Shift）+ 主键下拉；配置由主进程随设置一并下发。
+const FALLBACK_HOTKEY_MODIFIERS = ['Ctrl', 'Alt', 'Shift']
+const FALLBACK_HOTKEY_KEYS = [
+  ...Array.from({ length: 12 }, (_, i) => `F${i + 1}`),
+  ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split(''),
+  ...'0123456789'.split(''),
+]
+const hotkeyOptions = computed(() => {
+  const opts = settingsInfo.hotkeyOptions
+  return {
+    modifiers:
+      opts && Array.isArray(opts.modifiers) && opts.modifiers.length
+        ? opts.modifiers
+        : FALLBACK_HOTKEY_MODIFIERS,
+    keys:
+      opts && Array.isArray(opts.keys) && opts.keys.length ? opts.keys : FALLBACK_HOTKEY_KEYS,
+  }
+})
 
 const form = reactive({
-  recordStartHotkey: 'F5',
-  recordStopHotkey: 'F6',
-  startHotkey: 'F7',
-  stopHotkey: 'F8',
-  pickerToggleHotkey: 'F9',
+  recordStartHotkey: 'Ctrl+Alt+F5',
+  recordStopHotkey: 'Ctrl+Alt+F6',
+  startHotkey: 'Ctrl+Alt+F7',
+  stopHotkey: 'Ctrl+Alt+F8',
+  pickerToggleHotkey: 'Ctrl+Alt+F9',
   backend: 'gbil',
   hideWindowOnRun: false,
   autoStart: false,
   maxRuntimeHours: 24,
+  logEnabled: false,
   logPort: 4466,
 })
 
@@ -34,6 +48,7 @@ const disabled = computed(() => !!scriptRunning.value)
 const hotkeySaving = ref(false)
 const behaviorSaving = ref(false)
 const maxRuntimeSaving = ref(false)
+const logEnabledSaving = ref(false)
 const logPortSaving = ref(false)
 const scriptsDirInfo = computed(() => settingsInfo.scriptsDir || { currentDir: '', defaultDir: '', isCustom: false })
 
@@ -90,6 +105,7 @@ async function load() {
     form.hideWindowOnRun = !!r.settings.hideWindowOnRun
     form.autoStart = !!r.settings.autoStart
     form.maxRuntimeHours = Number(r.settings.maxRuntimeHours ?? 24)
+    form.logEnabled = r.settings.logEnabled === true
     form.logPort = Number(r.settings.logPort ?? 4466)
   }
   fitSettingsWindow()
@@ -144,6 +160,38 @@ async function saveMaxRuntime() {
 function onMaxRuntimeChange(value) {
   form.maxRuntimeHours = value
   saveMaxRuntime()
+}
+
+async function saveLogEnabled(checked) {
+  if (disabled.value || logEnabledSaving.value) return
+  logEnabledSaving.value = true
+  try {
+    const r = await window.easykm.setLogEnabled(!!checked)
+    if (!r || !r.ok) {
+      message.error((r && r.error) || (checked ? '开启日志服务失败' : '关闭日志服务失败'))
+    } else if (checked) {
+      if (r.changed) {
+        message.warning(`端口 ${r.requested} 已被占用，已改用最近可用端口 ${r.port} 并保存`)
+      } else {
+        message.success(`日志服务已开启：${r.urls && r.urls[0] ? r.urls[0] : ''}`)
+      }
+    } else {
+      message.success('日志服务已关闭')
+    }
+  } catch (err) {
+    message.error(err.message || String(err))
+  } finally {
+    logEnabledSaving.value = false
+  }
+  await loadSettingsInfo()
+  form.logEnabled = settingsInfo.settings.logEnabled === true
+  form.logPort = Number(settingsInfo.settings.logPort ?? 4466)
+  fitSettingsWindow()
+}
+
+function onLogEnabledChange(checked) {
+  form.logEnabled = !!checked
+  saveLogEnabled(!!checked)
 }
 
 async function saveLogPort() {
@@ -232,7 +280,7 @@ async function saveHotkeys() {
     )
     if (!r || !r.ok) {
       message.error((r && r.error) || '快捷键设置失败')
-      // 失败时主进程可能已回退默认键，或保持原值（如录制中）；
+      // 失败时主进程会保留修改前的快捷键（运行/录制中则未做修改），以主进程实际设置为准重新加载。
       // 以主进程实际设置为准重新加载，避免表单显示与生效值不一致。
       await load()
     } else {
@@ -330,62 +378,69 @@ onUnmounted(() => {
     />
 
     <a-form :model="form" layout="vertical" :disabled="disabled">
+      <a-divider orientation="left" plain class="section-divider">快捷键</a-divider>
       <a-form-item label="录制启动快捷键">
-        <a-select
-          v-model:value="form.recordStartHotkey"
+        <HotkeyInput
+          :value="form.recordStartHotkey"
+          :modifiers="hotkeyOptions.modifiers"
+          :keys="hotkeyOptions.keys"
           :disabled="disabled || hotkeySaving"
           @change="(value) => onHotkeyChange('recordStartHotkey', value)"
-        >
-          <a-select-option v-for="key in options" :key="key" :value="key">{{ key }}</a-select-option>
-        </a-select>
+        />
       </a-form-item>
       <a-form-item label="录制停止快捷键">
-        <a-select
-          v-model:value="form.recordStopHotkey"
+        <HotkeyInput
+          :value="form.recordStopHotkey"
+          :modifiers="hotkeyOptions.modifiers"
+          :keys="hotkeyOptions.keys"
           :disabled="disabled || hotkeySaving"
           @change="(value) => onHotkeyChange('recordStopHotkey', value)"
-        >
-          <a-select-option v-for="key in options" :key="key" :value="key">{{ key }}</a-select-option>
-        </a-select>
+        />
       </a-form-item>
       <a-form-item label="启动快捷键">
-        <a-select
-          v-model:value="form.startHotkey"
+        <HotkeyInput
+          :value="form.startHotkey"
+          :modifiers="hotkeyOptions.modifiers"
+          :keys="hotkeyOptions.keys"
           :disabled="disabled || hotkeySaving"
           @change="(value) => onHotkeyChange('startHotkey', value)"
-        >
-          <a-select-option v-for="key in options" :key="key" :value="key">{{ key }}</a-select-option>
-        </a-select>
+        />
       </a-form-item>
 
       <a-form-item label="停止快捷键">
-        <a-select
-          v-model:value="form.stopHotkey"
+        <HotkeyInput
+          :value="form.stopHotkey"
+          :modifiers="hotkeyOptions.modifiers"
+          :keys="hotkeyOptions.keys"
           :disabled="disabled || hotkeySaving"
           @change="(value) => onHotkeyChange('stopHotkey', value)"
-        >
-          <a-select-option v-for="key in options" :key="key" :value="key">{{ key }}</a-select-option>
-        </a-select>
+        />
       </a-form-item>
 
       <a-form-item label="取点取色截屏快捷键">
-        <a-select
-          v-model:value="form.pickerToggleHotkey"
+        <HotkeyInput
+          :value="form.pickerToggleHotkey"
+          :modifiers="hotkeyOptions.modifiers"
+          :keys="hotkeyOptions.keys"
           :disabled="disabled || hotkeySaving"
           @change="(value) => onHotkeyChange('pickerToggleHotkey', value)"
-        >
-          <a-select-option v-for="key in options" :key="key" :value="key">{{ key }}</a-select-option>
-        </a-select>
-        <div class="setting-hint">修改任一快捷键后立即保存并生效。仅在「取点取色」窗口打开时生效：按一下截屏一次、覆盖上一张，可用方向键、方向按钮或点击整体视图移动准星。窗口关闭后该键不生效。</div>
+        />
+        <div class="setting-hint narrow-hint">
+          支持 Ctrl / Alt / Shift 叠加 F1–F12、A–Z、0–9（如 Ctrl+Alt+F7），字母/数字主键必须至少选一个修饰键；
+          继续兼容单个 F1–F12；不支持 Win 键。修改任一快捷键后立即保存并生效，五个快捷键不能重复；
+          被其它程序占用或不可用时提示并保留原设置。取点取色截屏键仅在「取点取色」窗口打开时生效：
+          按一下截屏一次、覆盖上一张，可用方向键、方向按钮或点击整体视图移动准星。窗口关闭后该键不生效。
+        </div>
       </a-form-item>
 
+      <a-divider orientation="left" plain class="section-divider">运行</a-divider>
       <a-form-item label="运行时隐藏窗口">
         <a-switch
           v-model:checked="form.hideWindowOnRun"
           :disabled="disabled || behaviorSaving"
           @change="onHideWindowChange"
         />
-        <div class="setting-hint">默认为“否”。开启后启动脚本会隐藏窗口；弹窗命令和结束提示会临时恢复窗口。切换后立即保存。</div>
+        <div class="setting-hint narrow-hint">默认为“否”。开启后启动脚本会隐藏窗口；弹窗命令和结束提示会临时恢复窗口。切换后立即保存。</div>
       </a-form-item>
 
       <a-form-item label="最长脚本运行时间">
@@ -406,6 +461,19 @@ onUnmounted(() => {
         </div>
       </a-form-item>
 
+      <a-divider orientation="left" plain class="section-divider">日志</a-divider>
+      <a-form-item label="启动日志">
+        <a-switch
+          v-model:checked="form.logEnabled"
+          :disabled="disabled || logEnabledSaving"
+          @change="onLogEnabledChange"
+        />
+        <div class="setting-hint narrow-hint">
+          默认关闭，且程序每次启动都不会自动开启；开启后立即启动本地 HTTP 日志服务（监听所有 IPv4 网卡），
+          关闭后立即停止。仅开启时下方「日志端口」可编辑。
+        </div>
+      </a-form-item>
+
       <a-form-item label="日志端口">
         <a-input-number
           v-model:value="form.logPort"
@@ -414,21 +482,22 @@ onUnmounted(() => {
           :step="1"
           :precision="0"
           style="width: 180px"
-          :disabled="disabled || logPortSaving"
+          :disabled="disabled || logPortSaving || !form.logEnabled"
           @change="onLogPortChange"
         />
         <div class="setting-hint narrow-hint">
-          默认 4466。EasyKM 启动时探测该端口，若被占用则依次加 1 直到找到可用端口；
+          默认 4466。开启「启动日志」时探测该端口，若被占用则依次加 1 直到找到可用端口；
           修改后立即重新探测并保存，被占用时顺延到最近可用端口并提示。
           网页实时显示 easymkm-native.exe 的输出，仅在内存中保留、不写入文件。
         </div>
-        <div v-if="settingsInfo.logUrls.length" class="log-url-list">
+        <div v-if="form.logEnabled && settingsInfo.logUrls.length" class="log-url-list">
           <div class="log-url-label">当前访问地址：</div>
           <div v-for="url in settingsInfo.logUrls" :key="url" class="log-url">{{ url }}</div>
           <div class="setting-hint narrow-hint">局域网内其它设备也可通过上方对应地址访问；若系统防火墙弹窗请允许访问。</div>
         </div>
       </a-form-item>
 
+      <a-divider orientation="left" plain class="section-divider">系统</a-divider>
       <a-form-item label="跟随系统启动">
         <a-switch
           v-model:checked="form.autoStart"
@@ -485,6 +554,14 @@ onUnmounted(() => {
   margin-top: 6px;
   color: #8c8c8c;
   font-size: 12px;
+}
+.section-divider {
+  margin: 4px 0 18px;
+}
+.section-divider :deep(.ant-divider-inner-text) {
+  color: #8c8c8c;
+  font-size: 12px;
+  font-weight: 500;
 }
 .narrow-hint {
   max-width: 420px;

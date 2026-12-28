@@ -840,7 +840,7 @@ function helpText() {
         '  settings get',
         '  settings set <键名> <值>               值按 JSON 解析，解析失败按字符串',
         '  可用键名：recordStartHotkey、recordStopHotkey、startHotkey、stopHotkey、pickerToggleHotkey、',
-        '            hotkeys（对象）、hideWindowOnRun、maxRuntimeHours、logPort、commandViewMode、',
+        '            hotkeys（对象）、hideWindowOnRun、maxRuntimeHours、logEnabled、logPort、commandViewMode、',
         '            autoStart、backend、scriptsDir（绝对路径，空串恢复默认）',
         '',
         '屏幕 / 像素 / 窗口：',

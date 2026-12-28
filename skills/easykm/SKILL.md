@@ -117,14 +117,16 @@ EKM settings set maxRuntimeHours 12
 EKM settings set hideWindowOnRun true
 EKM settings set commandViewMode compact
 EKM settings set backend win32            # 或 gbil；脚本运行中不可改
-EKM settings set logPort 4468             # 立即重绑日志服务端口，被占用时自动顺延
+EKM settings set logEnabled true          # 开启本地 HTTP 日志服务（每次启动默认关闭）
+EKM settings set logEnabled false         # 立即关闭并释放端口
+EKM settings set logPort 4468             # 仅在日志开启时立即重绑端口（被占用自动顺延）；关闭时仅保存端口
 EKM settings set autoStart true           # 仅打包版可用
 EKM settings set scriptsDir "D:\EasyKM\scripts"   # 绝对路径，迁移现有脚本
 EKM settings set scriptsDir ""            # 恢复默认目录
-EKM settings set recordStartHotkey F5     # 单键热键字段，脚本运行/录制中不可改
-EKM settings set hotkeys '{"recordStart":"F5","recordStop":"F6","start":"F7","stop":"F8","pickerToggle":"F9"}'
+EKM settings set recordStartHotkey "Ctrl+Alt+F5"   # 组合快捷键，脚本运行/录制中不可改
+EKM settings set hotkeys '{"recordStart":"Ctrl+Alt+F5","recordStop":"Ctrl+Alt+F6","start":"Ctrl+Alt+F7","stop":"Ctrl+Alt+F8","pickerToggle":"Ctrl+Alt+F9"}'
 ```
-值按 JSON 解析（数字、布尔、对象），解析失败按字符串。`settings set` 返回 `{ok:true, settings}`；热键被占用/非法时返回 `ok:false` 并回退默认热键。
+值按 JSON 解析（数字、布尔、对象），解析失败按字符串。`settings set` 返回 `{ok:true, settings}`；快捷键语法：1–3 个修饰键（Ctrl/Alt/Shift）+ 主键（F1–F12、A–Z、0–9），也兼容单个 F1–F12。热键被占用/非法时返回 `ok:false` 并保留原快捷键（不回退默认）。
 
 ### F. 屏幕、像素、鼠标、窗口（只读感知能力）
 ```powershell
@@ -151,7 +153,7 @@ EKM picker open               # 打开取点取色窗口（窗口内截屏/放�
 | 脚本离线校验/命令 schema | ✅ `validate` / `schema` | 不依赖运行实例 |
 | 启停并选中脚本、查询上次运行结果 | ✅ `script start/stop/run` + `app status` | 结果通过 `lastRun` 轮询；完成弹窗是 GUI 提示，不阻塞脚本 |
 | 录制开始/停止/状态 | ✅ `record start/stop/status` | 录制内容来自真实键鼠输入，需用户在桌面操作 |
-| 设置读取/修改（热键、后端、隐藏窗口、最长运行、日志端口、视图、自启、脚本目录） | ✅ `settings get/set` | 自启仅打包版；脚本运行/录制中部分设置禁止修改 |
+| 设置读取/修改（热键、后端、隐藏窗口、最长运行、启动日志、日志端口、视图、自启、脚本目录） | ✅ `settings get/set` | 自启仅打包版；日志每次启动默认关闭；脚本运行/录制中部分设置禁止修改 |
 | 固定点取色、鼠标坐标、虚拟桌面尺寸 | ✅ `pixel` / `cursor` / `screen` | 仅单点颜色，不含图像识别 |
 | 按区域取图、文字识别（Windows 内置离线 OCR）、搜索图片位置、图片相等/相似比较 | ⚠️ 仅作为脚本命令 | 在脚本运行时由 GUI 进程调用 native 执行，限定在用户指定区域内；CLI 无对应 op。图片对象需由取点取色窗口「取区域取图片」生成或随 zip 导入；缺少图片或 OCR 语言包时命令报错并中止脚本 |
 | 窗口列表/详情/激活/移动/最小化/最大化/还原/关闭 | ✅ `windows ...` | 窗口几何来自原生窗口枚举 |

@@ -22,17 +22,121 @@ function normalizeVk(vk) {
     return ({ 160: 16, 161: 16, 162: 17, 163: 17, 164: 18, 165: 18 })[vk] || vk
 }
 
+const MODIFIER_VK_SET = new Set([16, 17, 18]);
+
+// 从录制事件流中剔除录制启动/停止快捷键自身的按键，避免按组合键停止录制时把
+// Ctrl/Alt/Shift 等修饰键也录进脚本。单 F 键（无修饰键）同样按主键剔除。
+// 规则：
+// - 修饰键按下先暂存，直到出现普通键或鼠标按键再决定是否提交；
+// - 基础键按下时若与某个排除快捷键匹配（所需修饰键均已按下），丢弃本次暂存的
+//   修饰键按下事件与基础键事件，并在对应按键抬起前持续忽略它们的重复/抬起事件；
+// - 未匹配时按原顺序提交暂存事件，保证正常录制流程不受影响。
+function filterExcludedHotkeyEvents(events, excludedHotkeys) {
+    if (!Array.isArray(events) || !events.length) return events || [];
+    const specs = (Array.isArray(excludedHotkeys) ? excludedHotkeys : [])
+        .map((spec) => {
+            if (!spec || !Number.isInteger(spec.vk)) return null;
+            const modVks = Array.isArray(spec.modifierVks)
+                ? spec.modifierVks.filter((vk) => MODIFIER_VK_SET.has(vk))
+                : [];
+            return { vk: normalizeVk(spec.vk), modVks: new Set(modVks) };
+        })
+        .filter(Boolean);
+    if (!specs.length) return events.slice();
+
+    const result = [];
+    const pressedMods = new Set();
+    // 暂存尚未被“使用”的修饰键按下事件，等下一个普通键/鼠标动作决定提交或丢弃。
+    let pendingMods = [];
+    const suppressedMods = new Set();
+    const suppressedKeys = new Set();
+
+    function flushPendingMods() {
+        if (!pendingMods.length) return;
+        for (const entry of pendingMods) result.push(entry.event);
+        pendingMods = [];
+    }
+
+    for (const event of events) {
+        if (!event || typeof event !== 'object') continue;
+        if (event.kind === 'keyDown' || event.kind === 'keyUp') {
+            const rawVk = Number(event.key);
+            if (!Number.isInteger(rawVk)) continue;
+            const vk = normalizeVk(rawVk);
+
+            if (MODIFIER_VK_SET.has(vk)) {
+                if (event.kind === 'keyDown') {
+                    if (pressedMods.has(vk)) continue; // 忽略按住产生的自动重复
+                    pressedMods.add(vk);
+                    pendingMods.push({ modVk: vk, event });
+                } else {
+                    pressedMods.delete(vk);
+                    if (suppressedMods.has(vk)) {
+                        suppressedMods.delete(vk);
+                        continue;
+                    }
+                    const hadPending = pendingMods.some((entry) => entry.modVk === vk);
+                    if (hadPending) flushPendingMods();
+                    result.push(event);
+                }
+                continue;
+            }
+
+            if (event.kind === 'keyDown') {
+                if (suppressedKeys.has(vk)) continue; // 被排除快捷键主键的自动重复
+                const match = specs.find(
+                    (spec) => spec.vk === vk && [...spec.modVks].every((modVk) => pressedMods.has(modVk))
+                );
+                if (match) {
+                    const dropped = new Set();
+                    for (const entry of pendingMods) {
+                        if (match.modVks.has(entry.modVk)) {
+                            dropped.add(entry.modVk);
+                        } else {
+                            result.push(entry.event);
+                        }
+                    }
+                    pendingMods = [];
+                    for (const modVk of dropped) suppressedMods.add(modVk);
+                    suppressedKeys.add(vk);
+                    continue;
+                }
+                flushPendingMods();
+                result.push(event);
+            } else {
+                if (suppressedKeys.has(vk)) {
+                    suppressedKeys.delete(vk);
+                    continue;
+                }
+                flushPendingMods();
+                result.push(event);
+            }
+            continue;
+        }
+
+        // 鼠标移动不消耗修饰键暂存（按住修饰键移动鼠标很常见）；按键/滚轮动作则按真实输入提交。
+        if (event.kind === 'mouseDown' || event.kind === 'mouseUp' || event.kind === 'mouseWheel') {
+            flushPendingMods();
+        }
+        result.push(event);
+    }
+    flushPendingMods();
+    return result;
+}
+
 function createRecorder() {
     let active = false;
     let name = '';
     let mode = 'all';
+    let excludedHotkeys = [];
     let events = [];
 
-    function begin(scriptName, recordingMode = 'all') {
+    function begin(scriptName, recordingMode = 'all', options = {}) {
         if (!RECORDING_MODES.has(recordingMode)) throw new Error(`未知录制命令分类: ${recordingMode}`);
         active = true;
         name = scriptName;
         mode = recordingMode;
+        excludedHotkeys = Array.isArray(options.excludedHotkeys) ? options.excludedHotkeys : [];
         events = [];
     }
 
@@ -58,7 +162,7 @@ function createRecorder() {
             cursorTime = Math.max(cursorTime, Number(targetTime || 0));
         }
 
-        for (const event of events.slice().sort((a, b) => (a.t || 0) - (b.t || 0))) {
+        for (const event of filterExcludedHotkeyEvents(events, excludedHotkeys).slice().sort((a, b) => (a.t || 0) - (b.t || 0))) {
             const time = Number(event.t || 0);
             if (event.kind === 'mouseMove') {
                 const x = Number(event.x);
@@ -134,6 +238,7 @@ function createRecorder() {
         active = false;
         const result = { name, commands: buildCommands() };
         name = '';
+        excludedHotkeys = [];
         events = [];
         return result;
     }
@@ -142,6 +247,7 @@ function createRecorder() {
         active = false;
         name = '';
         mode = 'all';
+        excludedHotkeys = [];
         events = [];
     }
 
@@ -152,4 +258,4 @@ function createRecorder() {
     return { begin, push, finish, cancel, isActive };
 }
 
-module.exports = { createRecorder, RECORDING_MODES };
+module.exports = { createRecorder, RECORDING_MODES, filterExcludedHotkeyEvents };

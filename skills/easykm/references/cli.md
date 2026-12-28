@@ -152,11 +152,12 @@
 
 | 键名 | 值 | 说明 |
 | --- | --- | --- |
-| `recordStartHotkey`、`recordStopHotkey`、`startHotkey`、`stopHotkey`、`pickerToggleHotkey` | 字符串（如 `"F5"`） | 单个全局热键；脚本运行/录制中禁止；非法或被占用返回 `ok:false` 并回退默认热键 |
+| `recordStartHotkey`、`recordStopHotkey`、`startHotkey`、`stopHotkey`、`pickerToggleHotkey` | 字符串（如 `"Ctrl+Alt+F7"`，兼容 `"F7"`） | 全局组合快捷键：1–3 个修饰键（Ctrl/Alt/Shift）+ 主键（F1–F12、A–Z、0–9），或兼容单个 F1–F12；脚本运行/录制中禁止；非法或被占用返回 `ok:false` 并保留原快捷键（不回退默认） |
 | `hotkeys` | 对象 `{recordStart,recordStop,start,stop,pickerToggle}` | 一次改全部（未给字段保持原值） |
 | `hideWindowOnRun` | 布尔 | 启动脚本时隐藏主窗口 |
 | `maxRuntimeHours` | 非负数（小时，0=不限） | 最长脚本运行时间，超限自动停止（状态 `timeout`） |
-| `logPort` | 1024–65535 整数 | 重启 HTTP 日志服务；占用时自动 +1 顺延并保存实际端口；返回 `{ok:true, port, requested, changed, urls, settings}` |
+| `logEnabled` | 布尔 | 开启/关闭本地 HTTP 日志服务：true 立即启动（按 `logPort` 探测，被占用自动 +1 顺延并保存），false 立即停止并释放端口；每次程序启动默认关闭、不会自动开启；脚本运行中禁止 |
+| `logPort` | 1024–65535 整数 | 日志服务开启时重启绑定并保存实际端口（占用时自动 +1 顺延，返回 `{ok:true, port, requested, changed, urls, settings}`）；未开启时只保存端口不监听（返回 `ok:true, disabled:true, changed:false, urls:[]`） |
 | `commandViewMode` | `"compact"` 或 `"normal"` | 命令区视图（运行中也可改） |
 | `autoStart` | 布尔 | 跟随系统启动；仅打包版 |
 | `backend` | `"gbil"` 或 `"win32"` | 切换键鼠后端；gbil 不可用时失败；运行中禁止 |

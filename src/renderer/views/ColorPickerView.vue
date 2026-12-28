@@ -5,7 +5,7 @@ import AppIcon from '../components/AppIcon.vue'
 import { hotkeys } from '../store'
 
 // 实时态：100ms 轮询光标坐标与该点颜色。
-// 截屏态：点按钮或按 F9 抓一次全屏位图到内存（每次覆盖上一次），虚拟准星可用
+// 截屏态：点按钮或按截屏快捷键（默认 Ctrl+Alt+F9）抓一次全屏位图到内存（每次覆盖上一次），虚拟准星可用
 // 方向键 / 方向按钮 / 整体视图点击移动；取色与放大镜都读快照，鼠标 hover 只
 // 影响真实屏幕、改不到位图，因此能取到截屏瞬间的原始颜色。
 // 方向键由本窗口 keydown 处理：窗口失焦后不再生效，也不会抢走其它程序的方向键。
@@ -36,7 +36,7 @@ let timer = null
 let unsubState = null
 let tickBusy = false
 
-const toggleKey = computed(() => hotkeys.pickerToggle || 'F9')
+const toggleKey = computed(() => hotkeys.pickerToggle || 'Ctrl+Alt+F9')
 
 // 取色窗口需要让内容宽度跟随窗口（最大化时整体视图一起变宽），而 index.html
 // 为其它固定尺寸窗口设置了 fit-content，这里仅在取色窗口根节点打开全宽布局。

@@ -4,6 +4,7 @@ const fs = require('node:fs')
 const { createEasyKM } = require('./main/initEasyKM')
 const { createBaseScripts } = require('./main/baseScript')
 const { createSettings } = require('./main/settings')
+const { parseHotkey, HOTKEY_HELP } = require('./main/hotkey')
 const { createCustomScripts } = require('./main/customScripts')
 const { createRecorder, RECORDING_MODES } = require('./main/recorder')
 const { createLogServer } = require('./main/logServer')
@@ -139,7 +140,11 @@ if (require('electron-squirrel-startup')) {
             hotkeys: { ...hotkeys },
             backend: easykm.getBackendInfo(),
             scriptRunning: scripts.isRunning(),
-            hotkeyOptions: settings.HOTKEY_OPTIONS,
+            hotkeyOptions: {
+                modifiers: settings.HOTKEY_MODIFIERS,
+                keys: settings.HOTKEY_KEYS,
+                help: settings.HOTKEY_HELP,
+            },
             isAdmin: isAdmin(),
             isPackaged: app.isPackaged,
             scriptsDir: customScripts.getDirInfo(),
@@ -681,11 +686,6 @@ if (require('electron-squirrel-startup')) {
     ipcMain.handle('app:restart-as-admin', async () => await restartAsAdmin());
 
     // ── 录制流程 ──────────────────────────────────────────
-    function hotkeyToVk(key) {
-        const match = /^F(\d{1,2})$/.exec(String(key || ''));
-        return match ? 111 + Number(match[1]) : null;
-    }
-
     function broadcastRecordingCountdown(pending) {
         if (!pending || pending.cancelled) {
             broadcastToMainWindow('recording:countdown', { remainingMs: 0, totalMs: 0 });
@@ -699,12 +699,12 @@ if (require('electron-squirrel-startup')) {
         if (pending.cancelled) return { ok: true, started: false, cancelled: true };
         if (scripts.isRunning()) throw new Error('脚本运行中不能开始录制');
         const settingsNow = settings.get();
-        const excludedVks = [
-            hotkeyToVk(settingsNow.recordStartHotkey),
-            hotkeyToVk(settingsNow.recordStopHotkey),
-        ].filter((vk) => vk !== null);
+        // 录制启动/停止快捷键由 recorder 在事件流里整体排除（含组合键的修饰键）。
+        const excludedHotkeys = [settingsNow.recordStartHotkey, settingsNow.recordStopHotkey]
+            .map((value) => parseHotkey(value))
+            .filter(Boolean);
 
-        const ret = await easykm.invokeNative('startRecording', { excludedVks });
+        const ret = await easykm.invokeNative('startRecording', { excludedVks: [] });
         if (pending.cancelled) {
             // 停止后可能已经开始了新的录制，不能再关闭新录制的 native 钩子。
             if (!recordingActive) {
@@ -714,7 +714,7 @@ if (require('electron-squirrel-startup')) {
         }
         if (!ret || ret.ok === false) throw new Error(ret?.error || '启动录制失败');
 
-        recorder.begin(pending.name, pending.mode);
+        recorder.begin(pending.name, pending.mode, { excludedHotkeys });
         recordingActive = true;
         recordingPending = null;
         recordingModalActive = false;
@@ -863,12 +863,14 @@ if (require('electron-squirrel-startup')) {
 
     // 窗口尺寸自适应：渲染层报告内容尺寸，主进程据此调整窗口内容区域。
     // 设置页的最大高度受屏幕工作区限制（扣除标题栏/边框），超出部分由页面内部滚动。
-    function maxContentHeightForWindow(win) {
+    function windowFrameSize(win) {
         const outer = win.getBounds();
         const content = win.getContentBounds();
-        const frameHeight = Math.max(0, outer.height - content.height);
-        const area = screen.getDisplayMatching(outer).workArea;
-        return Math.max(120, Math.round(area.height - frameHeight));
+        return {
+            outer,
+            width: Math.max(0, outer.width - content.width),
+            height: Math.max(0, outer.height - content.height),
+        };
     }
 
     ipcMain.handle('window:resize', async (event, width, height) => {
@@ -878,21 +880,47 @@ if (require('electron-squirrel-startup')) {
                 return { ok: false };
             }
             const w = Math.max(1, Math.round(width));
-            let h = Math.max(1, Math.round(height));
-            let clamped = false;
+            const h = Math.max(1, Math.round(height));
             if (win === settingsWindow) {
-                const maxH = maxContentHeightForWindow(win);
-                if (h > maxH) {
-                    h = maxH;
+                // 设置页用「外框」尺寸计算限高并一次性 setBounds：Windows 高 DPI 下
+                // setContentSize 后立刻读 getBounds 可能还是旧尺寸，导致居中位置错乱。
+                const frame = windowFrameSize(win);
+                const area = screen.getDisplayMatching(frame.outer).workArea;
+                const maxOuterW = Math.max(120, Math.round(area.width));
+                const maxOuterH = Math.max(120, Math.round(area.height));
+                let outerW = w + frame.width;
+                let outerH = h + frame.height;
+                let contentW = w;
+                let contentH = h;
+                let clamped = false;
+                if (outerW > maxOuterW) {
+                    outerW = maxOuterW;
+                    contentW = Math.max(1, outerW - frame.width);
                     clamped = true;
                 }
+                if (outerH > maxOuterH) {
+                    outerH = maxOuterH;
+                    contentH = Math.max(1, outerH - frame.height);
+                    clamped = true;
+                }
+                let x = frame.outer.x;
+                let y = frame.outer.y;
+                if (!settingsWindowInitialFitDone) {
+                    settingsWindowInitialFitDone = true;
+                    const primary = screen.getPrimaryDisplay().workArea;
+                    x = Math.round(primary.x + (primary.width - outerW) / 2);
+                    y = Math.round(primary.y + (primary.height - outerH) / 2);
+                } else {
+                    // 后续内容尺寸变化保持在原位置，但把窗口约束在当前显示器工作区内。
+                    x = Math.min(Math.max(x, area.x), area.x + Math.max(0, area.width - outerW));
+                    y = Math.min(Math.max(y, area.y), area.y + Math.max(0, area.height - outerH));
+                }
+                win.setBounds({ x, y, width: outerW, height: outerH }, false);
+                return { ok: true, width: contentW, height: contentH, clamped };
             }
+            let clamped = false;
             win.setContentSize(w, h);
             if (win === mainWindow) centerMainWindow();
-            else if (win === settingsWindow && !settingsWindowInitialFitDone) {
-                settingsWindowInitialFitDone = true;
-                centerWindowOnPrimary(win);
-            }
             return { ok: true, width: w, height: h, clamped };
         } catch (err) {
             return { ok: false, error: err.message };
@@ -917,7 +945,7 @@ if (require('electron-squirrel-startup')) {
             broadcastToMainWindow('recording:start-hotkey');
             return;
         }
-        // 主窗口隐藏或关闭到托盘时，F5 仍然可以打开录制弹窗。
+        // 主窗口隐藏或关闭到托盘时，录制启动快捷键仍然可以打开录制弹窗。
         // 录制名称和命令分类需要在弹窗中确认，因此这里不直接开始录制。
         openRecordModal();
     }
@@ -1266,25 +1294,38 @@ if (require('electron-squirrel-startup')) {
             ['脚本停止', stopKey],
             ['取点取色截屏', pickerToggleKey],
         ];
-        if (keys.some(([, key]) => !settings.HOTKEY_OPTIONS.includes(key))) {
-            return { ok: false, reason: '快捷键只能是 F1 到 F12 中的单个按键' };
+        const parsed = [];
+        for (const [label, key] of keys) {
+            const spec = parseHotkey(key);
+            if (!spec) {
+                return { ok: false, reason: `${label}快捷键格式无效：${HOTKEY_HELP}` };
+            }
+            parsed.push([label, spec]);
         }
-        if (new Set(keys.map(([, key]) => key)).size !== keys.length) {
+        if (new Set(parsed.map(([, spec]) => spec.text)).size !== parsed.length) {
             return { ok: false, reason: '五个快捷键不能重复' };
         }
 
-        // 探测前先释放本应用已有的注册，避免 F7/F8 等原有快捷键
-        // 让 validate 阶段直接失败，再在清理时把真正的启动/停止键一起注销。
+        // 探测前先释放本应用已有的注册，避免原有快捷键让 validate 阶段直接失败。
         globalShortcut.unregisterAll();
-        for (const [label, key] of keys) {
+        for (const [label, spec] of parsed) {
             const probe = () => {};
-            if (!globalShortcut.register(key, probe)) {
+            if (!globalShortcut.register(spec.text, probe)) {
                 globalShortcut.unregisterAll();
-                return { ok: false, reason: `${label}键 ${key} 已被其他程序占用或不可用` };
+                return { ok: false, reason: `${label}键 ${spec.text} 已被其他程序占用或不可用` };
             }
         }
         globalShortcut.unregisterAll();
-        return { ok: true };
+        return {
+            ok: true,
+            hotkeys: {
+                recordStart: parsed[0][1].text,
+                recordStop: parsed[1][1].text,
+                start: parsed[2][1].text,
+                stop: parsed[3][1].text,
+                pickerToggle: parsed[4][1].text,
+            },
+        };
     }
 
     function applyHotkeys(recordStartKey, recordStopKey, startKey, stopKey, pickerToggleKey) {
@@ -1296,13 +1337,7 @@ if (require('electron-squirrel-startup')) {
             registerHotkeys();
             return validation;
         }
-        hotkeys = {
-            recordStart: recordStartKey,
-            recordStop: recordStopKey,
-            start: startKey,
-            stop: stopKey,
-            pickerToggle: pickerToggleKey,
-        };
+        hotkeys = { ...validation.hotkeys };
         registerHotkeys();
         console.log(`[hotkey] ${hotkeys.recordStart}=录制启动, ${hotkeys.recordStop}=录制停止, ${hotkeys.start}=脚本启动, ${hotkeys.stop}=脚本停止, ${hotkeys.pickerToggle}=取点取色截屏（仅取色窗口打开时）`);
         return { ok: true, hotkeys: { ...hotkeys } };
@@ -1333,8 +1368,8 @@ if (require('electron-squirrel-startup')) {
         }
     });
 
-    // 修改快捷键：verification 靠真实 register；失败则回退默认键。
-    // IPC 与本地控制接口共用这一函数，保证两条路径行为一致。
+    // 修改快捷键：verification 靠真实 register；失败时保留修改前的快捷键并提示，
+    // 不把用户的其它快捷键一并重置为默认值。IPC 与本地控制接口共用这一函数。
     async function updateHotkeysSetting(recordStartKey, recordStopKey, startKey, stopKey, pickerToggleKey) {
         if (scripts.isRunning()) {
             return { ok: false, error: '脚本运行中不能修改设置', settings: settings.get() };
@@ -1342,23 +1377,23 @@ if (require('electron-squirrel-startup')) {
         if (recordingActive || recordingPending) {
             return { ok: false, error: '录制中不能修改设置', settings: settings.get() };
         }
+        const beforeSettings = settings.get();
         const ret = applyHotkeys(recordStartKey, recordStopKey, startKey, stopKey, pickerToggleKey);
         if (!ret.ok) {
-            const fallback = restoreDefaultHotkeys();
             refreshTrayMenu();
             return {
                 ok: false,
                 error: ret.reason,
                 hotkeys: { ...hotkeys },
-                settings: settings.get(),
+                settings: beforeSettings,
             };
         }
         settings.save({
-            recordStartHotkey: recordStartKey,
-            recordStopHotkey: recordStopKey,
-            startHotkey: startKey,
-            stopHotkey: stopKey,
-            pickerToggleHotkey: pickerToggleKey,
+            recordStartHotkey: ret.hotkeys.recordStart,
+            recordStopHotkey: ret.hotkeys.recordStop,
+            startHotkey: ret.hotkeys.start,
+            stopHotkey: ret.hotkeys.stop,
+            pickerToggleHotkey: ret.hotkeys.pickerToggle,
         });
         refreshTrayMenu();
         broadcastSettingsChanged();
@@ -1398,6 +1433,51 @@ if (require('electron-squirrel-startup')) {
 
     ipcMain.handle('settings:setMaxRuntimeHours', async (_event, value) => await setMaxRuntimeHoursSetting(value));
 
+    // 启动日志是否在运行由设置开关控制；关闭时 urls() 为空，界面不显示访问地址。
+    async function startLogServerForSetting() {
+        const current = settings.get();
+        const started = await logServer.start(current.logPort);
+        if (started.changed) {
+            settings.save({ logPort: started.port });
+            console.log(`[log] 端口 ${current.logPort} 已被占用，已改用 ${started.port}`);
+        }
+        const urls = started.urls.join('  ');
+        console.log(`[log] HTTP 日志服务已启动：${urls}`);
+        logServer.push({ kind: 'system', text: `HTTP 日志服务已启动：${urls}` });
+        return started;
+    }
+
+    async function setLogEnabledSetting(value) {
+        if (scripts.isRunning()) {
+            return { ok: false, error: '脚本运行中不能修改设置', settings: settings.get() };
+        }
+        const enabled = value === true || value === 'true' || value === 1 || value === '1';
+        if (enabled) {
+            try {
+                const started = await startLogServerForSetting();
+                settings.save({ logEnabled: true });
+                broadcastSettingsChanged();
+                return {
+                    ok: true,
+                    enabled: true,
+                    port: started.port,
+                    requested: started.requested,
+                    changed: started.changed,
+                    urls: started.urls,
+                    settings: settings.get(),
+                };
+            } catch (err) {
+                return { ok: false, error: err?.message || '日志服务启动失败', settings: settings.get() };
+            }
+        }
+        await logServer.stop();
+        settings.save({ logEnabled: false });
+        broadcastSettingsChanged();
+        return { ok: true, enabled: false, urls: [], settings: settings.get() };
+    }
+
+    ipcMain.handle('settings:setLogEnabled', async (_event, value) => await setLogEnabledSetting(value));
+
     async function setLogPortSetting(value) {
         if (scripts.isRunning()) {
             return { ok: false, error: '脚本运行中不能修改设置', settings: settings.get() };
@@ -1407,6 +1487,20 @@ if (require('electron-squirrel-startup')) {
             return {
                 ok: false,
                 error: `日志端口必须是 ${logServer.MIN_PORT} 到 ${logServer.MAX_PORT} 之间的整数`,
+                settings: settings.get(),
+            };
+        }
+        // 日志未开启时只保存端口，不启动监听；开启后才重新探测并绑定。
+        if (settings.get().logEnabled !== true) {
+            settings.save({ logPort: port });
+            broadcastSettingsChanged();
+            return {
+                ok: true,
+                port,
+                requested: port,
+                changed: false,
+                urls: [],
+                disabled: true,
                 settings: settings.get(),
             };
         }
@@ -1565,6 +1659,7 @@ if (require('electron-squirrel-startup')) {
         switch (key) {
             case 'hideWindowOnRun': return await setHideWindowOnRunSetting(value);
             case 'maxRuntimeHours': return await setMaxRuntimeHoursSetting(value);
+            case 'logEnabled': return await setLogEnabledSetting(value);
             case 'logPort': return await setLogPortSetting(value);
             case 'commandViewMode': return await setCommandViewModeSetting(value);
             case 'autoStart': return await setAutoStartSetting(value);
@@ -1945,18 +2040,9 @@ if (require('electron-squirrel-startup')) {
         });
 
         const saved = settings.get();
-        try {
-            const started = await logServer.start(saved.logPort);
-            if (started.changed) {
-                settings.save({ logPort: started.port });
-                console.log(`[log] 端口 ${saved.logPort} 已被占用，已改用 ${started.port}`);
-            }
-            const urls = started.urls.join('  ');
-            console.log(`[log] HTTP 日志服务已启动：${urls}`);
-            logServer.push({ kind: 'system', text: `HTTP 日志服务已启动：${urls}` });
-        } catch (err) {
-            console.error('[log] HTTP 日志服务启动失败:', err?.message || err);
-        }
+        // 不在程序启动时自动开启日志服务：每次启动默认关闭，「启动日志」只在设置页里手动控制。
+        if (saved.logEnabled === true) settings.save({ logEnabled: false });
+        console.log('[log] HTTP 日志服务未开启（可在设置页「启动日志」中开启）');
         easykm.startNative(saved.backend);
         const hotkeyResult = applyHotkeys(
             saved.recordStartHotkey,

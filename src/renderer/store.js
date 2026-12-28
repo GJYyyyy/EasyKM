@@ -25,22 +25,23 @@ export const lastError = ref('')
 
 // 运行时设置：快捷键、后端、脚本运行态。由主进程 settings:get 初始化，
 // 并通过 script-running-changed 事件实时更新。
-export const hotkeys = reactive({ recordStart: 'F5', recordStop: 'F6', start: 'F7', stop: 'F8', pickerToggle: 'F9' })
+export const hotkeys = reactive({ recordStart: 'Ctrl+Alt+F5', recordStop: 'Ctrl+Alt+F6', start: 'Ctrl+Alt+F7', stop: 'Ctrl+Alt+F8', pickerToggle: 'Ctrl+Alt+F9' })
 export const scriptRunning = ref(false)
 export const scriptCountdown = ref(null)
 export const settingsInfo = reactive({
   settings: {
-    recordStartHotkey: 'F5',
-    recordStopHotkey: 'F6',
-    startHotkey: 'F7',
-    stopHotkey: 'F8',
-    pickerToggleHotkey: 'F9',
+    recordStartHotkey: 'Ctrl+Alt+F5',
+    recordStopHotkey: 'Ctrl+Alt+F6',
+    startHotkey: 'Ctrl+Alt+F7',
+    stopHotkey: 'Ctrl+Alt+F8',
+    pickerToggleHotkey: 'Ctrl+Alt+F9',
     backend: 'gbil',
     hideWindowOnRun: false,
     autoStart: false,
     scriptsDir: '',
     commandViewMode: 'normal',
     maxRuntimeHours: 24,
+    logEnabled: false,
     logPort: 4466,
   },
   backend: {
@@ -51,7 +52,7 @@ export const settingsInfo = reactive({
     preference: 'gbil',
     ready: false,
   },
-  hotkeyOptions: [],
+  hotkeyOptions: { modifiers: ['Ctrl', 'Alt', 'Shift'], keys: [], help: '' },
   isAdmin: false,
   isPackaged: false,
   scriptsDir: {

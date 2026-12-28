@@ -7,8 +7,8 @@ import { validateScriptName } from '../functions/scriptName'
 
 const props = defineProps({
   open: { type: Boolean, default: false },
-  startHotkey: { type: String, default: 'F5' },
-  stopHotkey: { type: String, default: 'F6' },
+  startHotkey: { type: String, default: 'Ctrl+Alt+F5' },
+  stopHotkey: { type: String, default: 'Ctrl+Alt+F6' },
   isAdmin: { type: Boolean, default: false },
   existingNames: { type: Array, default: () => [] },
 })
