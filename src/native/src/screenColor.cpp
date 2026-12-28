@@ -287,4 +287,89 @@ nlohmann::json unfreezeScreen() {
     return { { "ok", true } };
 }
 
+// ── 原始像素读取 ─────────────────────────────────────────────
+namespace {
+
+// 把指定 DC 的 (sx, sy, w, h) 拷到 32bpp top-down BGRA 数组；A 固定 255。
+bool readDcBgra(HDC srcDc, int sx, int sy, int w, int h,
+                std::vector<uint8_t>& out, std::string& error) {
+    if (!srcDc) {
+        error = "source DC unavailable";
+        return false;
+    }
+    if (w <= 0 || h <= 0) {
+        error = "invalid region size";
+        return false;
+    }
+    HDC memDc = CreateCompatibleDC(srcDc);
+    HBITMAP bitmap = CreateCompatibleBitmap(srcDc, w, h);
+    if (!memDc || !bitmap) {
+        if (memDc) DeleteDC(memDc);
+        if (bitmap) DeleteObject(bitmap);
+        error = "CreateCompatibleDC/Bitmap failed";
+        return false;
+    }
+    HGDIOBJ old = SelectObject(memDc, bitmap);
+    BOOL ok = BitBlt(memDc, 0, 0, w, h, srcDc, sx, sy, SRCCOPY);
+    std::vector<uint8_t> data(static_cast<size_t>(w) * h * 4, 0);
+    if (ok) {
+        BITMAPINFO bi{};
+        bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+        bi.bmiHeader.biWidth = w;
+        bi.bmiHeader.biHeight = -h; // top-down，第一行对应屏幕顶部
+        bi.bmiHeader.biPlanes = 1;
+        bi.bmiHeader.biBitCount = 32;
+        bi.bmiHeader.biCompression = BI_RGB;
+        ok = GetDIBits(memDc, bitmap, 0, static_cast<UINT>(h), data.data(), &bi, DIB_RGB_COLORS) != 0;
+    }
+    SelectObject(memDc, old);
+    DeleteObject(bitmap);
+    DeleteDC(memDc);
+    if (!ok) {
+        error = "BitBlt/GetDIBits failed (protected surface?)";
+        return false;
+    }
+    // GDI 32bpp 输出为 BGRA 且 alpha 不保证为 255，这里统一补满不透明。
+    for (size_t i = 3; i < data.size(); i += 4) data[i] = 255;
+    out = std::move(data);
+    return true;
+}
+
+} // namespace
+
+bool captureScreenBgra(int x, int y, int width, int height,
+                       std::vector<uint8_t>& out, std::string& error) {
+    HDC screenDc = GetDC(nullptr);
+    if (!screenDc) {
+        error = "GetDC failed";
+        return false;
+    }
+    // CAPTUREBLT 同 freeze：包含分层窗口；独占全屏 / DirectX / DRM 仍可能取到黑屏。
+    const bool ok = readDcBgra(screenDc, x, y, width, height, out, error);
+    ReleaseDC(nullptr, screenDc);
+    return ok;
+}
+
+bool readFrozenBgra(int x1, int y1, int x2, int y2,
+                    std::vector<uint8_t>& out, int& outWidth, int& outHeight, std::string& error) {
+    if (!g_frozenDc || !g_frozenBitmap) {
+        error = "screen not frozen";
+        return false;
+    }
+    const int bx1 = std::min(x1, x2) - g_originX;
+    const int by1 = std::min(y1, y2) - g_originY;
+    const int bx2 = std::max(x1, x2) - g_originX;
+    const int by2 = std::max(y1, y2) - g_originY;
+    if (bx1 < 0 || by1 < 0 || bx2 >= g_width || by2 >= g_height) {
+        error = "region outside frozen screen";
+        return false;
+    }
+    const int w = bx2 - bx1 + 1;
+    const int h = by2 - by1 + 1;
+    if (!readDcBgra(g_frozenDc, bx1, by1, w, h, out, error)) return false;
+    outWidth = w;
+    outHeight = h;
+    return true;
+}
+
 } // namespace screenColor

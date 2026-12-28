@@ -3,6 +3,14 @@
   "version": "1.0.0",
   "dependencies": [
     "fmt",
-    "nlohmann-json"
+    "nlohmann-json",
+    {
+      "name": "opencv4",
+      "default-features": false,
+      "features": [
+        "png",
+        "thread"
+      ]
+    }
   ]
 }

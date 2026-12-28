@@ -826,7 +826,7 @@ function helpText() {
         '  script configure <spamMouseClick|spamKeyPress> --data JSON',
         '  script start [ID|名称|内置类型]       不传参数时启动当前选中脚本',
         '  script stop',
-        '  script export <ID|名称...> --out <绝对路径> [--zip]',
+        '  script export <ID|名称...> --out <绝对路径.zip>   统一导出为 zip（含脚本 JSON 与图片）',
         '  script import <文件...> [--decision overwrite|keep-both|skip]',
         '  script import-commit <importId> --decision overwrite|keep-both|skip',
         '  内置脚本类型：spamMouseClick（鼠标连点）、spamKeyPress（键盘连点）',

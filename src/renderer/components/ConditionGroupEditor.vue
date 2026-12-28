@@ -1,9 +1,10 @@
 <script setup>
 // 组合条件编辑树：条件组（满足全部/任一）可包含多个条件叶子与嵌套子组。
 // 直接修改传入的响应式条件树对象（父组件持有 conditionTree），保存时由父组件裁剪。
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 import AppIcon from './AppIcon.vue'
 import CommandFieldControl from './CommandFieldControl.vue'
+import { defaultFieldValue } from '../functions/commandCatalog'
 import { getVisibleFields } from '../functions/formFields'
 import {
   DEFAULT_NEW_LEAF,
@@ -20,6 +21,7 @@ const props = defineProps({
   // 条件叶子字段（定义中带 column 的字段）
   fields: { type: Array, required: true },
   availableVariables: { type: Array, default: () => [] },
+  scriptId: { type: String, default: '' },
   depth: { type: Number, default: 0 },
   maxDepth: { type: Number, default: MAX_CONDITION_DEPTH },
   // 非根节点是否可从父组移除（父组只剩一个条目时不允许）
@@ -34,6 +36,22 @@ const LOGIC_OPTIONS = [
 ]
 
 const leafFieldDefs = computed(() => (props.fields || []).filter((field) => field && field.type !== 'warning' && field.column))
+
+// 旧脚本条件叶子可能只保存了当时可见的字段；切换来源/比较方式/查询命令后新出现的可见字段
+// 若还没有值，按字段默认值补齐（如搜索图片位置的相似度阈值补 85，文本字段补空）。
+function fillMissingVisibleDefaults(node) {
+  if (!node || typeof node !== 'object') return
+  if (isConditionGroup(node)) {
+    if (Array.isArray(node.items)) for (const item of node.items) fillMissingVisibleDefaults(item)
+    return
+  }
+  for (const field of getVisibleFields(leafFieldDefs.value, node)) {
+    if (field.type === 'warning') continue
+    if (node[field.key] === undefined) node[field.key] = defaultFieldValue(field)
+  }
+}
+
+watch(() => props.group, () => fillMissingVisibleDefaults(props.group), { deep: true, immediate: true })
 
 const itemKeys = new WeakMap()
 let itemKeySeq = 0
@@ -67,7 +85,19 @@ function removeSelf() {
 }
 
 function resolveFieldLabel(field, leaf) {
-  const match = /^(left|right|expression)?Coord([XY])$/.exec(field.key)
+  const regionMatch = /^(?:(left|right|expression))?(?:Region|region)(X1|Y1|X2|Y2)$/.exec(field.key)
+  if (regionMatch) {
+    const prefix = regionMatch[1] || ''
+    const commandKey = prefix ? `${prefix}Command` : 'command'
+    const sourceKey = prefix ? `${prefix}Source` : 'source'
+    const command = leaf?.[commandKey]
+    if (leaf?.[sourceKey] === 'command'
+      && ['getRegionImage', 'getRelativeRegionImage', 'ocrText', 'ocrRelativeText', 'findImageLocation', 'findRelativeImageLocation'].includes(command)) {
+      const relative = ['getRelativeRegionImage', 'ocrRelativeText', 'findRelativeImageLocation'].includes(command)
+      return `${relative ? '窗口内' : '屏幕'} ${regionMatch[2]} 坐标`
+    }
+  }
+  const match = /^(?:(left|right|expression))?[Cc]oord([XY])$/.exec(field.key)
   if (!match) return field.label
   const prefix = match[1] || ''
   const commandKey = prefix ? `${prefix}Command` : 'command'
@@ -134,6 +164,7 @@ function leafSections(leaf) {
           :group="item"
           :fields="fields"
           :available-variables="availableVariables"
+          :script-id="scriptId"
           :depth="depth + 1"
           :max-depth="maxDepth"
           :removable="group.items.length > 1"
@@ -166,6 +197,7 @@ function leafSections(leaf) {
                   :field="field"
                   :model="item"
                   :available-variables="availableVariables"
+                  :script-id="scriptId"
                 />
               </a-form-item>
             </div>
@@ -182,6 +214,7 @@ function leafSections(leaf) {
                   :field="field"
                   :model="item"
                   :available-variables="availableVariables"
+                  :script-id="scriptId"
                 />
               </a-form-item>
             </div>
@@ -198,6 +231,7 @@ function leafSections(leaf) {
                   :field="field"
                   :model="item"
                   :available-variables="availableVariables"
+                  :script-id="scriptId"
                 />
               </a-form-item>
               <div v-if="!leafSections(item).right.length" class="condition-empty">

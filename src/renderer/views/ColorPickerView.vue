@@ -14,11 +14,17 @@ const captured = ref(false)
 const error = ref('')
 const captureError = ref('')
 const region = ref(null)
-// 整体视图数据是几十万个数字，用 shallowRef 避免 Vue 深度代理造成卡顿。
+// 取图模式：「point」取点取色（默认），「region」取区域取图片（起点/终点框选一块区域）。
+const mode = ref('point')
+const startPoint = ref(null)
+const endPoint = ref(null)
+const savedImageName = ref('')
+const savingImage = ref(false)
+let captureIdSeen = -1
+// 整体视图是定格位图的原分辨率 PNG（data URL），窗口最大化时依然清晰。
 const overview = shallowRef(null)
 let overviewVersionSeen = -1
 const zoomCanvasRef = ref(null)
-const overviewCanvasRef = ref(null)
 // 目标窗口：不选时默认截全屏；选中后截屏只截该窗口，并展示窗口基点坐标对象与窗口内坐标对象。
 const windows = ref([])
 const windowsLoading = ref(false)
@@ -112,6 +118,29 @@ const relativeCoordJson = computed(() => {
   return JSON.stringify({ x: s.x - base.x, y: s.y - base.y })
 })
 
+// 起点与终点都设置后得到屏幕区域对象（整数物理像素、含两端点，规范化 x1≤x2、y1≤y2）。
+const selectedRegion = computed(() => {
+  const a = startPoint.value
+  const b = endPoint.value
+  if (!a || !b) return null
+  return {
+    x1: Math.min(a.x, b.x),
+    y1: Math.min(a.y, b.y),
+    x2: Math.max(a.x, b.x),
+    y2: Math.max(a.y, b.y),
+  }
+})
+
+const regionJson = computed(() => (selectedRegion.value ? JSON.stringify(selectedRegion.value) : ''))
+
+// 窗口内区域对象：屏幕区域坐标减去窗口基点坐标（基点取截屏瞬间锁定的值）。
+const relativeRegionJson = computed(() => {
+  const base = activeBase.value
+  const r = selectedRegion.value
+  if (!base || !r) return ''
+  return JSON.stringify({ x1: r.x1 - base.x, y1: r.y1 - base.y, x2: r.x2 - base.x, y2: r.y2 - base.y })
+})
+
 // 整体视图上的准星标记：百分比定位，窗口缩放后依然对齐。
 const markerStyle = computed(() => {
   const ov = overview.value
@@ -121,6 +150,120 @@ const markerStyle = computed(() => {
   const py = Math.min(100, Math.max(0, ((s.y - ov.originY + 0.5) / ov.fullHeight) * 100))
   return { left: `${px}%`, top: `${py}%` }
 })
+
+function overviewPointStyle(ov, pt) {
+  if (!ov || !pt) return null
+  const px = Math.min(100, Math.max(0, ((pt.x - ov.originX + 0.5) / ov.fullWidth) * 100))
+  const py = Math.min(100, Math.max(0, ((pt.y - ov.originY + 0.5) / ov.fullHeight) * 100))
+  return { left: `${px}%`, top: `${py}%` }
+}
+
+const startMarkerStyle = computed(() => overviewPointStyle(overview.value, startPoint.value))
+const endMarkerStyle = computed(() => overviewPointStyle(overview.value, endPoint.value))
+
+// 整体视图上的选区矩形：按包含两端点的像素范围换算成百分比（宽 = x2-x1+1）。
+const regionRectStyle = computed(() => {
+  const ov = overview.value
+  const r = selectedRegion.value
+  if (!ov || !r) return null
+  const left = ((r.x1 - ov.originX) / ov.fullWidth) * 100
+  const top = ((r.y1 - ov.originY) / ov.fullHeight) * 100
+  const width = ((r.x2 - r.x1 + 1) / ov.fullWidth) * 100
+  const height = ((r.y2 - r.y1 + 1) / ov.fullHeight) * 100
+  const clampedLeft = Math.min(100, Math.max(0, left))
+  const clampedTop = Math.min(100, Math.max(0, top))
+  return {
+    left: `${clampedLeft}%`,
+    top: `${clampedTop}%`,
+    width: `${Math.max(0, Math.min(100 - clampedLeft, width + Math.min(0, left)))}%`,
+    height: `${Math.max(0, Math.min(100 - clampedTop, height + Math.min(0, top)))}%`,
+  }
+})
+
+const imageObjectJson = computed(() => (savedImageName.value ? JSON.stringify({ imgName: savedImageName.value }) : ''))
+
+// 重新截屏、切回实时态或选区变化后，已生成的临时图片对象不再对应当前选区。
+// 同一选区多次点击「复制」复用同一张临时图片，不重复生成文件。
+let savedImageKey = ''
+let savedImagePromise = null
+let savedImageRequestSeq = 0
+function currentRegionKey() {
+  const r = selectedRegion.value
+  return r ? `${captureIdSeen}:${r.x1},${r.y1},${r.x2},${r.y2}` : ''
+}
+function clearSavedSelection() {
+  savedImageName.value = ''
+  savedImageKey = ''
+  savedImagePromise = null
+  savedImageRequestSeq++
+  savingImage.value = false
+}
+watch([startPoint, endPoint], clearSavedSelection)
+
+function resetSelection() {
+  startPoint.value = null
+  endPoint.value = null
+  clearSavedSelection()
+}
+
+function setStart() {
+  if (!captured.value || !sample.value) return
+  startPoint.value = { x: sample.value.x, y: sample.value.y }
+}
+
+function setEnd() {
+  if (!captured.value || !sample.value) return
+  endPoint.value = { x: sample.value.x, y: sample.value.y }
+}
+
+function clearSelection() {
+  resetSelection()
+}
+
+// 确保当前选区已生成对应的临时图片对象（同一选区只保存一次）。
+async function ensureRegionImage() {
+  const r = selectedRegion.value
+  if (!r) return ''
+  if (!captured.value) {
+    message.warning('请先截屏后再取区域图片')
+    return ''
+  }
+  const key = currentRegionKey()
+  if (savedImageName.value && savedImageKey === key) return savedImageName.value
+  if (savedImagePromise && savedImageKey === key) return savedImagePromise
+  const seq = ++savedImageRequestSeq
+  savedImageKey = key
+  savingImage.value = true
+  const request = (async () => {
+    try {
+      const ret = await window.easykm.savePickerRegionImage(r)
+      if (!ret || !ret.ok) {
+        if (seq === savedImageRequestSeq) message.error(ret?.error || '保存图片对象失败')
+        return ''
+      }
+      if (seq !== savedImageRequestSeq || savedImageKey !== key) return ''
+      savedImageName.value = ret.name
+      return ret.name
+    } catch (err) {
+      if (seq === savedImageRequestSeq) message.error(err?.message || String(err))
+      return ''
+    } finally {
+      if (seq === savedImageRequestSeq) {
+        savingImage.value = false
+        savedImagePromise = null
+      }
+    }
+  })()
+  savedImagePromise = request
+  return request
+}
+
+// 复制图片对象：尚未生成临时图片时自动先保存为临时图片，再复制图片对象 JSON。
+async function copyImageObject() {
+  const name = await ensureRegionImage()
+  if (!name) return
+  await copy(JSON.stringify({ imgName: name }), '图片对象')
+}
 
 async function tick() {
   if (captured.value || tickBusy) return
@@ -317,7 +460,8 @@ function onKeydown(e) {
   nudge(d[0], d[1])
 }
 
-// 把 native 返回的扁平 RGBA 数组画到放大镜 canvas，中心十字标记准星。
+// 把 native 返回的扁平 RGBA 数组画到放大镜 canvas，中心十字标记准星；
+// 取区域模式下同时把起点、终点与选区矩形（高亮覆盖选中的像素格）画在同一张画布上。
 function drawZoom() {
   const canvas = zoomCanvasRef.value
   const r = region.value
@@ -338,6 +482,32 @@ function drawZoom() {
   }
   ctx.putImageData(image, 0, 0)
 
+  // 放大镜以当前准星为左上角偏移后的方阵：像素 (col,row) 对应屏幕坐标
+  // (cursor.x - radius + col, cursor.y - radius + row)。
+  const radius = (side - 1) / 2
+  const ox = (sample.value?.x ?? 0) - radius
+  const oy = (sample.value?.y ?? 0) - radius
+
+  if (mode.value === 'region') {
+    const sel = selectedRegion.value
+    if (sel) {
+      const ix1 = Math.max(0, sel.x1 - ox)
+      const iy1 = Math.max(0, sel.y1 - oy)
+      const ix2 = Math.min(side, sel.x2 - ox + 1)
+      const iy2 = Math.min(side, sel.y2 - oy + 1)
+      if (ix2 > ix1 && iy2 > iy1) {
+        ctx.fillStyle = 'rgba(24, 144, 255, 0.32)'
+        ctx.fillRect(ix1, iy1, ix2 - ix1, iy2 - iy1)
+        ctx.strokeStyle = '#1890ff'
+        ctx.lineWidth = 1
+        ctx.strokeRect(ix1 + 0.5, iy1 + 0.5, Math.max(0.5, ix2 - ix1 - 1), Math.max(0.5, iy2 - iy1 - 1))
+      }
+    }
+    // 起点（绿）与终点（蓝）：落在放大镜视野内的像素格整格填色，再描一圈白边。
+    drawZoomPoint(ctx, side, ox, oy, startPoint.value, '#52c41a')
+    drawZoomPoint(ctx, side, ox, oy, endPoint.value, '#1890ff')
+  }
+
   // 中心准星：画在原始像素坐标上，随 CSS 一起放大。
   const cx = side / 2
   ctx.strokeStyle = '#ff4d4f'
@@ -350,23 +520,34 @@ function drawZoom() {
   ctx.stroke()
 }
 
-// 整体视图：native 已把截屏全屏位图缩略为 RGBA 数组，直接 putImageData。
-function drawOverview() {
-  const canvas = overviewCanvasRef.value
-  const ov = overview.value
-  if (!canvas || !ov) return
-  canvas.width = ov.width
-  canvas.height = ov.height
-  const ctx = canvas.getContext('2d')
-  const image = ctx.createImageData(ov.width, ov.height)
-  image.data.set(ov.data)
-  ctx.putImageData(image, 0, 0)
+function drawZoomPoint(ctx, side, ox, oy, pt, color) {
+  if (!pt) return
+  const col = pt.x - ox
+  const row = pt.y - oy
+  if (col < 0 || row < 0 || col >= side || row >= side) return
+  // 放大镜每格只有 1 像素，先铺 3×3 白色外圈再填中心分类色（绿=起点、蓝=终点），
+  // 否则 1 像素格描白边会把整格盖成白色，缩放后看不出起点与终点。
+  ctx.fillStyle = '#ffffff'
+  for (let dy = -1; dy <= 1; dy += 1) {
+    for (let dx = -1; dx <= 1; dx += 1) {
+      const c = col + dx
+      const r = row + dy
+      if (c < 0 || r < 0 || c >= side || r >= side) continue
+      ctx.fillRect(c, r, 1, 1)
+    }
+  }
+  ctx.fillStyle = color
+  ctx.fillRect(col, row, 1, 1)
 }
 
 function onPickerState(state) {
   if (!state) return
+  const wasCaptured = captured.value
   captured.value = !!state.captured
-  if (!captured.value) capturedWindow.value = null
+  if (!captured.value) {
+    capturedWindow.value = null
+    if (wasCaptured || startPoint.value || endPoint.value) resetSelection()
+  }
   if (!state.ok) {
     captureError.value = state.error || '截屏取色失败'
     if (!state.captured) tick()
@@ -375,17 +556,16 @@ function onPickerState(state) {
   captureError.value = ''
   error.value = ''
   if (state.captured) {
-    // 整体视图只在重新截屏时刷新，nudge/定位沿用缓存，避免每次移动都重绘。
-    if (state.overview) {
-      if (state.overviewVersion !== overviewVersionSeen) {
-        overview.value = state.overview
-        overviewVersionSeen = state.overviewVersion
-        nextTick(drawOverview)
-      }
-    } else {
-      // 本次截屏整体视图获取失败时清掉上一张，避免显示过期缩略图。
-      overview.value = null
-      overviewVersionSeen = -1
+    // 每次重新截屏都会递增 captureId：选区属于上一张定格画面，清空起点/终点。
+    if (state.captureId !== undefined && state.captureId !== captureIdSeen) {
+      captureIdSeen = state.captureId
+      resetSelection()
+    }
+    // 整体视图只在重新截屏（版本号变化）时替换：截屏时随状态带整张原图 PNG，
+    // 后续 nudge/定位只带同一个版本号，不再重复传输图片。
+    if (state.overviewVersion !== undefined && state.overviewVersion !== overviewVersionSeen) {
+      overviewVersionSeen = state.overviewVersion
+      overview.value = state.overview || null
     }
     capturedWindow.value = state.window || null
     region.value = state.region || null
@@ -393,6 +573,7 @@ function onPickerState(state) {
     nextTick(drawZoom)
   } else {
     overview.value = null
+    overviewVersionSeen = -1
     region.value = null
     capturedWindow.value = null
     tick()
@@ -410,6 +591,7 @@ async function copy(text, label) {
 }
 
 watch(region, () => nextTick(drawZoom))
+watch([startPoint, endPoint, mode], () => nextTick(drawZoom))
 
 onMounted(() => {
   tick()
@@ -436,18 +618,19 @@ onUnmounted(() => {
 <template>
   <div class="picker">
     <div class="title-row">
-      <span class="title">取点取色</span>
+      <span class="title">{{ mode === 'region' ? '取区域取图片' : '取点取色' }}</span>
       <a-popover trigger="click" placement="bottomRight" :overlay-style="{ width: '330px' }">
         <template #content>
           <div class="help-content">
             <ol>
               <li>点「截屏」或按 <b>{{ toggleKey }}</b>，把当前屏幕抓到内存；每次都会重新截屏、覆盖上一张。</li>
+              <li><b>取点取色</b>：用整体视图 / 方向键 / 方向按钮把十字准星移到目标像素，读取该点颜色与坐标。</li>
+              <li><b>取区域取图片</b>：把准星移到区域一角点「设为起点」，再移到对角点「设为终点」；起点、终点与矩形框会同时显示在整体视图和放大镜里，可随时重选或清除。</li>
+              <li>点「复制」把定格画面中该区域裁成临时 PNG，并自动复制图片对象 <code v-pre>{"imgName": "img_xxx.png"}</code>（同一选区多次点击只保存一次临时图片）；脚本保存时被引用的临时图片会自动移入「脚本目录/脚本ID/」，未被引用的旧图片会被清理。图片对象可用于「搜索图片位置」、图片相等 / 相似条件或设置变量固定值。</li>
               <li>「目标窗口」默认为空（截全屏）；选择其它应用窗口后，截屏只截该窗口的画面。截屏前请先恢复最小化的目标窗口并确保它没有被遮挡（取色窗口会在截屏瞬间自动隐藏）。</li>
-              <li>截屏后可在下方整体视图里点击目标区域，或用方向键 / 方向按钮把十字准星移到目标像素。</li>
-              <li>方向键只在取色窗口聚焦时生效；失焦后请用方向按钮或整体视图点击。</li>
-              <li>选中目标窗口后，底部会显示「窗口基点坐标对象」（可见外框左上角屏幕坐标）和「窗口内坐标对象」（当前点位在目标窗口内的坐标，即当前点位减去窗口基点）；截屏态基点锁定在截屏瞬间。</li>
-              <li>点「复制」生成固定值 JSON，粘贴到「设置变量」的固定值，再用颜色相等 / 相似或坐标相等条件判断。</li>
-              <li>预期点位：<code v-pre>{"x":…,"y":…}</code>；预期颜色：<code v-pre>{"r":…,"g":…,"b":…,"a":255}</code>。</li>
+              <li>截屏后可在下方整体视图里点击目标区域，或用方向键 / 方向按钮把十字准星移到目标像素；方向键只在取色窗口聚焦时生效，失焦后请用方向按钮或整体视图点击。</li>
+              <li>选中目标窗口后，底部会显示「窗口基点坐标对象」和「窗口内坐标对象」/「窗口内区域对象」（当前点位或区域在目标窗口内的坐标，即减去窗口基点）；截屏态基点锁定在截屏瞬间。</li>
+              <li>预期点位：<code v-pre>{"x":…,"y":…}</code>；预期颜色：<code v-pre>{"r":…,"g":…,"b":…,"a":255}</code>；区域对象：<code v-pre>{"x1":…,"y1":…,"x2":…,"y2":…}</code>（整数物理像素、含两端点）。</li>
               <li>独占全屏 / DirectX / DRM 画面可能取不到真实像素。</li>
             </ol>
           </div>
@@ -456,6 +639,14 @@ onUnmounted(() => {
           <AppIcon name="help" :size="16" />
         </a-button>
       </a-popover>
+    </div>
+
+    <div class="mode-row">
+      <span class="window-label">取图模式</span>
+      <a-radio-group v-model:value="mode" size="small" button-style="solid">
+        <a-radio-button value="point">取点取色</a-radio-button>
+        <a-radio-button value="region">取区域取图片</a-radio-button>
+      </a-radio-group>
     </div>
 
     <div class="window-section">
@@ -496,21 +687,44 @@ onUnmounted(() => {
     </div>
     <div v-if="captureError" class="error capture-error">{{ captureError }}</div>
 
-    <div class="swatch" :style="{ background: sample?.color ? hex : '#e5e5e5' }">
+    <div v-if="mode === 'region'" class="region-section">
+      <div class="region-actions">
+        <a-button size="small" type="primary" :disabled="!captured || !sample" @click="setStart">设为起点</a-button>
+        <a-button size="small" type="primary" :disabled="!captured || !sample" @click="setEnd">设为终点</a-button>
+        <a-button size="small" :disabled="!startPoint && !endPoint" @click="clearSelection">清除选区</a-button>
+      </div>
+      <div class="region-status">
+        <span>起点：{{ startPoint ? `(${startPoint.x}, ${startPoint.y})` : '未设置' }}</span>
+        <span>终点：{{ endPoint ? `(${endPoint.x}, ${endPoint.y})` : '未设置' }}</span>
+        <span v-if="selectedRegion">大小：{{ selectedRegion.x2 - selectedRegion.x1 + 1 }} × {{ selectedRegion.y2 - selectedRegion.y1 + 1 }}</span>
+      </div>
+      <div v-if="!captured" class="window-hint">请先截屏，再在定格画面上用准星设置起点和终点；每次重新截屏会清空选区</div>
+    </div>
+
+    <div v-if="mode === 'point'" class="swatch" :style="{ background: sample?.color ? hex : '#e5e5e5' }">
       <span class="swatch-hex">{{ hex }}</span>
     </div>
 
     <div class="section">
-      <div class="label">整体视图（点击可移动准星）</div>
+      <div class="label">整体视图（原图，点击可移动准星）</div>
       <div class="overview-wrap" :style="{ aspectRatio: overviewAspect }">
         <template v-if="captured && overview">
-          <canvas ref="overviewCanvasRef" class="overview-canvas" @click="onOverviewClick"></canvas>
+          <img
+            class="overview-canvas"
+            :src="overview.dataUrl"
+            alt=""
+            draggable="false"
+            @click="onOverviewClick"
+          />
+          <div v-if="mode === 'region' && regionRectStyle" class="overview-region" :style="regionRectStyle"></div>
+          <div v-if="mode === 'region' && startMarkerStyle" class="overview-point start" :style="startMarkerStyle"></div>
+          <div v-if="mode === 'region' && endMarkerStyle" class="overview-point end" :style="endMarkerStyle"></div>
           <div class="overview-marker" :style="markerStyle"></div>
         </template>
         <div v-else class="overview-placeholder">
           <div class="placeholder-title">{{ captured ? '整体视图不可用' : '未截图' }}</div>
           <div class="placeholder-hint">
-            {{ captured ? '仍可使用下方放大镜和方向按钮取色' : `点击上方「截屏」或按 ${toggleKey} 后显示全屏缩略图` }}
+            {{ captured ? '仍可使用下方放大镜和方向按钮取色' : `点击上方「截屏」或按 ${toggleKey} 后显示全屏截图` }}
           </div>
         </div>
       </div>
@@ -535,20 +749,44 @@ onUnmounted(() => {
     <div v-if="error" class="error">取色失败：{{ error }}</div>
 
     <a-divider style="margin: 12px 0" />
-    <div class="copy-row">
-      <div class="copy-info">
-        <div class="label">屏幕坐标对象</div>
-        <div class="value">{{ coordJson || '—' }}</div>
+    <template v-if="mode === 'point'">
+      <div class="copy-row">
+        <div class="copy-info">
+          <div class="label">屏幕坐标对象</div>
+          <div class="value">{{ coordJson || '—' }}</div>
+        </div>
+        <a-button type="primary" size="small" @click="copy(coordJson, '屏幕坐标对象')">复制</a-button>
       </div>
-      <a-button type="primary" size="small" @click="copy(coordJson, '屏幕坐标对象')">复制</a-button>
-    </div>
-    <div class="copy-row">
-      <div class="copy-info">
-        <div class="label">颜色对象</div>
-        <div class="value small">{{ colorJson || '—' }}</div>
+      <div class="copy-row">
+        <div class="copy-info">
+          <div class="label">颜色对象</div>
+          <div class="value small">{{ colorJson || '—' }}</div>
+        </div>
+        <a-button type="primary" size="small" @click="copy(colorJson, '颜色对象')">复制</a-button>
       </div>
-      <a-button type="primary" size="small" @click="copy(colorJson, '颜色对象')">复制</a-button>
-    </div>
+    </template>
+    <template v-else>
+      <div class="copy-row">
+        <div class="copy-info">
+          <div class="label">屏幕区域对象</div>
+          <div class="value small">{{ regionJson || '—' }}</div>
+        </div>
+        <a-button type="primary" size="small" :disabled="!regionJson" @click="copy(regionJson, '屏幕区域对象')">复制</a-button>
+      </div>
+      <div class="copy-row">
+        <div class="copy-info">
+          <div class="label">图片对象</div>
+          <div class="value small">{{ imageObjectJson || '—' }}</div>
+        </div>
+        <a-button
+          type="primary"
+          size="small"
+          :loading="savingImage"
+          :disabled="!selectedRegion || !captured"
+          @click="copyImageObject"
+        >复制</a-button>
+      </div>
+    </template>
     <template v-if="selectedHwnd || capturedWindow">
       <div class="copy-row">
         <div class="copy-info">
@@ -557,7 +795,14 @@ onUnmounted(() => {
         </div>
         <a-button type="primary" size="small" :disabled="!windowBaseJson" @click="copy(windowBaseJson, '窗口基点坐标对象')">复制</a-button>
       </div>
-      <div class="copy-row">
+      <div v-if="mode === 'region'" class="copy-row">
+        <div class="copy-info">
+          <div class="label">窗口内区域对象</div>
+          <div class="value small">{{ relativeRegionJson || '—' }}</div>
+        </div>
+        <a-button type="primary" size="small" :disabled="!relativeRegionJson" @click="copy(relativeRegionJson, '窗口内区域对象')">复制</a-button>
+      </div>
+      <div v-else class="copy-row">
         <div class="copy-info">
           <div class="label">窗口内坐标对象</div>
           <div class="value small">{{ relativeCoordJson || '—' }}</div>
@@ -593,6 +838,10 @@ onUnmounted(() => {
 .title-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
 .title { font-size: 15px; font-weight: 600; }
 .help-btn { padding: 0 6px; }
+.mode-row { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.region-section { margin: -2px 0 10px; padding: 8px 10px; border-radius: 6px; background: var(--ant-color-fill-quaternary); }
+.region-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.region-status { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; color: var(--ant-color-text-secondary); font-size: 12px; line-height: 1.4; }
 .window-section { margin-bottom: 10px; }
 .window-row { display: flex; align-items: center; gap: 6px; }
 .window-label { flex: none; color: var(--ant-color-text-secondary); font-size: 12px; }
@@ -620,7 +869,7 @@ onUnmounted(() => {
   background: var(--ant-color-fill-quaternary);
   box-shadow: inset 0 0 0 1px var(--ant-color-border);
 }
-.overview-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: crosshair; }
+.overview-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: crosshair; object-fit: contain; user-select: none; -webkit-user-drag: none; }
 .overview-placeholder {
   position: absolute;
   inset: 0;
@@ -638,6 +887,10 @@ onUnmounted(() => {
 }
 .placeholder-title { font-size: 14px; font-weight: 500; color: var(--ant-color-text-secondary); }
 .overview-marker { position: absolute; width: 12px; height: 12px; border: 2px solid #ff4d4f; border-radius: 50%; transform: translate(-50%, -50%); box-shadow: 0 0 0 1px #fff; pointer-events: none; }
+.overview-region { position: absolute; box-sizing: border-box; border: 1px solid #1890ff; background: rgba(24, 144, 255, 0.22); pointer-events: none; }
+.overview-point { position: absolute; width: 10px; height: 10px; box-sizing: border-box; border-radius: 50%; border: 2px solid #fff; transform: translate(-50%, -50%); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45); pointer-events: none; }
+.overview-point.start { background: #52c41a; }
+.overview-point.end { background: #1890ff; }
 .zoom-row { display: flex; align-items: flex-end; gap: 12px; margin-top: 12px; }
 .zoom-left { flex: 1; min-width: 0; }
 /* 默认保持 200px；窗口拉宽时随左栏放大到 320px，始终是正方形。 */
@@ -663,6 +916,7 @@ onUnmounted(() => {
 .copy-info { flex: 1; min-width: 0; }
 .copy-row .value { font-size: 13px; font-weight: 500; word-break: break-all; }
 .copy-row .value.small { font-size: 12px; }
+.image-actions { display: flex; gap: 6px; flex: none; }
 .error { color: var(--ant-color-error); margin-top: 6px; }
 .capture-error { margin: -2px 0 8px; font-size: 12px; }
 .help-content ol { margin: 0; padding-left: 18px; }

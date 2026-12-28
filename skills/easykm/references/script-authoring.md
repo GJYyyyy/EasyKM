@@ -28,7 +28,7 @@ EasyKM 接受两种 JSON：
 }
 ```
 
-草稿可省略 `id`（`validate` 仅告警）；`script create` 总是分配新 `id`，`script update` 保留原 `id` 与 `createdAt`。`exportedAt`、`createdAt`、`updatedAt`、`filePath` 由 EasyKM 维护，草稿写了也会被忽略/覆盖。
+草稿可省略 `id`（`validate` 仅告警）；`script create` 总是分配新 `id`，`script update` 保留原 `id` 与 `createdAt`。`exportedAt`、`createdAt`、`updatedAt`、`filePath` 由 EasyKM 维护，草稿写了也会被忽略/覆盖。`script export` 现在统一输出 `.zip` 备份（内含 `<脚本ID>.json` 与 `<脚本ID>/<图片名>.png`）；草稿/交换仍使用上面的 JSON 形态，`validate` 与 `script create/update --file` 接受 JSON 文件，旧版导出的单脚本 `.json` 也可导入。
 
 写入流程：写草稿文件 → `EasyKM.exe validate <文件>` 直到 `errors` 为空 → `script create <名称> --file <文件>` 或 `script update <ID> --file <文件>`。
 
@@ -51,7 +51,7 @@ EasyKM 接受两种 JSON：
 { "id": "可选-字母数字下划线短横线", "type": "命令类型", "params": { ... }, "disabled": false }
 ```
 - `id` 可省略：保存/写入时 EasyKM 会给缺失或非法的 `id` 生成 UUID，命令之间不按 `id` 互相引用。
-- `type` 必须是 `commands.md` 中列出的类型之一（`schema` 可查全部 52 种）。
+- `type` 必须是 `commands.md` 中列出的类型之一（`schema` 可查全部 58 种）。
 - `params` 只放该命令定义里的字段；未知字段不报错但会在 `warnings` 中提示，运行时被忽略。
 - `disabled`（可选布尔值）：`true` 表示该命令被禁用，运行时执行器直接跳过它（分支类命令连同其整棵子块一起跳过），不改变 `lastResult`、不计入随机长等待的命令数统计。省略或 `false` 表示正常执行（界面保存时清除禁用会直接删去该字段）。校验器只要求它是布尔值；界面中「操作 → 禁用 / 启用」就是设置/清除该字段。
 - **可见条件**：`commands.md` 的「可见条件」列或 schema 的 `visibleWhenAll` 决定某字段何时必填。例如 `moveMouseTo` 的 `x/y` 仅在 `coordSource=literal`（或省略，默认即 literal）时需要；`coordSource=variable` 时需要 `coordVariable`；`coordSource=object` 时需要 `coordObject`。校验器只检查当前可见的必填字段。
@@ -60,6 +60,8 @@ EasyKM 接受两种 JSON：
   - `key`：Windows 虚拟键码正整数（`A`=65 … `Z`=90；功能键 F1=112…）。按键捕获界面显示字符，脚本 JSON 用虚拟键码。
   - `mouseButton`：1=左键、2=右键、3=中键。
   - `select`：只能取 schema 中 `options[].value` 之一（字符串）。
+  - `image`：图片对象 JSON 文本 `{"imgName":"img_xxx.png"}`（文件名仅允许 `[A-Za-z0-9_-]+\.png`），也可粘贴取点取色窗口复制的图片对象；为兼容旧脚本仍接受纯文件名 `img_xxx.png`。对应图片必须能在当前脚本图片目录（`<脚本目录>/<脚本ID>/`）或临时图片目录中找到；取点取色窗口「取区域取图片」点「复制」会生成临时图片并复制图片对象 JSON，保存脚本时被引用到的临时图片会自动移入脚本目录。
+  - 带 `regionObject` 标记的 `text` 字段（区域对象）：值是 JSON 文本 `{"x1":100,"y1":200,"x2":299,"y2":259}`，四个字段必须为整数（界面保存时会规范化为 x1≤x2、y1≤y2）。
   - `variable`：变量名，规则为 `^[A-Za-z_\u3400-\u4dbf\u4e00-\u9fff][A-Za-z0-9_\u3400-\u4dbf\u4e00-\u9fff]*$`（支持中文；首字符不能是数字，数字只允许 ASCII `0-9`），且不能是内置名 `lastResult`。`设置参数`、`for` 计数变量、各取值来源变量、取色/坐标变量及函数调用参数名均使用同一规则。
   - `text` / `textarea`：字符串（`textarea` 支持多行）。
   - `programSelect`：程序路径或进程名（`isProgramRunning` 的程序字段使用），字符串；界面下拉会列出当前可见顶层窗口的进程名（按进程名去重，选择后写入进程名），仍可手动输入 `.exe`/`.com` 路径、`.lnk` 快捷方式或进程名。后台无窗口程序不在下拉中，请手动输入进程名。
@@ -67,9 +69,19 @@ EasyKM 接受两种 JSON：
   - `windowSelect`：目标窗口的标题（脚本运行时按标题匹配）。
   - `warning` 类型字段（如 `loopLastResultWarning`）可忽略。
 
-## 4. 坐标与颜色
+## 4. 坐标、颜色、区域与图片
 
 - 所有坐标均为**物理像素**，与 `EasyKM.exe screen` 返回的虚拟桌面（`originX/originY` 可为负）同一坐标系；`EasyKM.exe cursor` / `pixel` 也用同一坐标系。
+- 区域对象：`{"x1":100,"y1":200,"x2":299,"y2":259}`（整数物理像素，含两端点，宽=x2-x1+1）。图像识别类命令统一用以下参数选择区域：
+  - `regionSource:"region"`（默认）→ `regionObject` 为区域对象 JSON 文本（可粘贴取点取色窗口「取区域取图片」模式复制的「屏幕区域对象」或「窗口内区域对象」）；
+  - `regionSource:"variable"` → `regionVariable` 为变量名，变量值须为区域对象（若为字符串会按 JSON 解析）；
+  - `regionSource:"coord"` → `regionX1`/`regionY1`/`regionX2`/`regionY2` 四个整数坐标（x1>x2 或 y1>y2 时按范围规范化）。
+  - 相对命令（`getRelativeRegionImage`、`ocrRelativeText`、`findRelativeImageLocation`）的区域为**窗口内坐标**，实际屏幕区域 = 已设置的窗口基点 + 区域对象；未设置基点时报错中止。
+- 图片对象：格式为 `{"imgName":"img_xxx.png"}`（脚本参数中为 JSON 文本，运行期解析为 `{imgName}` 对象；`getRegionImage` 的 `lastResult`、取色窗口复制内容、图片字段保存值都使用该格式；旧纯文件名 `img_xxx.png` 仍可读取，界面编辑保存时自动规范为图片对象 JSON）。取点取色窗口「取区域取图片」点「复制」会生成临时 PNG（`userData\temp-images\`）并复制图片对象 JSON（同一选区多次点击只保存一张临时图）；脚本保存（新建/更新）时，扫描脚本命令/条件/变量等参数中出现的图片对象（含嵌套条件与即时查询参数），把对应临时图片自动移入 `<脚本目录>/<脚本ID>/`，同时删除该脚本图片目录里没有被当前脚本引用的永久图片（防止垃圾文件堆积；只按脚本内写明的图片对象判断引用）。删除脚本会删整个目录，切换脚本目录会随 JSON 一并迁移，应用启动/退出时清空临时目录；运行时先找脚本目录再找临时目录，找不到时命令报错中止。`script export` 的 zip 会带上 `<脚本ID>/<图片名>.png`。设置变量/设置参数的固定值粘贴图片对象 JSON 时类型提示显示「图片对象」（区域对象显示「区域对象」）。
+- 图像识别命令（分组「图像识别」）：
+  - `getRegionImage` / `getRelativeRegionImage`（取区域图片 / 相对取区域图片）：按区域截取当前画面，保存为临时 PNG 图片对象，图片对象 `{"imgName":"img_xxx.png"}` 写入 `lastResult`。用于后续与预期图片比较或作为其它图片命令输入。区域非法或截屏失败时中止。
+  - `ocrText` / `ocrRelativeText`（文字识别 / 相对文字识别）：使用 Windows 内置离线 OCR（`Windows.Media.Ocr`），把区域内识别到的文字按行用 `\n` 连接写入 `lastResult`；无文字时结果为 `null`；缺少 OCR 语言包、区域超限、截屏失败时报错中止。相对版需先 `setBaseCoord`。
+  - `findImageLocation` / `findRelativeImageLocation`（搜索图片位置 / 相对搜索图片位置）：参数 `imageSource`（`literal` 固定值（默认）/ `variable` 变量）。固定值时 `image` 为预期图片对象 JSON 文本 `{"imgName":"img_xxx.png"}`（兼容旧纯文件名）；变量时 `imageVariable` 为变量名，变量值须为图片对象（兼容旧纯文件名），此时 `image` 可省略。另有区域字段、`threshold`（0–100 整数，默认 85）、`position`（`topLeft` 左上角坐标默认 / `center` 中心坐标）。使用 OpenCV 模板匹配在区域内找图，按自上而下、自左而右顺序返回**第一个**达到阈值的位置 `{x,y}` 写入 `lastResult`；屏幕版返回屏幕坐标，相对版返回窗口内坐标（需先 `setBaseCoord`）；找不到时结果为 `null`（不中止）；预期图片大于区域、图片不存在、变量未定义或不是图片对象、区域非法或截屏失败时报错中止。
 - 取色命令：
   - `getPixelColor`：屏幕坐标取色；`coordSource` 为 `"literal"`（填 `coordX`/`coordY`）或 `"variable"`（填 `coordVariable`，变量值为 `{x,y}` 整数对象）。
   - `getRelativePixelColor`：窗口内坐标取色；读取位置 = 已设置的窗口基点 + 窗口内坐标，必须先用 `setBaseCoord` 设置基点，否则运行报错中止。
@@ -88,11 +100,13 @@ EasyKM 接受两种 JSON：
     - `colorSimilar` / `colorNotSimilar`：R/G/B 三通道绝对差均 ≤ `tolerance`（0–255 整数）且 alpha 相等时为相似。
     - `colorEquals` / `colorNotEquals`：四个字段完全相等（要求两侧都是颜色对象）。
     - `pointEquals` / `pointNotEquals`：要求两侧都是 `{x,y}` 坐标对象并逐字段相等。
+    - `imageEquals` / `imageNotEquals`：图片相等 / 图片不等。左右值与其它比较方式完全一样（`leftSource`/`rightSource` 可为 `literal` 固定值、`command` 即时命令结果、`variable` 其它变量、`lastResult` 上一条命令结果），比较时把左右值按图片对象解析（固定值如 `leftLiteral:"{\"imgName\":\"img_a.png\"}"`，可粘贴取色窗口复制的图片对象；`rightVariable:"imgVar"` 变量值为图片对象；`leftSource:"lastResult"` 接在 `getRegionImage` 之后；旧纯文件名 `img_a.png` 仍兼容）。尺寸相同且逐像素完全相同时相等；尺寸不同视为不相等。
+    - `imageSimilar` / `imageNotSimilar`：图片相似 / 图片不似。左右值字段同上，另需 `imageThreshold`（0–100 整数，默认 85，校验器要求整数）；尺寸相同且归一化相关系数得分 ≥ 阈值时为相似，尺寸不同视为不相似。
     - `==` / `!=`：宽松相等（数字与数字字符串、布尔可互转；颜色/坐标对象按字段比较；对象与标量不等）。`===` / `!==` 是严格相等（不做类型转换）。
     - `>`、`>=`、`<`、`<=`：数值比较（非数字返回 false）。
     - `isTrue` / `isFalse`：单目判断左值真假，此时不需要填 `rightSource` 等右值字段。
     - `contains`：字符串包含或数组包含。
-- 颜色/坐标对象可以存入变量：`setVariable` 的 `literal` 是 JSON 文本，对象必须是合法颜色 `{r,g,b,a}` 或坐标 `{x,y}`，否则运行时报错。比较/移动时 `lastResult` 或变量可直接作为来源。
+- 颜色/坐标/区域/图片对象可以存入变量：`setVariable` / `setParam` 的 `literal` 是 JSON 文本，对象必须是合法颜色 `{r,g,b,a}`、坐标 `{x,y}`、区域 `{x1,y1,x2,y2}` 或图片 `{"imgName":"img_xxx.png"}`，否则运行时报错（`literal` 写 `{"imgName":"img_xxx.png"}` 即识别为图片对象）。比较/移动时 `lastResult` 或变量可直接作为来源；命令行摘要中悬停蓝色图片对象值可预览图片。
 
 ## 5. 流程控制
 
@@ -133,9 +147,17 @@ EasyKM 接受两种 JSON：
 }
 ```
 - **旧脚本兼容**：`params` 顶层没有 `condition`、直接写旧版扁平字段（`leftSource` 等）的脚本仍可校验与执行；界面弹窗打开时会转换为等价条件树并补齐容差默认值，保存后只写 `params.condition` 并删除旧扁平字段。若同一命令同时写了 `condition` 与旧扁平字段，运行时以 `condition` 为准，`validate` 会给出 warning（建议删除旧字段）。
-- **默认参数**：新建 `if`/`ifElse` 的默认 `condition` 为 `{logic:"and",items:[{leftSource:"lastResult",operator:"==",rightSource:"literal",rightLiteral:"0"}]}`；新建 `while` 为 `{logic:"and",items:[{leftSource:"command",leftCommand:"getMouseX",operator:"<",rightSource:"literal",rightLiteral:"1000"}]}`（`while` 的 `loopWaitMinMs`/`loopWaitMaxMs` 默认 50/50 仍在 `params` 顶层，与 `condition` 并列）。
+- **默认参数**：新建 `if`/`ifElse`/`while` 的 `condition` 只含一个空白条件叶子：`leftSource:"literal"`、`operator:"=="`、`rightSource:"literal"`，左右值文本留空由用户填写；`while` 的 `loopWaitMinMs`/`loopWaitMaxMs` 默认 50/50 仍在 `params` 顶层，与 `condition` 并列。`switch` 的 `expressionSource` 默认 `literal` 且匹配值留空。
 - 条件从 `lastResult` 取值：`leftSource:"lastResult"`。
-- 条件内用 `leftSource:"command"` 直接执行只读即时查询（`getMouseX/getMouseY/getCapsLock/getNumLock/isKeyPressed/isMouseButtonPressed/getPixelColor/getRelativePixelColor/isScriptExists/isProgramRunning/getWindowBase`），不会改变 `lastResult`。
+- 条件内用 `leftSource:"command"`（或 `rightSource:"command"` / `expressionSource:"command"`）直接执行只读即时查询（`getMouseX/getMouseY/getCapsLock/getNumLock/isKeyPressed/isMouseButtonPressed/getPixelColor/getRelativePixelColor/getRegionImage/getRelativeRegionImage/ocrText/ocrRelativeText/findImageLocation/findRelativeImageLocation/isScriptExists/isProgramRunning/getWindowBase`），不会改变 `lastResult`。查询参数使用对应前缀字段：取区域/OCR/找图用 `leftRegionSource/leftRegionObject/leftRegionX1..leftRegionY2/leftRegionVariable`（相对命令先设置窗口基点）；找图另有 `leftImageSource`（`literal` 固定值默认 / `variable` 变量）、`leftImage`（固定值时的预期图片对象 `{"imgName":"img_xxx.png"}`）、`leftImageVariable`（变量时的图片变量名，变量值须为图片对象）、`leftThreshold`（默认 85）、`leftPosition`（`topLeft`/`center`）。`right*`、`expression*` 同理。
+- 图片比较条件叶子示例（左值取「取区域图片」的 `lastResult` 图片对象，右值为固定值图片对象，相似阈值 85）：
+```json
+{
+  "leftSource": "lastResult", "operator": "imageSimilar", "imageThreshold": 85,
+  "rightSource": "literal", "rightLiteral": "{\"imgName\":\"img_xxx.png\"}"
+}
+```
+  左右值字段与普通条件完全一致，不再使用特殊图片来源字段；旧纯文件名 `img_xxx.png` 仍兼容；尺寸不同或对应图片不存在时的行为见第 4 节。
 - 空 `items`、非法的 `logic`（不是 `and`/`or`）或超过深度都会在校验时报错；运行时同样报错并中止脚本。
 
 ### 分支 `switch`

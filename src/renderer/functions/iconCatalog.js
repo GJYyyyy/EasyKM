@@ -41,6 +41,12 @@ const COMMAND_ICONS = {
   getWindowBase: 'search',
   getPixelColor: 'search',
   getRelativePixelColor: 'search',
+  getRegionImage: 'search',
+  getRelativeRegionImage: 'search',
+  ocrText: 'search',
+  ocrRelativeText: 'search',
+  findImageLocation: 'search',
+  findRelativeImageLocation: 'search',
   getCapsLock: 'search',
   getNumLock: 'search',
   isScriptExists: 'search',
@@ -79,6 +85,7 @@ const COMMAND_ICONS = {
 const COMMAND_GROUP_ICONS = {
   keyboard: 'keyboard',
   mouse: 'mouse',
+  image: 'eye',
   other: 'other',
   program: 'code',
 }

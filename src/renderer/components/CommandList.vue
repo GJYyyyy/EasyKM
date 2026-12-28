@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import draggable from 'vuedraggable'
 import AppIcon from './AppIcon.vue'
+import CommandSummary from './CommandSummary.vue'
 import {
   commandSummarySegments,
   commandSummaryText,
@@ -22,6 +23,8 @@ const props = defineProps({
   disabled: { type: Boolean, default: false },
   title: { type: String, default: '' },
   depth: { type: Number, default: 0 },
+  // 当前脚本 ID：用于摘要中图片对象悬停预览。
+  scriptId: { type: String, default: '' },
   // compact 简洁界面 / normal 常规界面；仅影响渲染，不改命令数据。
   viewMode: { type: String, default: 'normal' },
   // 命令多选：选中命令 id 集合与折叠子块 key 集合（向上透传给嵌套 CommandList）。
@@ -379,13 +382,12 @@ onBeforeUnmount(() => {
             <span class="command-icon" :class="`tone-${commandTone(element.type)}`">
               <AppIcon :name="commandIconName(element.type)" />
             </span>
-            <a-tooltip :title="commandHint(element)" placement="topLeft">
-              <div class="command-summary"><span
-                v-for="(seg, i) in commandSummarySegments(element)"
-                :key="i"
-                :class="{ 'summary-value': seg.kind === 'value' }"
-              >{{ seg.text }}</span></div>
-            </a-tooltip>
+            <CommandSummary
+              :segments="commandSummarySegments(element)"
+              :hint="commandHint(element)"
+              :script-id="scriptId"
+              :disabled="element.disabled === true"
+            />
             <span v-if="element.disabled === true" class="disabled-tag no-drag" title="已禁用：运行时会跳过该命令">已禁用</span>
             <a-button class="no-drag" type="link" size="small" :disabled="disabled" @click="requestEdit(element, index)">编辑</a-button>
             <a-button class="no-drag" type="link" size="small" :disabled="disabled" @click="copyCommand(element)">复制</a-button>
@@ -395,6 +397,7 @@ onBeforeUnmount(() => {
           <CommandList
             v-if="element.type === 'if'"
             :commands="ensureBlock(element, 'thenCommands')"
+            :script-id="scriptId"
             title="条件成立时执行"
             :collapse-key="blockKey(element.id, 'then')"
             :available-variables="variablesBefore(index)"
@@ -413,6 +416,7 @@ onBeforeUnmount(() => {
           <template v-else-if="element.type === 'ifElse'">
             <CommandList
               :commands="ensureBlock(element, 'thenCommands')"
+              :script-id="scriptId"
               title="条件成立时执行"
               :collapse-key="blockKey(element.id, 'then')"
               :available-variables="variablesBefore(index)"
@@ -430,6 +434,7 @@ onBeforeUnmount(() => {
             />
             <CommandList
               :commands="ensureBlock(element, 'elseCommands')"
+              :script-id="scriptId"
               title="否则执行"
               :collapse-key="blockKey(element.id, 'else')"
               :available-variables="variablesBefore(index)"
@@ -449,6 +454,7 @@ onBeforeUnmount(() => {
           <CommandList
             v-else-if="element.type === 'while' || element.type === 'for'"
             :commands="ensureBlock(element, 'bodyCommands')"
+            :script-id="scriptId"
             title="循环体"
             :collapse-key="blockKey(element.id, 'body')"
             :available-variables="variablesForLoop(element, index)"
@@ -490,6 +496,7 @@ onBeforeUnmount(() => {
               </div>
               <CommandList
                 :commands="ensureBlock(branch, 'commands')"
+                :script-id="scriptId"
                 title="命中时执行"
                 :collapse-key="blockKey(element.id, `case:${branchIndex}`)"
                 :available-variables="variablesBefore(index)"
@@ -515,6 +522,7 @@ onBeforeUnmount(() => {
             >+ 添加分支</a-button>
             <CommandList
               :commands="ensureBlock(element, 'defaultCommands')"
+              :script-id="scriptId"
               title="默认分支（都不匹配时执行）"
               :collapse-key="blockKey(element.id, 'default')"
               :available-variables="variablesBefore(index)"

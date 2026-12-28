@@ -19,6 +19,7 @@ endif()
 
 find_package(fmt CONFIG REQUIRED)
 find_package(nlohmann_json CONFIG REQUIRED)
+find_package(OpenCV CONFIG REQUIRED)
 
 # ── 第三方键鼠 SDK DLL ────────────────────────────────────────
 # 只保留 DLL 文件（运行时 LoadLibrary 用），不再使用 .lib 静态链接。
@@ -38,7 +39,14 @@ add_executable(easymkm-native
   src/recorder.cpp
   src/screenColor.cpp
   src/windowControl.cpp
+  src/imageTools.cpp
+  src/ocrTools.cpp
 )
+
+# 源码按 UTF-8 编译（新的错误提示与注释含中文），避免系统代码页导致乱码。
+if(MSVC)
+  target_compile_options(easymkm-native PRIVATE /utf-8)
+endif()
 
 # 注意：gbild64.dll 不再静态链接（不链 gbild64.lib）。
 # 静态链接会让 DLL 在进程入口点之前被 Windows 加载器加载，DllMain 崩溃时
@@ -48,7 +56,12 @@ add_executable(easymkm-native
 target_link_libraries(easymkm-native
   PRIVATE fmt::fmt
   PRIVATE nlohmann_json::nlohmann_json
+  PRIVATE opencv_core
+  PRIVATE opencv_imgproc
+  PRIVATE opencv_imgcodecs
   PRIVATE dwmapi
+  # Windows 内置 OCR（C++/WinRT）
+  PRIVATE windowsapp
 )
 
 # 构建后复制 DLL 到输出目录

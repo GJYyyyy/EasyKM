@@ -5,12 +5,14 @@ import AppIcon from './AppIcon.vue'
 import KeyCaptureField from './KeyCaptureField.vue'
 import ConditionGroupEditor from './ConditionGroupEditor.vue'
 import {
+  defaultFieldValue,
   getCommandDefinition,
   getCommandModeSelector,
 } from '../functions/commandCatalog'
 import { cloneCommand, collectFunctionParams } from '../functions/commandTree'
 import { getVisibleFields, validateField } from '../functions/formFields'
 import { classifyLiteralType } from '../functions/literalType'
+import { extractImageName, makeImageObjectText } from '../functions/imageObject'
 import {
   MAX_CONDITION_DEPTH,
   conditionTreeHasLastResult,
@@ -24,6 +26,8 @@ const props = defineProps({
   command: { type: Object, default: null },
   editing: { type: Boolean, default: false },
   availableVariables: { type: Array, default: () => [] },
+  // 当前编辑的脚本 ID：用于列出脚本图片对象下拉项。
+  scriptId: { type: String, default: '' },
 })
 const emit = defineEmits(['close', 'save'])
 
@@ -96,6 +100,48 @@ function filterVariableOption(input, option) {
   const keyword = String(input ?? '').trim().toLowerCase()
   if (!keyword) return true
   return String(option?.value ?? option?.label ?? '').toLowerCase().includes(keyword)
+}
+
+// ── 图片对象候选项（image 字段：当前脚本图片目录 + 临时图片目录）────
+const images = ref([])
+const imagesLoading = ref(false)
+let imagesRequestSeq = 0
+
+const imageOptions = computed(() => images.value.map((item) => ({
+  value: makeImageObjectText(item.name),
+  label: `${item.name}${item.temp ? '（临时）' : ''}`,
+})))
+
+function filterImageOption(input, option) {
+  const raw = String(input ?? '').trim()
+  if (!raw || raw.startsWith('{')) return true
+  // 输入框正好是某个候选（如打开弹窗时的当前值、刚选中的项）时列出全部候选，方便直接改选其它图片；
+  // 只有输入了部分名称时才按关键字过滤。
+  if (imageOptions.value.some((item) => item.value === raw)) return true
+  const name = extractImageName(raw, { allowLegacy: true }) || raw
+  if (imageOptions.value.some((item) => item.value === makeImageObjectText(name))) return true
+  const keyword = name.toLowerCase()
+  const optionName = extractImageName(option?.value ?? '', { allowLegacy: true })
+  return optionName.toLowerCase().includes(keyword) || String(option?.label ?? '').toLowerCase().includes(keyword)
+}
+
+async function refreshImages() {
+  const scriptId = String(props.scriptId || '').trim()
+  const seq = ++imagesRequestSeq
+  if (!scriptId) {
+    images.value = []
+    return
+  }
+  imagesLoading.value = true
+  try {
+    const ret = await window.easykm.listScriptImages(scriptId)
+    if (seq !== imagesRequestSeq) return
+    images.value = ret && ret.ok && Array.isArray(ret.images) ? ret.images : []
+  } catch (_) {
+    // 图片列表加载失败时仍可手动输入文件名。
+  } finally {
+    if (seq === imagesRequestSeq) imagesLoading.value = false
+  }
 }
 
 function normalizeWindowList(list) {
@@ -288,7 +334,24 @@ function resolveFieldLabel(field) {
     }
     return field.label
   }
-  const match = /^(left|right|expression)?Coord([XY])$/.exec(field.key)
+  const regionMatch = /^(?:(left|right|expression))?(?:Region|region)(X1|Y1|X2|Y2)$/.exec(field.key)
+  if (regionMatch) {
+    const regionPrefix = regionMatch[1] || ''
+    if (!regionPrefix && modeConfig.value && ['regionImage', 'ocr', 'findImage'].includes(modeConfig.value.key)) {
+      const relative = ['getRelativeRegionImage', 'ocrRelativeText', 'findRelativeImageLocation'].includes(modeType.value)
+      return `${relative ? '窗口内' : '屏幕'} ${regionMatch[2]} 坐标`
+    }
+    const commandKey = regionPrefix ? `${regionPrefix}Command` : 'command'
+    const sourceKey = regionPrefix ? `${regionPrefix}Source` : 'source'
+    const regionCommand = params.value[commandKey]
+    if (params.value[sourceKey] === 'command'
+      && ['getRegionImage', 'getRelativeRegionImage', 'ocrText', 'ocrRelativeText', 'findImageLocation', 'findRelativeImageLocation'].includes(regionCommand)) {
+      const relative = ['getRelativeRegionImage', 'ocrRelativeText', 'findRelativeImageLocation'].includes(regionCommand)
+      return `${relative ? '窗口内' : '屏幕'} ${regionMatch[2]} 坐标`
+    }
+    return field.label
+  }
+  const match = /^(?:(left|right|expression))?[Cc]oord([XY])$/.exec(field.key)
   if (!match) return field.label
   if (modeConfig.value?.key === 'pixelColor') {
     const scope = modeType.value === 'getRelativePixelColor' ? '窗口内' : '屏幕'
@@ -341,6 +404,20 @@ const formSections = computed(() => {
       : []),
   ]
 })
+
+// 兼容旧脚本或切换即时查询命令后新出现的可见字段：没有值时按字段默认值补齐
+// （阈值补 85、下拉补首项等；普通数字/文本默认空字符串，不会凭空填入示例数据）。
+// 条件树的叶子由 ConditionGroupEditor 自行补齐，这里只处理非条件字段或循环等待字段。
+function fillMissingVisibleDefaults() {
+  if (!props.open) return
+  const fields = conditionLayout.value ? extraFields.value : inputFields.value
+  for (const field of fields) {
+    if (!field || field.type === 'warning') continue
+    if (params.value[field.key] === undefined) params.value[field.key] = defaultFieldValue(field)
+  }
+}
+
+watch([() => params.value, () => props.open], fillMissingVisibleDefaults, { deep: true })
 
 function appendTemplateToken(key, name) {
   if (!name) return
@@ -410,6 +487,11 @@ watch(() => props.open, async (open) => {
   if (hasScriptSelect.value) {
     scripts.value = []
     refreshScripts()
+  }
+  // 含图片对象字段（命令参数或条件叶子）时加载当前脚本的图片列表。
+  if ((definition.value?.fields || []).some((field) => field.type === 'image')) {
+    images.value = []
+    refreshImages()
   }
   await nextTick()
 })
@@ -615,6 +697,7 @@ function submit() {
           :group="conditionTree"
           :fields="conditionLeafFields"
           :available-variables="availableVariables"
+          :script-id="scriptId"
           :depth="0"
           :max-depth="MAX_CONDITION_DEPTH"
         />
@@ -700,6 +783,14 @@ function submit() {
                 style="width: 100%"
                 @focus="ensureScripts"
                 @change="onScriptSelectChange(field, $event)"
+              />
+              <a-auto-complete
+                v-else-if="field.type === 'image'"
+                v-model:value="params[field.key]"
+                :options="imageOptions"
+                :filter-option="filterImageOption"
+                :placeholder="field.placeholder || '选择当前脚本图片，或粘贴图片对象 {&quot;imgName&quot;: &quot;img_xxx.png&quot;}'"
+                style="width: 100%"
               />
               <a-select
                 v-else-if="field.type === 'variable' && !field.allowCreate"

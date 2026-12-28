@@ -12,16 +12,18 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
 const catalogSrc = path.join(root, 'src', 'renderer', 'functions', 'commandCatalog.js');
 const keyboardSrc = path.join(root, 'src', 'renderer', 'functions', 'keyboard.js');
+const imageObjectSrc = path.join(root, 'src', 'renderer', 'functions', 'imageObject.js');
 const outJson = path.join(root, 'src', 'main', 'commandCatalog.generated.json');
 const outMd = path.join(root, 'skills', 'easykm', 'references', 'commands.md');
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'easykm-catalog-'));
 try {
     fs.copyFileSync(keyboardSrc, path.join(tmpDir, 'keyboard.mjs'));
-    const catalogText = fs.readFileSync(catalogSrc, 'utf8').replace(
-        /from\s+['"]\.\/keyboard['"]/,
-        "from './keyboard.mjs'"
-    );
+    const imageObjectText = fs.readFileSync(imageObjectSrc, 'utf8');
+    fs.writeFileSync(path.join(tmpDir, 'imageObject.mjs'), imageObjectText, 'utf8');
+    const catalogText = fs.readFileSync(catalogSrc, 'utf8')
+        .replace(/from\s+['"]\.\/keyboard['"]/, "from './keyboard.mjs'")
+        .replace(/from\s+['"]\.\/imageObject['"]/, "from './imageObject.mjs'");
     fs.writeFileSync(path.join(tmpDir, 'catalog.mjs'), catalogText, 'utf8');
 
     const mod = await import(pathToFileURL(path.join(tmpDir, 'catalog.mjs')).href + `?t=${Date.now()}`);
@@ -31,12 +33,21 @@ try {
     // 变体（相对基点移动、相对鼠标移动、相对取点颜色）。它们共用字段定义，需展开进
     // schema，否则离线校验会误报“未知命令类型”。
     const variantLabels = {};
-    for (const opt of [...(mod.MOUSE_MOVE_MODE_OPTIONS || []), ...(mod.PIXEL_COLOR_MODE_OPTIONS || [])]) {
+    for (const opt of [
+        ...(mod.MOUSE_MOVE_MODE_OPTIONS || []),
+        ...(mod.PIXEL_COLOR_MODE_OPTIONS || []),
+        ...(mod.REGION_IMAGE_MODE_OPTIONS || []),
+        ...(mod.OCR_MODE_OPTIONS || []),
+        ...(mod.FIND_IMAGE_MODE_OPTIONS || []),
+    ]) {
         if (opt && opt.value) variantLabels[opt.value] = opt.label;
     }
     const variantChildren = {
         moveMouseTo: ['moveMouseRelativeToBase', 'moveMouseRelative'],
         getPixelColor: ['getRelativePixelColor'],
+        getRegionImage: ['getRelativeRegionImage'],
+        ocrText: ['ocrRelativeText'],
+        findImageLocation: ['findRelativeImageLocation'],
     };
     for (const group of groups) {
         const expanded = [];
@@ -72,6 +83,10 @@ try {
         branchTypes: [...mod.BRANCH_COMMAND_TYPES],
         mouseMoveTypes: [...mod.MOUSE_MOVE_TYPES],
         pixelColorTypes: [...mod.PIXEL_COLOR_TYPES],
+        regionImageTypes: [...(mod.REGION_IMAGE_TYPES || [])],
+        ocrTypes: [...(mod.OCR_TYPES || [])],
+        findImageTypes: [...(mod.FIND_IMAGE_TYPES || [])],
+        imageConditionOperators: [...(mod.IMAGE_CONDITION_OPERATORS || [])],
     };
     fs.mkdirSync(path.dirname(outJson), { recursive: true });
     fs.writeFileSync(outJson, JSON.stringify(schema, null, 2) + '\n', 'utf8');

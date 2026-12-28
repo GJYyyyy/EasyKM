@@ -31,6 +31,8 @@ const SCRIPT_DEFAULT_NATIVE_PARAMS = [
 
 const VALID_SCRIPTS = new Set(['spamMouseClick', 'spamKeyPress']);
 const crypto = require('node:crypto');
+const { isImageObject, parseImageValue } = require('./imageObject');
+const IMAGE_CONDITION_OPERATORS = new Set(['imageEquals', 'imageNotEquals', 'imageSimilar', 'imageNotSimilar']);
 
 // [min, max] 闭区间随机整数（加密强随机源）。
 function randomIntInclusive(min, max) {
@@ -517,15 +519,126 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
         return Number.isInteger(value.x) && Number.isInteger(value.y);
     }
 
-    // setVariable 固定值来源专用：标量原样放行，对象必须是颜色或坐标结构，否则尽早报错。
+    // 区域对象：{x1,y1,x2,y2}（整数物理像素，含两端点；x1≤x2、y1≤y2，解析时会自动规范化）。
+    function isRegionObject(value) {
+        if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+        return ['x1', 'y1', 'x2', 'y2'].every((key) => Number.isInteger(value[key]));
+    }
+
+    function normalizeRegion(region) {
+        return {
+            x1: Math.min(region.x1, region.x2),
+            y1: Math.min(region.y1, region.y2),
+            x2: Math.max(region.x1, region.x2),
+            y2: Math.max(region.y1, region.y2),
+        };
+    }
+
+    function offsetRegion(region, base) {
+        return {
+            x1: region.x1 + base.x,
+            y1: region.y1 + base.y,
+            x2: region.x2 + base.x,
+            y2: region.y2 + base.y,
+        };
+    }
+
+    // setVariable 固定值来源专用：标量原样放行，对象必须是颜色、坐标、区域或图片结构，否则尽早报错。
     function parseVariableLiteral(raw, label) {
         const value = parseLiteral(raw);
         if (value && typeof value === 'object' && !Array.isArray(value)) {
-            if (isColorObject(value) || isCoordObject(value)) return ok(value);
-            return fail(`${label}对象格式不合法：颜色需 {r,g,b,a}（0-255 整数），坐标需 {x,y}（整数）`);
+            if (isColorObject(value) || isCoordObject(value) || isRegionObject(value)) return ok(value);
+            if (isImageObject(value)) return ok({ imgName: value.imgName });
+            return fail(`${label}对象格式不合法：颜色需 {r,g,b,a}（0-255 整数），坐标需 {x,y}（整数），区域需 {x1,y1,x2,y2}（整数），图片需 {"imgName":"img_xxx.png"}`);
         }
         return ok(value);
     }
+
+    // 区域来源解析（固定区域对象 / 变量 / 单独填写 X1、Y1、X2、Y2），返回规范化后的区域对象。
+    function resolveRegion(params, context, label = '区域') {
+        const source = params.regionSource || 'region';
+        let region;
+        if (source === 'variable') {
+            const name = String(params.regionVariable ?? '').trim();
+            if (!isValidVariableName(name)) return fail(`${label}变量名不合法`);
+            if (!Object.prototype.hasOwnProperty.call(context.variables, name)) {
+                return fail(`${label}变量 ${name} 未定义`);
+            }
+            let value = context.variables[name];
+            if (typeof value === 'string' && value.trim().startsWith('{')) {
+                try { value = JSON.parse(value); } catch (_) { /* 保持原值，下面统一报错 */ }
+            }
+            if (!isRegionObject(value)) {
+                return fail(`${label}变量 ${name} 不是有效区域对象（需含整数 x1、y1、x2、y2）`);
+            }
+            region = value;
+        } else if (source === 'coord') {
+            try {
+                region = {
+                    x1: requireNumber(params.regionX1, 'X1'),
+                    y1: requireNumber(params.regionY1, 'Y1'),
+                    x2: requireNumber(params.regionX2, 'X2'),
+                    y2: requireNumber(params.regionY2, 'Y2'),
+                };
+            } catch (err) {
+                return fail(err.message);
+            }
+            if (!['x1', 'y1', 'x2', 'y2'].every((key) => Number.isInteger(region[key]))) {
+                return fail(`${label}的 X1、Y1、X2、Y2 必须是整数`);
+            }
+        } else if (source === 'region') {
+            let parsed;
+            try {
+                parsed = JSON.parse(String(params.regionObject ?? '').trim());
+            } catch (_) {
+                return fail(`${label}对象格式不合法，应为 {"x1": 100, "y1": 200, "x2": 299, "y2": 259}`);
+            }
+            if (!isRegionObject(parsed)) {
+                return fail(`${label}对象需包含整数 x1、y1、x2、y2，如 {"x1": 100, "y1": 200, "x2": 299, "y2": 259}`);
+            }
+            region = parsed;
+        } else {
+            return fail(`未知${label}来源: ${source}`);
+        }
+        return ok(normalizeRegion(region));
+    }
+
+    // 解析图片对象（{ imgName } 对象或其 JSON 文本；兼容旧脚本纯文件名）对应的实际文件，
+    // 先找脚本图片目录，再找临时图片目录。
+    function resolveImageFile(context, value, label = '图片') {
+        const parsed = parseImageValue(value, { allowLegacy: true });
+        if (!parsed.ok) {
+            return fail(`${label}不是有效的图片对象：应为 {"imgName":"img_xxx.png"}`);
+        }
+        if (!customScripts) return fail('自定义脚本不可用');
+        const imageName = parsed.name;
+        const filePath = customScripts.resolveImagePath(context.scriptId || '', imageName);
+        if (!filePath) {
+            return fail(`找不到图片对象：${imageName}（图片需位于脚本图片目录或临时图片目录中，可在脚本保存时自动保存）`);
+        }
+        return ok({ name: imageName, path: filePath });
+    }
+
+    // 按图片来源（固定值/变量）解析图片对象参数，返回可用的图片文件名与实际路径。
+    // 变量值可以是 {imgName} 对象、图片对象 JSON 文本或旧纯文件名。
+    function resolveImageParam(params, context, label = '图片') {
+        const source = params.imageSource || 'literal';
+        let value = params.image;
+        if (source === 'variable') {
+            const name = String(params.imageVariable ?? '').trim();
+            if (!isValidVariableName(name)) return fail(`${label}变量名不合法`);
+            if (!Object.prototype.hasOwnProperty.call(context.variables, name)) {
+                return fail(`${label}变量 ${name} 未定义`);
+            }
+            value = context.variables[name];
+        } else if (source !== 'literal') {
+            return fail(`未知${label}来源: ${source}`);
+        }
+        return resolveImageFile(context, value, label);
+    }
+
+    // 图片条件（图片相等/不等/相似/不似）：左右值与其它比较方式一样按通用操作数解析（固定值/即时命令/变量/上一条结果），
+    // 解析出的图片对象再调用 native 比较两个图片文件。
 
     // ── 脚本帧与共享运行状态 ─────────────────────────────
     // 每次自定义脚本运行创建一份共享运行状态：移动模式、落点偏移、窗口基点、过冲、长等待、
@@ -548,11 +661,12 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
         };
     }
 
-    function createScriptFrame(shared, passedArgs = null) {
+    function createScriptFrame(shared, passedArgs = null, scriptId = '') {
         const frame = {
             lastResult: null,
             variables: Object.create(null),
             passedArgs,
+            scriptId: typeof scriptId === 'string' ? scriptId : '',
         };
         for (const key of SHARED_CONTEXT_KEYS) {
             Object.defineProperty(frame, key, {
@@ -665,7 +779,7 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
             }
         }
 
-        const frame = createScriptFrame(shared, passed);
+        const frame = createScriptFrame(shared, passed, record.id);
         shared.callDepth += 1;
         try {
             const outcome = await executeCommandList(record.commands, signal, frame);
@@ -792,6 +906,8 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
     const CONDITION_QUERY_TYPES = new Set([
         'getMouseX', 'getMouseY', 'getCapsLock', 'getNumLock',
         'isKeyPressed', 'isMouseButtonPressed', 'getPixelColor', 'getRelativePixelColor',
+        'getRegionImage', 'getRelativeRegionImage', 'ocrText', 'ocrRelativeText',
+        'findImageLocation', 'findRelativeImageLocation',
         // getWindowBase 只用于「设置变量」的即时查询命令（会按需还原最小化窗口）。
         'getWindowBase',
         'isScriptExists',
@@ -813,6 +929,24 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
             queryParams.coordX = params.coordX;
             queryParams.coordY = params.coordY;
             queryParams.coordVariable = params.coordVariable;
+        }
+        if (type === 'getRegionImage' || type === 'getRelativeRegionImage'
+            || type === 'ocrText' || type === 'ocrRelativeText'
+            || type === 'findImageLocation' || type === 'findRelativeImageLocation') {
+            queryParams.regionSource = params.regionSource;
+            queryParams.regionObject = params.regionObject;
+            queryParams.regionX1 = params.regionX1;
+            queryParams.regionY1 = params.regionY1;
+            queryParams.regionX2 = params.regionX2;
+            queryParams.regionY2 = params.regionY2;
+            queryParams.regionVariable = params.regionVariable;
+        }
+        if (type === 'findImageLocation' || type === 'findRelativeImageLocation') {
+            queryParams.imageSource = params.imageSource;
+            queryParams.image = params.image;
+            queryParams.imageVariable = params.imageVariable;
+            queryParams.threshold = params.threshold;
+            queryParams.position = params.position;
         }
         if (type === 'getWindowBase') {
             queryParams.windowName = params.windowName;
@@ -844,6 +978,18 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
                 coordX: params[`${prefix}CoordX`],
                 coordY: params[`${prefix}CoordY`],
                 coordVariable: params[`${prefix}CoordVariable`],
+                regionSource: params[`${prefix}RegionSource`],
+                regionObject: params[`${prefix}RegionObject`],
+                regionX1: params[`${prefix}RegionX1`],
+                regionY1: params[`${prefix}RegionY1`],
+                regionX2: params[`${prefix}RegionX2`],
+                regionY2: params[`${prefix}RegionY2`],
+                regionVariable: params[`${prefix}RegionVariable`],
+                imageSource: params[`${prefix}ImageSource`],
+                image: params[`${prefix}Image`],
+                imageVariable: params[`${prefix}ImageVariable`],
+                threshold: params[`${prefix}Threshold`],
+                position: params[`${prefix}Position`],
                 scriptId: params[`${prefix}ScriptId`],
                 scriptName: params[`${prefix}ScriptName`],
                 programPath: params[`${prefix}ProgramPath`],
@@ -891,10 +1037,48 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
         return ok(isAnd);
     }
 
-    async function evaluateConditionLeaf(params, context, signal) {
+    // 图片条件（图片相等/不等/相似/不似）：左右值与其它比较方式一样按通用操作数解析（固定值/即时命令/变量/上一条结果），
+    // 解析出的图片对象再调用 native 比较两个图片文件。
+    async function evaluateImageCondition(params, context, signal) {
+        const operator = params.operator;
         const leftRet = await conditionOperand(params, 'left', context, signal);
         if (!leftRet.ok) return leftRet;
+        const rightRet = await conditionOperand(params, 'right', context, signal);
+        if (!rightRet.ok) return rightRet;
+        const leftFile = resolveImageFile(context, leftRet.value, '左值图片');
+        if (!leftFile.ok) return leftFile;
+        const rightFile = resolveImageFile(context, rightRet.value, '右值图片');
+        if (!rightFile.ok) return rightFile;
+        const compared = await callNative('imagecompare', {
+            fileA: leftFile.value.path,
+            fileB: rightFile.value.path,
+        });
+        if (!compared.ok) return fail(`图片比较失败：${compared.error || ''}`);
+        const payload = compared.value && typeof compared.value === 'object' ? compared.value : {};
+        if (payload.ok === false) return fail(`图片比较失败：${payload.error || ''}`);
+        if (operator === 'imageEquals') return ok(payload.equal === true);
+        if (operator === 'imageNotEquals') return ok(payload.equal !== true);
+        if (operator === 'imageSimilar' || operator === 'imageNotSimilar') {
+            const rawThreshold = params.imageThreshold;
+            const threshold = rawThreshold === undefined || rawThreshold === null || rawThreshold === ''
+                ? 85
+                : Number(rawThreshold);
+            if (!Number.isFinite(threshold) || threshold < 0 || threshold > 100) {
+                return fail('图片相似阈值必须是 0 到 100 的数字');
+            }
+            const similar = payload.sameSize === true && Number(payload.score) >= threshold;
+            return ok(operator === 'imageSimilar' ? similar : !similar);
+        }
+        return fail(`未知条件操作符: ${operator}`);
+    }
+
+    async function evaluateConditionLeaf(params, context, signal) {
         const operator = params.operator || '==';
+        if (IMAGE_CONDITION_OPERATORS.has(operator)) {
+            return await evaluateImageCondition(params, context, signal);
+        }
+        const leftRet = await conditionOperand(params, 'left', context, signal);
+        if (!leftRet.ok) return leftRet;
 
         if (operator === 'isTrue') return ok(truthy(leftRet.value));
         if (operator === 'isFalse') return ok(!truthy(leftRet.value));
@@ -1373,6 +1557,94 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
                     }
                     return await callNative('getpixel', { x, y });
                 }
+                case 'getRegionImage':
+                case 'getRelativeRegionImage': {
+                    const reg = resolveRegion(p, context, '区域');
+                    if (!reg.ok) return reg;
+                    let region = reg.value;
+                    if (command.type === 'getRelativeRegionImage') {
+                        if (!context.baseCoord) return fail('未设置窗口基点，请先执行「设置窗口基点」命令');
+                        region = offsetRegion(region, context.baseCoord);
+                    }
+                    if (!customScripts || typeof customScripts.allocateTempImagePath !== 'function') {
+                        return fail('自定义脚本不可用');
+                    }
+                    const alloc = customScripts.allocateTempImagePath();
+                    const shot = await callNative('captureregiontopng', {
+                        x: region.x1,
+                        y: region.y1,
+                        width: region.x2 - region.x1 + 1,
+                        height: region.y2 - region.y1 + 1,
+                        file: alloc.path,
+                    });
+                    if (!shot.ok) return fail(`取区域图片失败：${shot.error || ''}`);
+                    const shotPayload = shot.value && typeof shot.value === 'object' ? shot.value : {};
+                    if (shotPayload.ok === false) return fail(`取区域图片失败：${shotPayload.error || ''}`);
+                    return ok({ imgName: alloc.name });
+                }
+                case 'ocrText':
+                case 'ocrRelativeText': {
+                    const reg = resolveRegion(p, context, '区域');
+                    if (!reg.ok) return reg;
+                    let region = reg.value;
+                    if (command.type === 'ocrRelativeText') {
+                        if (!context.baseCoord) return fail('未设置窗口基点，请先执行「设置窗口基点」命令');
+                        region = offsetRegion(region, context.baseCoord);
+                    }
+                    const ret = await callNative('ocrregion', {
+                        x: region.x1,
+                        y: region.y1,
+                        width: region.x2 - region.x1 + 1,
+                        height: region.y2 - region.y1 + 1,
+                    });
+                    if (!ret.ok) return fail(`文字识别失败：${ret.error || ''}`);
+                    const payload = ret.value && typeof ret.value === 'object' ? ret.value : {};
+                    if (payload.ok === false) return fail(payload.error || '文字识别失败');
+                    return ok(payload.text === undefined ? null : payload.text);
+                }
+                case 'findImageLocation':
+                case 'findRelativeImageLocation': {
+                    const reg = resolveRegion(p, context, '搜索区域');
+                    if (!reg.ok) return reg;
+                    const region = reg.value;
+                    const image = resolveImageParam(p, context, '预期图片');
+                    if (!image.ok) return image;
+                    const rawThreshold = p.threshold === undefined || p.threshold === null || p.threshold === ''
+                        ? 85
+                        : Number(p.threshold);
+                    if (!Number.isFinite(rawThreshold) || rawThreshold < 0 || rawThreshold > 100) {
+                        return fail('相似度阈值必须是 0 到 100 的数字');
+                    }
+                    let screenRegion = region;
+                    if (command.type === 'findRelativeImageLocation') {
+                        if (!context.baseCoord) return fail('未设置窗口基点，请先执行「设置窗口基点」命令');
+                        screenRegion = offsetRegion(region, context.baseCoord);
+                    }
+                    const ret = await callNative('findimagetemplate', {
+                        x1: screenRegion.x1,
+                        y1: screenRegion.y1,
+                        x2: screenRegion.x2,
+                        y2: screenRegion.y2,
+                        file: image.value.path,
+                        threshold: rawThreshold,
+                    });
+                    if (!ret.ok) return fail(`搜索图片失败：${ret.error || ''}`);
+                    const payload = ret.value && typeof ret.value === 'object' ? ret.value : {};
+                    if (payload.ok === false) return fail(`搜索图片失败：${payload.error || '未知错误'}`);
+                    if (!payload.found) return ok(null);
+                    const templateWidth = Number(payload.width) || 1;
+                    const templateHeight = Number(payload.height) || 1;
+                    const position = p.position === 'center' ? 'center' : 'topLeft';
+                    const offsetX = position === 'center' ? Math.floor((templateWidth - 1) / 2) : 0;
+                    const offsetY = position === 'center' ? Math.floor((templateHeight - 1) / 2) : 0;
+                    const relative = command.type === 'findRelativeImageLocation';
+                    const baseX = relative ? region.x1 : screenRegion.x1;
+                    const baseY = relative ? region.y1 : screenRegion.y1;
+                    return ok({
+                        x: baseX + (Number(payload.x) || 0) + offsetX,
+                        y: baseY + (Number(payload.y) || 0) + offsetY,
+                    });
+                }
                 case 'setCaseSensitive':
                     return await callNative('setcasesensitive', { cs: requireNumber(p.cs, 'cs') });
                 case 'setKeyDelay':
@@ -1663,7 +1935,7 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
         // 每次运行新建共享运行状态与根脚本帧：变量表、lastResult 每次运行重置；
         // 脚本级鼠标/长等待设置跨帧共享，函数脚本每次调用新建独立变量帧。
         const shared = createSharedRunState();
-        const context = createScriptFrame(shared);
+        const context = createScriptFrame(shared, null, record.id);
         let loop = 0;
         while (!signal.aborted && (settings.loopCount === 0 || loop < settings.loopCount)) {
             const outcome = await executeCommandList(record.commands, signal, context);

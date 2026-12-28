@@ -12,6 +12,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const fflate = require('fflate');
 const { app } = require('electron/main');
+const { parseImageValue } = require('./imageObject');
 
 const DEFAULT_SETTINGS = {
     scriptType: 'normal',
@@ -34,6 +35,14 @@ const SCRIPT_ID_RE = /^[A-Za-z0-9_-]+$/;
 // 变量名与参数名：首字符为英文字母、中文或下划线，后续可接英文字母、ASCII 数字、中文与下划线。
 const VARIABLE_NAME_RE = /^[A-Za-z_\u3400-\u4dbf\u4e00-\u9fff][A-Za-z0-9_\u3400-\u4dbf\u4e00-\u9fff]*$/;
 const PENDING_IMPORT_TTL_MS = 10 * 60 * 1000;
+// 图片对象：脚本目录下以脚本 ID 命名的文件夹中的 PNG 文件名（也允许位于临时图片目录的未保存图片）。
+const IMAGE_NAME_RE = /^[A-Za-z0-9_-]+\.png$/;
+// 命令参数 / 条件叶子中承载图片对象文件名的字段。
+const IMAGE_LIMITS = {
+    perFileBytes: 10 * 1024 * 1024,
+    totalBytes: 100 * 1024 * 1024,
+    maxImages: 500,
+};
 
 const VALID_COMMAND_TYPES = new Set([
     // 键盘：主动按键输入
@@ -41,6 +50,9 @@ const VALID_COMMAND_TYPES = new Set([
     // 鼠标：主动操作鼠标
     'mouseClick', 'mouseDown', 'mouseUp', 'releaseAllMouseButtons',
     'moveMouseTo', 'moveMouseRelative', 'moveMouseRelativeToBase', 'mouseWheel',
+    // 图像识别：取色、区域取图、文字识别与图片查找
+    'getRegionImage', 'getRelativeRegionImage', 'ocrText', 'ocrRelativeText',
+    'findImageLocation', 'findRelativeImageLocation',
     // 其它 / 脚本级：查询、配置与流程控制
     'wait', 'isKeyPressed', 'isMouseButtonPressed', 'getMouseX', 'getMouseY',
     'getCapsLock', 'getNumLock', 'getWindowBase', 'getPixelColor', 'getRelativePixelColor', 'isScriptExists',
@@ -88,6 +100,250 @@ function createCustomScripts(options = {}) {
     }
     // 等待用户决定冲突处理方式的导入会话（仅保存在内存中，过期自动清理）。
     const pendingImports = new Map();
+    // 临时图片目录：取点取色窗口复制图片对象、运行期「取区域图片」命令生成的 PNG 先落在这里，
+    // 脚本保存时被命令实际引用到的图片移入 `<scriptsDir>/<脚本ID>/` 永久保存；退出时清空剩余临时图。
+    const tempImagesDir = path.join(app.getPath('userData'), 'temp-images');
+
+    function isValidImageName(name) {
+        return typeof name === 'string' && IMAGE_NAME_RE.test(name);
+    }
+
+    function scriptImageDir(scriptId) {
+        if (typeof scriptId !== 'string' || !SCRIPT_ID_RE.test(scriptId)) return '';
+        return path.join(scriptsDir, scriptId);
+    }
+
+    function ensureTempImagesDir() {
+        fs.mkdirSync(tempImagesDir, { recursive: true });
+    }
+
+    // 分配一个尚未占用的临时 PNG 路径（取图窗口/运行期取区域图片共用）。
+    function allocateTempImagePath() {
+        ensureTempImagesDir();
+        let name = '';
+        do {
+            name = `img_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}.png`;
+        } while (fs.existsSync(path.join(tempImagesDir, name)) || fs.existsSync(path.join(scriptsDir, name)));
+        return { name, path: path.join(tempImagesDir, name) };
+    }
+
+    // 当前脚本已永久保存的图片（按修改时间从新到旧）。
+    function listScriptImages(scriptId) {
+        const dir = scriptImageDir(scriptId);
+        if (!dir || !fs.existsSync(dir)) return [];
+        try {
+            return fs.readdirSync(dir)
+                .filter((name) => IMAGE_NAME_RE.test(name))
+                .map((name) => {
+                    try {
+                        const stat = fs.statSync(path.join(dir, name));
+                        return { name, size: stat.size, mtimeMs: stat.mtimeMs };
+                    } catch (_) {
+                        return { name, size: 0, mtimeMs: 0 };
+                    }
+                })
+                .sort((a, b) => b.mtimeMs - a.mtimeMs || a.name.localeCompare(b.name));
+        } catch (err) {
+            console.error(`[custom-scripts] list images failed ${dir}:`, err);
+            return [];
+        }
+    }
+
+    function listTempImages() {
+        if (!fs.existsSync(tempImagesDir)) return [];
+        try {
+            return fs.readdirSync(tempImagesDir)
+                .filter((name) => IMAGE_NAME_RE.test(name))
+                .map((name) => {
+                    try {
+                        const stat = fs.statSync(path.join(tempImagesDir, name));
+                        return { name, size: stat.size, mtimeMs: stat.mtimeMs, temp: true };
+                    } catch (_) {
+                        return { name, size: 0, mtimeMs: 0, temp: true };
+                    }
+                })
+                .sort((a, b) => b.mtimeMs - a.mtimeMs || a.name.localeCompare(b.name));
+        } catch (err) {
+            console.error('[custom-scripts] list temp images failed:', err);
+            return [];
+        }
+    }
+
+    // 命令/条件编辑器的图片下拉候选：当前脚本已保存图片 + 尚未保存的临时图片。
+    function listImagesForEditor(scriptId) {
+        const out = [];
+        const seen = new Set();
+        for (const item of listScriptImages(scriptId)) {
+            if (seen.has(item.name)) continue;
+            seen.add(item.name);
+            out.push({ ...item, temp: false });
+        }
+        for (const item of listTempImages()) {
+            if (seen.has(item.name)) continue;
+            seen.add(item.name);
+            out.push(item);
+        }
+        return out;
+    }
+
+    // 解析脚本运行期引用的图片文件路径：先找脚本文件夹（永久），再找临时图片目录。
+    function resolveImagePath(scriptId, name) {
+        if (!isValidImageName(name)) return null;
+        const dir = scriptImageDir(scriptId);
+        if (dir) {
+            const permanent = path.join(dir, name);
+            if (fs.existsSync(permanent)) return permanent;
+        }
+        const temp = path.join(tempImagesDir, name);
+        if (fs.existsSync(temp)) return temp;
+        return null;
+    }
+
+    // 渲染层摘要悬停预览：按脚本图片目录/临时图片目录解析图片对象并转成 data URL。
+    function readImageForPreview(scriptId, name) {
+        if (!isValidImageName(name)) return { ok: false, error: '图片对象名无效' };
+        const filePath = resolveImagePath(String(scriptId || ''), name);
+        if (!filePath) return { ok: false, error: `找不到图片对象：${name}` };
+        try {
+            const stat = fs.statSync(filePath);
+            if (!stat.isFile()) return { ok: false, error: `找不到图片对象：${name}` };
+            if (stat.size > IMAGE_LIMITS.perFileBytes) return { ok: false, error: '图片对象文件过大' };
+            const base64 = fs.readFileSync(filePath).toString('base64');
+            return { ok: true, dataUrl: `data:image/png;base64,${base64}`, size: stat.size };
+        } catch (err) {
+            return { ok: false, error: `读取图片对象失败：${err.message}` };
+        }
+    }
+
+    // 收集命令（含嵌套命令块、switch 分支、组合条件树）中引用的图片对象文件名。
+    // 图片对象以 {"imgName":"img_xxx.png"} 文本（或已解析对象）出现在任何字段都算引用；
+    // 同时兼容早期纯文件名写法，避免旧脚本保存时误删仍在引用的图片。
+    function collectImageRefsFromParams(node, out) {
+        if (!node || typeof node !== 'object') return;
+        if (Array.isArray(node)) {
+            for (const item of node) collectImageRefsFromParams(item, out);
+            return;
+        }
+        for (const [, value] of Object.entries(node)) {
+            if (typeof value === 'string') {
+                const parsed = parseImageValue(value, { allowLegacy: true });
+                if (parsed.ok) out.add(parsed.name);
+            } else if (value && typeof value === 'object') {
+                collectImageRefsFromParams(value, out);
+            }
+        }
+    }
+
+    function collectImageRefs(commands, out = new Set()) {
+        if (!Array.isArray(commands)) return out;
+        for (const command of commands) {
+            if (!command || typeof command !== 'object') continue;
+            collectImageRefsFromParams(command.params, out);
+            for (const field of NESTED_COMMAND_FIELDS) collectImageRefs(command[field], out);
+            if (command.type === 'switch' && Array.isArray(command.cases)) {
+                for (const branch of command.cases) collectImageRefs(branch && branch.commands, out);
+            }
+        }
+        return out;
+    }
+
+    function moveFileIntoPlace(src, dst) {
+        try {
+            fs.renameSync(src, dst);
+        } catch (err) {
+            fs.copyFileSync(src, dst);
+            try { fs.unlinkSync(src); } catch (_) { /* ignore */ }
+        }
+    }
+
+    // 脚本保存（自动保存/更新）时：把命令里引用到的临时图片移入 `<scriptsDir>/<脚本ID>/`。
+    function promoteReferencedImages(scriptId, commands) {
+        const dir = scriptImageDir(scriptId);
+        if (!dir) return;
+        for (const name of collectImageRefs(commands)) {
+            const src = path.join(tempImagesDir, name);
+            if (!fs.existsSync(src)) continue;
+            try {
+                fs.mkdirSync(dir, { recursive: true });
+                moveFileIntoPlace(src, path.join(dir, name));
+            } catch (err) {
+                console.error(`[custom-scripts] save image ${name} for ${scriptId} failed:`, err);
+            }
+        }
+    }
+
+    // 脚本保存（自动保存/更新）时：删除脚本图片文件夹中没有被当前命令引用的永久图片，避免残留垃圾文件。
+    function pruneUnreferencedImages(scriptId, commands) {
+        const dir = scriptImageDir(scriptId);
+        if (!dir || !fs.existsSync(dir)) return;
+        const referenced = collectImageRefs(commands);
+        let entries = [];
+        try {
+            entries = fs.readdirSync(dir);
+        } catch (err) {
+            console.error(`[custom-scripts] list images for ${scriptId} failed:`, err);
+            return;
+        }
+        for (const name of entries) {
+            if (!IMAGE_NAME_RE.test(name) || referenced.has(name)) continue;
+            try {
+                fs.unlinkSync(path.join(dir, name));
+            } catch (err) {
+                console.error(`[custom-scripts] remove unreferenced image ${name} for ${scriptId} failed:`, err);
+            }
+        }
+    }
+
+    function deleteScriptImageFolder(scriptId) {
+        const dir = scriptImageDir(scriptId);
+        if (!dir) return;
+        try {
+            if (fs.existsSync(dir)) fs.rmSync(dir, { recursive: true, force: true });
+        } catch (err) {
+            console.error(`[custom-scripts] remove image folder ${dir} failed:`, err);
+        }
+    }
+
+    // 清空临时图片目录（退出/启动时清理未被脚本永久保存的临时图）。
+    function cleanupTempImages() {
+        try {
+            if (fs.existsSync(tempImagesDir)) fs.rmSync(tempImagesDir, { recursive: true, force: true });
+        } catch (err) {
+            console.error(`[custom-scripts] cleanup temp images failed:`, err);
+        }
+    }
+
+    function snapshotImageFolder(scriptId) {
+        const dir = scriptImageDir(scriptId);
+        const snapshot = new Map();
+        if (!dir || !fs.existsSync(dir)) return snapshot;
+        try {
+            for (const name of fs.readdirSync(dir)) {
+                if (!IMAGE_NAME_RE.test(name)) continue;
+                try { snapshot.set(name, fs.readFileSync(path.join(dir, name))); } catch (_) { /* ignore */ }
+            }
+        } catch (_) { /* ignore */ }
+        return snapshot;
+    }
+
+    function restoreImageFolder(scriptId, snapshot) {
+        const dir = scriptImageDir(scriptId);
+        if (!dir) return;
+        try {
+            if (fs.existsSync(dir)) fs.rmSync(dir, { recursive: true, force: true });
+            if (snapshot && snapshot.size) {
+                fs.mkdirSync(dir, { recursive: true });
+                for (const [name, data] of snapshot) fs.writeFileSync(path.join(dir, name), data);
+            }
+        } catch (err) {
+            console.error(`[custom-scripts] restore image folder ${dir} failed:`, err);
+        }
+    }
+
+    function copyImageFolder(srcDir, dstDir) {
+        if (!fs.existsSync(srcDir)) return;
+        fs.cpSync(srcDir, dstDir, { recursive: true, force: true });
+    }
 
     function getDirInfo() {
         return {
@@ -176,6 +432,21 @@ function createCustomScripts(options = {}) {
             } catch (err) {
                 cleanupFailed += 1;
                 console.error(`[custom-scripts] remove migrated source failed ${item.srcPath}:`, err);
+            }
+        }
+        // 脚本图片文件夹（<脚本ID>/）随脚本一起迁移；文件夹复制失败只记录日志，不阻断脚本迁移。
+        for (const item of plan) {
+            if (item.action === 'keep') continue;
+            const id = path.basename(item.file, '.json');
+            const srcFolder = path.join(source, id);
+            if (!fs.existsSync(srcFolder)) continue;
+            const dstFolder = path.join(target, id);
+            try {
+                if (fs.existsSync(dstFolder)) fs.rmSync(dstFolder, { recursive: true, force: true });
+                fs.cpSync(srcFolder, dstFolder, { recursive: true, force: true });
+                fs.rmSync(srcFolder, { recursive: true, force: true });
+            } catch (err) {
+                console.error(`[custom-scripts] migrate image folder ${srcFolder} failed:`, err);
             }
         }
         scriptsDir = target;
@@ -450,6 +721,9 @@ function createCustomScripts(options = {}) {
             commands: normalizeCommands(patch.commands === undefined ? record.commands : patch.commands),
         };
         writeAtomic(record.filePath, next);
+        // 自动保存后：命令里引用到的临时图片正式移入脚本文件夹永久保存；未被引用的永久图片删除。
+        promoteReferencedImages(id, next.commands);
+        pruneUnreferencedImages(id, next.commands);
         return { ...next, filePath: record.filePath };
     }
 
@@ -457,6 +731,8 @@ function createCustomScripts(options = {}) {
         const record = find(id);
         if (!record) throw new Error('脚本不存在');
         fs.unlinkSync(record.filePath);
+        // 删除脚本时一并删除该脚本 ID 对应的整个图片文件夹。
+        deleteScriptImageFolder(record.id);
         return { removed: true, id };
     }
 
@@ -481,12 +757,12 @@ function createCustomScripts(options = {}) {
         };
     }
 
+    // 单个脚本导出同样使用 zip（内含 <脚本ID>.json 与 <脚本ID>/*.png 图片）。
     function exportScriptToFile(id, filePath) {
         if (typeof filePath !== 'string' || !filePath.trim()) throw new Error('导出路径无效');
         const record = find(id);
         if (!record) throw new Error('脚本不存在');
-        const doc = buildExportDocument(record);
-        fs.writeFileSync(filePath, JSON.stringify(doc, null, 2), 'utf8');
+        exportScriptsToZip([record.id], filePath);
         return { filePath, name: record.name };
     }
 
@@ -508,13 +784,47 @@ function createCustomScripts(options = {}) {
             entries[`${record.id}.json`] = fflate.strToU8(
                 JSON.stringify(buildExportDocument(record), null, 2)
             );
+            // 单个脚本同样以 zip 导出；连同脚本图片文件夹（<脚本ID>/*.png）一起打包。
+            const dir = scriptImageDir(record.id);
+            if (dir && fs.existsSync(dir)) {
+                for (const name of fs.readdirSync(dir)) {
+                    if (!IMAGE_NAME_RE.test(name)) continue;
+                    try {
+                        entries[`${record.id}/${name}`] = new Uint8Array(fs.readFileSync(path.join(dir, name)));
+                    } catch (err) {
+                        console.error(`[custom-scripts] export image ${record.id}/${name} failed:`, err);
+                    }
+                }
+            }
         }
         const zipped = fflate.zipSync(entries, { level: 6 });
         fs.writeFileSync(filePath, Buffer.from(zipped));
         return { filePath, count: records.length };
     }
 
-    function parseExportDocument(raw) {
+    function normalizeIncomingImages(images) {
+        if (!Array.isArray(images) || !images.length) return [];
+        const out = [];
+        const seen = new Set();
+        let total = 0;
+        for (const item of images) {
+            if (!item || typeof item !== 'object') continue;
+            const name = typeof item.name === 'string' ? item.name : '';
+            if (!IMAGE_NAME_RE.test(name)) throw new Error(`图片文件名无效：${name || '（空）'}`);
+            if (seen.has(name)) continue;
+            const bytes = item.data instanceof Uint8Array ? item.data : null;
+            if (!bytes) throw new Error(`图片数据无效：${name}`);
+            if (bytes.byteLength > IMAGE_LIMITS.perFileBytes) throw new Error(`图片 ${name} 过大`);
+            total += bytes.byteLength;
+            if (total > IMAGE_LIMITS.totalBytes) throw new Error('脚本图片总大小超过上限');
+            if (out.length + 1 > IMAGE_LIMITS.maxImages) throw new Error('脚本图片数量超过上限');
+            seen.add(name);
+            out.push({ name, data: bytes });
+        }
+        return out;
+    }
+
+    function parseExportDocument(raw, images) {
         if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
             throw new Error('文件内容不是有效的脚本');
         }
@@ -541,6 +851,14 @@ function createCustomScripts(options = {}) {
         } catch (err) {
             throw new Error(err.message || '脚本内容格式错误');
         }
+        let imageList = [];
+        if (images && images.length) {
+            try {
+                imageList = normalizeIncomingImages(images);
+            } catch (err) {
+                throw new Error(err.message || '脚本图片格式错误');
+            }
+        }
         return {
             id: script.id,
             name,
@@ -548,6 +866,9 @@ function createCustomScripts(options = {}) {
             updatedAt: Number.isFinite(script.updatedAt) ? script.updatedAt : now,
             settings,
             commands,
+            images: imageList,
+            // 是否带有图片清单：zip 导入（含空清单）覆盖时替换图片文件夹；旧单个 json 无清单时保留本地图片。
+            hasImageManifest: images !== undefined && images !== null,
         };
     }
 
@@ -574,7 +895,8 @@ function createCustomScripts(options = {}) {
         }
         if (!stat.isFile()) throw new Error('不是文件');
         if (stat.size > IMPORT_LIMITS.jsonFileBytes) throw new Error('文件过大');
-        return parseExportDocument(readJsonFile(filePath));
+        // 旧版单个脚本导出文件（.json）不含图片，解析结果 hasImageManifest 为 false。
+        return parseExportDocument(readJsonFile(filePath), undefined);
     }
 
     function readZipImportFile(filePath) {
@@ -588,31 +910,56 @@ function createCustomScripts(options = {}) {
         if (stat.size > IMPORT_LIMITS.zipFileBytes) throw new Error('备份文件过大');
         const raw = fs.readFileSync(filePath);
         let jsonEntries = 0;
+        let imageEntries = 0;
         let totalBytes = 0;
+        let imageTotalBytes = 0;
         let limitError = null;
         let files;
         try {
             files = fflate.unzipSync(new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength), {
                 filter(file) {
-                    if (file.name.endsWith('/') || !/\.json$/i.test(file.name)) return false;
+                    if (file.name.endsWith('/')) return false;
                     if (file.name.startsWith('__MACOSX/') || /(^|\/)\.[^/]+$/.test(file.name)) return false;
                     if (/\.DS_Store$/i.test(file.name)) return false;
-                    jsonEntries += 1;
                     const size = Number(file.originalSize) || 0;
-                    if (jsonEntries > IMPORT_LIMITS.maxZipEntries) {
-                        limitError = '备份中的文件数量超过上限';
-                        return false;
+                    if (/\.json$/i.test(file.name)) {
+                        jsonEntries += 1;
+                        if (jsonEntries > IMPORT_LIMITS.maxZipEntries) {
+                            limitError = '备份中的文件数量超过上限';
+                            return false;
+                        }
+                        if (size > IMPORT_LIMITS.scriptBytes) {
+                            limitError = '备份中存在过大的脚本文件';
+                            return false;
+                        }
+                        totalBytes += size;
+                        if (totalBytes > IMPORT_LIMITS.totalScriptBytes) {
+                            limitError = '备份解压后的内容过大';
+                            return false;
+                        }
+                        return true;
                     }
-                    if (size > IMPORT_LIMITS.scriptBytes) {
-                        limitError = '备份中存在过大的脚本文件';
-                        return false;
+                    // 图片条目：<脚本ID>/<图片名>.png
+                    if (/\.png$/i.test(file.name)) {
+                        const match = /^([^/]+)\/([^/]+\.png)$/i.exec(file.name);
+                        if (!match) return false;
+                        imageEntries += 1;
+                        if (imageEntries > IMAGE_LIMITS.maxImages) {
+                            limitError = '备份中的图片数量超过上限';
+                            return false;
+                        }
+                        if (size > IMAGE_LIMITS.perFileBytes) {
+                            limitError = '备份中存在过大的图片文件';
+                            return false;
+                        }
+                        imageTotalBytes += size;
+                        if (imageTotalBytes > IMAGE_LIMITS.totalBytes) {
+                            limitError = '备份中的图片总大小超过上限';
+                            return false;
+                        }
+                        return true;
                     }
-                    totalBytes += size;
-                    if (totalBytes > IMPORT_LIMITS.totalScriptBytes) {
-                        limitError = '备份解压后的内容过大';
-                        return false;
-                    }
-                    return true;
+                    return false;
                 },
             });
         } catch (err) {
@@ -620,9 +967,24 @@ function createCustomScripts(options = {}) {
         }
         if (limitError) throw new Error(limitError);
         const names = Object.keys(files);
-        if (!names.length) throw new Error('备份中没有找到脚本文件');
-        const scripts = [];
+        const jsonNames = names.filter((name) => /\.json$/i.test(name));
+        if (!jsonNames.length) throw new Error('备份中没有找到脚本文件');
+        const imagesByScript = new Map();
         for (const entryName of names) {
+            if (/\.json$/i.test(entryName)) continue;
+            const match = /^([^/]+)\/([^/]+\.png)$/i.exec(entryName);
+            if (!match) continue;
+            const scriptId = match[1];
+            const imageName = match[2];
+            if (!SCRIPT_ID_RE.test(scriptId) || !IMAGE_NAME_RE.test(imageName)) continue;
+            if (!imagesByScript.has(scriptId)) imagesByScript.set(scriptId, []);
+            imagesByScript.get(scriptId).push({
+                name: imageName,
+                data: new Uint8Array(files[entryName]),
+            });
+        }
+        const scripts = [];
+        for (const entryName of jsonNames) {
             let text;
             try {
                 text = fflate.strFromU8(files[entryName]);
@@ -635,11 +997,16 @@ function createCustomScripts(options = {}) {
             } catch (err) {
                 throw new Error(`备份中的 ${entryName}：JSON 解析失败`);
             }
-            try {
-                scripts.push(parseExportDocument(parsed));
-            } catch (err) {
-                throw new Error(`备份中的 ${entryName}：${err.message}`);
-            }
+            const script = (() => {
+                try {
+                    const id = parsed && parsed.script && parsed.script.id;
+                    const images = typeof id === 'string' ? (imagesByScript.get(id) || []) : [];
+                    return parseExportDocument(parsed, images);
+                } catch (err) {
+                    throw new Error(`备份中的 ${entryName}：${err.message}`);
+                }
+            })();
+            scripts.push(script);
         }
         return scripts;
     }
@@ -678,6 +1045,13 @@ function createCustomScripts(options = {}) {
         const now = Date.now();
         let overwritten = 0;
         let renamed = 0;
+        // 每个新写入脚本的图片处理计划：replace 用导入包内图片清单替换文件夹；merge 仅补齐缺失图片（旧 json 兼容）。
+        const imagePlan = new Map();
+        const planFor = (targetId, source) => {
+            const hasManifest = source.hasImageManifest === true;
+            const images = Array.isArray(source.images) ? source.images : [];
+            imagePlan.set(targetId, { replace: hasManifest, images });
+        };
         for (const script of incoming) {
             const nameKey = script.name.trim().toLowerCase();
             if (decision === 'overwrite') {
@@ -685,6 +1059,7 @@ function createCustomScripts(options = {}) {
                 const sameName = finalByName.get(nameKey) || null;
                 if (!sameId && !sameName) {
                     attach({ ...script });
+                    planFor(script.id, script);
                     continue;
                 }
                 overwritten += 1;
@@ -693,6 +1068,7 @@ function createCustomScripts(options = {}) {
                 const remainingSameName = finalByName.get(nameKey);
                 if (remainingSameName && remainingSameName.id !== script.id) detach(remainingSameName);
                 attach({ ...script });
+                planFor(script.id, script);
             } else {
                 let id = script.id;
                 if (finalById.has(id)) id = crypto.randomUUID();
@@ -709,6 +1085,7 @@ function createCustomScripts(options = {}) {
                     settings: normalizeSettings(script.settings),
                     commands: script.commands,
                 });
+                planFor(id, script);
             }
         }
 
@@ -723,25 +1100,36 @@ function createCustomScripts(options = {}) {
         const deletes = [];
         for (const [id, record] of finalById) {
             const original = originalById.get(id);
-            if (!original || comparable(original) !== comparable(record)) writes.push(record);
+            const plan = imagePlan.get(id);
+            // zip 备份带图片清单时，即使脚本内容与本地完全一致也要按清单重写图片目录（覆盖场景）。
+            const replaceImages = !!(plan && plan.replace);
+            if (!original || comparable(original) !== comparable(record) || replaceImages) {
+                writes.push(record);
+            }
         }
         for (const [id, record] of originalById) {
             if (!finalById.has(id)) deletes.push(record);
         }
 
-        // 写入前快照受影响文件；任一文件写入/删除失败时恢复原状。
+        // 写入前快照受影响文件与图片文件夹；任一写入/删除失败时恢复原状。
         const snapshots = new Map();
-        for (const record of [...writes, ...deletes]) {
-            const filePath = path.join(scriptsDir, `${record.id}.json`);
+        const affectedIds = new Set([...writes.map((record) => record.id), ...deletes.map((record) => record.id)]);
+        for (const id of affectedIds) {
+            const filePath = path.join(scriptsDir, `${id}.json`);
             let content = null;
             if (fs.existsSync(filePath)) {
                 try {
                     content = fs.readFileSync(filePath);
                 } catch (err) {
-                    throw new Error(`无法读取本地脚本 ${record.name}：${err.message}`);
+                    throw new Error(`无法读取本地脚本 ${id}：${err.message}`);
                 }
             }
-            snapshots.set(record.id, { filePath, content });
+            snapshots.set(id, {
+                filePath,
+                content,
+                images: snapshotImageFolder(id),
+                record: originalById.get(id) || writes.find((item) => item.id === id) || null,
+            });
         }
         try {
             for (const record of writes) {
@@ -754,18 +1142,41 @@ function createCustomScripts(options = {}) {
                     commands: record.commands,
                 });
             }
+            for (const record of writes) {
+                const plan = imagePlan.get(record.id);
+                if (!plan) continue;
+                const dir = scriptImageDir(record.id);
+                if (!dir) continue;
+                if (plan.replace) {
+                    if (fs.existsSync(dir)) fs.rmSync(dir, { recursive: true, force: true });
+                    if (plan.images.length) {
+                        fs.mkdirSync(dir, { recursive: true });
+                        for (const image of plan.images) {
+                            fs.writeFileSync(path.join(dir, image.name), image.data);
+                        }
+                    }
+                } else if (plan.images.length) {
+                    fs.mkdirSync(dir, { recursive: true });
+                    for (const image of plan.images) {
+                        const target = path.join(dir, image.name);
+                        if (!fs.existsSync(target)) fs.writeFileSync(target, image.data);
+                    }
+                }
+            }
             for (const record of deletes) {
                 const filePath = path.join(scriptsDir, `${record.id}.json`);
                 if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+                deleteScriptImageFolder(record.id);
             }
         } catch (err) {
-            for (const snapshot of snapshots.values()) {
+            for (const [id, snapshot] of snapshots) {
                 try {
                     if (snapshot.content === null) {
                         if (fs.existsSync(snapshot.filePath)) fs.unlinkSync(snapshot.filePath);
                     } else {
                         fs.writeFileSync(snapshot.filePath, snapshot.content);
                     }
+                    restoreImageFolder(id, snapshot.images);
                 } catch (rollbackErr) {
                     console.error(`[custom-scripts] import rollback failed ${snapshot.filePath}:`, rollbackErr);
                 }
@@ -900,6 +1311,15 @@ function createCustomScripts(options = {}) {
         exportScriptsToZip,
         prepareImport,
         commitImport,
+        // 图片对象管理：临时图片目录、脚本图片文件夹与引用收集（取色窗口/执行器/CLI 共用）。
+        allocateTempImagePath,
+        cleanupTempImages,
+        listScriptImages,
+        listImagesForEditor,
+        resolveImagePath,
+        readImageForPreview,
+        collectImageRefs,
+        scriptImageDir,
         DEFAULT_SETTINGS,
     };
 }

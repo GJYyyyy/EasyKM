@@ -1,14 +1,17 @@
 <script setup>
 // 单个命令参数字段的输入控件（供组合条件叶子等嵌套表单复用）。
 // 与 CommandParamsModal 中的参数控件保持一致，特殊字段（窗口/脚本/程序选择）自行加载候选项。
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import KeyCaptureField from './KeyCaptureField.vue'
+import { extractImageName, makeImageObjectText } from '../functions/imageObject'
 
 const props = defineProps({
   field: { type: Object, required: true },
   // 当前字段所在参数对象（条件叶子 / 命令参数），直接读写 model[field.key]。
   model: { type: Object, required: true },
   availableVariables: { type: Array, default: () => [] },
+  // 当前编辑的脚本 ID：用于列出脚本图片对象下拉项。
+  scriptId: { type: String, default: '' },
 })
 
 const variableOptions = computed(() => {
@@ -164,9 +167,52 @@ function ensureScripts() {
   if (!scripts.value.length && !scriptsLoading.value) refreshScripts()
 }
 
+// ── 图片对象候选项（image）──────────────────────────────────
+const images = ref([])
+let imagesRequestSeq = 0
+
+const imageOptions = computed(() => images.value.map((item) => ({
+  value: makeImageObjectText(item.name),
+  label: `${item.name}${item.temp ? '（临时）' : ''}`,
+})))
+
+function filterImageOption(input, option) {
+  const raw = String(input ?? '').trim()
+  if (!raw || raw.startsWith('{')) return true
+  // 输入框正好是某个候选（如打开弹窗时的当前值、刚选中的项）时列出全部候选，方便直接改选其它图片；
+  // 只有输入了部分名称时才按关键字过滤。
+  if (imageOptions.value.some((item) => item.value === raw)) return true
+  const name = extractImageName(raw, { allowLegacy: true }) || raw
+  if (imageOptions.value.some((item) => item.value === makeImageObjectText(name))) return true
+  const keyword = name.toLowerCase()
+  const optionName = extractImageName(option?.value ?? '', { allowLegacy: true })
+  return optionName.toLowerCase().includes(keyword) || String(option?.label ?? '').toLowerCase().includes(keyword)
+}
+
+async function refreshImages() {
+  const scriptId = String(props.scriptId || '').trim()
+  const seq = ++imagesRequestSeq
+  if (!scriptId) {
+    images.value = []
+    return
+  }
+  try {
+    const ret = await window.easykm.listScriptImages(scriptId)
+    if (seq !== imagesRequestSeq) return
+    images.value = ret && ret.ok && Array.isArray(ret.images) ? ret.images : []
+  } catch (_) {
+    // 图片列表加载失败时仍可手动输入文件名。
+  }
+}
+
+watch(() => props.scriptId, () => {
+  if (props.field.type === 'image') refreshImages()
+})
+
 onMounted(() => {
   if (props.field.type === 'windowSelect' || props.field.type === 'programSelect') refreshWindows()
   if (props.field.type === 'scriptSelect') refreshScripts()
+  if (props.field.type === 'image') refreshImages()
 })
 </script>
 
@@ -230,6 +276,14 @@ onMounted(() => {
     :options="variableOptions"
     :filter-option="filterVariableOption"
     :placeholder="field.placeholder || '输入或选择变量名'"
+    style="width: 100%"
+  />
+  <a-auto-complete
+    v-else-if="field.type === 'image'"
+    v-model:value="model[field.key]"
+    :options="imageOptions"
+    :filter-option="filterImageOption"
+    :placeholder="field.placeholder || '选择当前脚本图片，或粘贴图片对象 {&quot;imgName&quot;: &quot;img_xxx.png&quot;}'"
     style="width: 100%"
   />
   <a-auto-complete

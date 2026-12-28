@@ -19,6 +19,8 @@ contextBridge.exposeInMainWorld('easykm', {
     createCustomScript: (name) => ipcRenderer.invoke('customScripts:create', name),
     updateCustomScript: (id, patch) => ipcRenderer.invoke('customScripts:update', id, patch),
     removeCustomScript: (id) => ipcRenderer.invoke('customScripts:remove', id),
+    listScriptImages: (scriptId) => ipcRenderer.invoke('customScripts:list-images', scriptId),
+    readScriptImage: (scriptId, imageName) => ipcRenderer.invoke('customScripts:read-image', scriptId, imageName),
 
     // 脚本导入 / 导出
     exportScripts: (ids) => ipcRenderer.invoke('scripts:export-selected', ids),
@@ -140,6 +142,8 @@ contextBridge.exposeInMainWorld('easykm', {
     getPickerScreenInfo: () => ipcRenderer.invoke('picker:screenInfo'),
     // 取色窗口：截屏（每次调用都重新抓屏，覆盖上一次快照）
     capturePickerScreen: () => ipcRenderer.invoke('picker:capture'),
+    // 取色窗口「取区域取图片」：把选中的屏幕区域从定格截屏裁成 PNG（临时图片），返回文件名与图片对象
+    savePickerRegionImage: (region) => ipcRenderer.invoke('picker:saveRegionImage', region),
     // 取色窗口：在截屏快照上移动准星（渲染层方向键 / 方向按钮调用）
     nudgePicker: (dx, dy) => ipcRenderer.invoke('picker:nudge', dx, dy),
     // 取色窗口：点击整体视图把准星定位到对应屏幕坐标

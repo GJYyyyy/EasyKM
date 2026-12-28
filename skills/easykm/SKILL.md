@@ -33,7 +33,7 @@ EasyKM 是 Windows 上的键鼠自动化工具：用户在界面里编写「脚�
 - 可安全先做的：`script validate`、`script get`、`script list`、`schema`、`pixel`、`cursor`、`screen`、`windows list/info`、`logs`、`settings get` 等只读命令。
 - 不要读取、打印或传递 `%APPDATA%\EasyKM\control.json` 中的 `token`；控制接口只在本机 `127.0.0.1` 随机端口工作。不要自行拼接 HTTP 请求或伪造控制文件。
 - 录制（`record start`）会采集用户的真实键鼠操作，可能录入敏感输入；未得到用户明确指示不要开始录制。
-- CLI 只提供固定点取色（`pixel`）和窗口几何信息，**不提供**OCR、模板匹配、找图或全屏识图；也不提供进程注入/内存读取/封包修改。需要“看懂界面”时，只能依据用户标记的固定坐标像素颜色与窗口坐标来编写判断条件。
+- CLI 本身只提供固定点取色（`pixel`）和窗口几何信息；按区域取图、文字识别（Windows 内置离线 OCR）、搜索图片位置（OpenCV 模板匹配）与图片比较只作为**脚本命令**在脚本运行时由 EasyKM 在本机执行（仅限用户指定区域，不注入其它进程、不读内存、不改封包），CLI 不直接提供图像识别 op。也不提供进程注入/内存读取/封包修改。
 - 脚本运行中禁止编辑/删除/导入脚本和改动设置（返回 `ok:false` 说明运行中）。需要修改先 `script stop` 并等 `app status` 的 `scriptRunning` 为 `false`。
 - 不要自动 `app quit` 用户正在使用的 EasyKM；除非用户要求或会话上下文表明可以。测试脚本/设置时优先用隔离 profile：`--user-data-dir <临时目录>` + `app start --hidden`，用完后 `app quit --user-data-dir <临时目录>`。隔离 profile 只在自身目录内做单实例互斥，不会关闭正式实例。
 - 保持用户已有脚本与设置：不确定时先 `script get <id>` 并备份（`script export`）；修改只提交需要改动的字段或完整校验过的内容。
@@ -56,7 +56,7 @@ EKM script create <名称> [--file 路径 | --data JSON | --stdin]
 EKM script update <ID或名称> [--name 新名称] [--file 路径 | --data JSON | --stdin]
 EKM script delete <ID或名称>
 EKM script select <ID或名称|spamMouseClick|spamKeyPress|none>
-EKM script export <ID或名称...> --out C:\abs\path\file.json [--zip]
+EKM script export <ID|名称...> --out C:\abs\path\file.zip [--zip]
 EKM script import C:\abs\a.json [C:\abs\b.zip ...] [--decision overwrite|keep-both|skip]
 EKM script import-commit <importId> --decision overwrite|keep-both|skip
 ```
@@ -68,7 +68,7 @@ EKM script import-commit <importId> --decision overwrite|keep-both|skip
 - 内置连点脚本：`spamMouseClick`（鼠标连点）、`spamKeyPress`（键盘连点），用 `script configure <类型> --data '{"intervalMs":500,...}'` 改参数。
 
 ### C. 编写 / 修改自动化脚本（核心）
-1. 读 `references/script-authoring.md`（格式、分支/循环写法、组合条件树 `params.condition`、`disabled` 禁用命令、函数脚本与调用、可用变量、校验规则）和 `references/commands.md`（全部 52 种命令的字段、类型、必填与可见条件）。也可随时运行 `EKM schema <命令类型>` 取机器可读的字段定义（`if`/`ifElse`/`while` 的默认参数为条件树结构）。
+1. 读 `references/script-authoring.md`（格式、分支/循环写法、组合条件树 `params.condition`、`disabled` 禁用命令、函数脚本与调用、区域/图片对象、图像识别命令、可用变量、校验规则）和 `references/commands.md`（全部 58 种命令的字段、类型、必填与可见条件）。也可随时运行 `EKM schema <命令类型>` 取机器可读的字段定义（`if`/`ifElse`/`while` 的默认参数为条件树结构）。
 2. 把完整脚本写成 JSON 草稿文件（建议放临时目录，绝对路径）。
 3. 离线校验并迭代到通过：
    ```powershell
@@ -81,7 +81,7 @@ EKM script import-commit <importId> --decision overwrite|keep-both|skip
    EKM script update <ID> --file C:\abs\draft.json      # 覆盖已有脚本内容（保留 id/createdAt）
    ```
    响应含 `script.id`、`warnings`、`summary`。只改名称可用 `script update <ID> --name 新名称`。
-5. 导出备份/迁移用 `script export`，导出文件同样可被 `validate` 校验。
+5. 导出备份/迁移用 `script export`（统一输出 `.zip`，包含 `<脚本ID>.json` 与 `<脚本ID>/<图片名>.png`；单个脚本也是 zip；旧版单脚本 `.json` 仍可导入，但不含图片）。
 
 ### D. 运行、监控与交互
 ```powershell
@@ -153,6 +153,7 @@ EKM picker open               # 打开取点取色窗口（窗口内截屏/放�
 | 录制开始/停止/状态 | ✅ `record start/stop/status` | 录制内容来自真实键鼠输入，需用户在桌面操作 |
 | 设置读取/修改（热键、后端、隐藏窗口、最长运行、日志端口、视图、自启、脚本目录） | ✅ `settings get/set` | 自启仅打包版；脚本运行/录制中部分设置禁止修改 |
 | 固定点取色、鼠标坐标、虚拟桌面尺寸 | ✅ `pixel` / `cursor` / `screen` | 仅单点颜色，不含图像识别 |
+| 按区域取图、文字识别（Windows 内置离线 OCR）、搜索图片位置、图片相等/相似比较 | ⚠️ 仅作为脚本命令 | 在脚本运行时由 GUI 进程调用 native 执行，限定在用户指定区域内；CLI 无对应 op。图片对象需由取点取色窗口「取区域取图片」生成或随 zip 导入；缺少图片或 OCR 语言包时命令报错并中止脚本 |
 | 窗口列表/详情/激活/移动/最小化/最大化/还原/关闭 | ✅ `windows ...` | 窗口几何来自原生窗口枚举 |
 | 打开取点取色窗口 | ✅ `picker open` | 仅打开窗口 |
 | 取色窗口内截屏快照、放大镜、整体视图点选、方向键微调准星、选择目标窗口、窗口控制面板按钮 | ❌ 只能 GUI 操作 | 这是界面专属交互；需要时请用户操作或用 Computer Use 辅助 |
@@ -162,7 +163,7 @@ EKM picker open               # 打开取点取色窗口（窗口内截屏/放�
 | 以管理员身份重启（UAC 授权） | ⚠️ 请求可由 CLI 发起，确认需 GUI/桌面 | 取消或失败时当前实例继续运行 |
 | 运行日志查看 | ✅ `logs`（JSON） | 网页实时日志面板用浏览器访问 `log.urls`，CLI 不渲染页面 |
 | 安装/升级/卸载/Squirrel 事件、托盘菜单点击 | ❌ 无 CLI | 托盘菜单项对应操作多数有 CLI 等价命令（启动/停止/录制/设置/退出） |
-| 图像识别/OCR/找图/模板匹配/注入/读内存/改封包/后台窗口定向消息 | ❌ 不提供 | 产品边界（`KNOWN_LIMITS` 见 README）；不要承诺 |
+| 进程注入/读内存/改封包/后台窗口定向消息/全屏无差别图像扫描 | ❌ 不提供 | 产品边界（`KNOWN_LIMITS` 见 README）；不要承诺 |
 
 ## 4. 常见错误与处理
 
@@ -180,6 +181,6 @@ EKM picker open               # 打开取点取色窗口（窗口内截屏/放�
 ## 5. 参考文件
 
 - `references/cli.md`：全部命令、子命令、选项、返回字段与示例。
-- `references/commands.md`：52 种脚本命令的字段表（由 `node scripts/export-command-schema.mjs` 自动生成，勿手改）。
-- `references/script-authoring.md`：脚本 JSON 结构、嵌套块、条件表达式、坐标/颜色、函数脚本与调用、常见写法与校验规则。
+- `references/commands.md`：58 种脚本命令的字段表（由 `node scripts/export-command-schema.mjs` 自动生成，勿手改）。
+- `references/script-authoring.md`：脚本 JSON 结构、嵌套块、条件表达式、坐标/颜色/区域/图片对象、图像识别命令、函数脚本与调用、常见写法与校验规则。
 - `scripts/check-install.mjs`：跨平台 Node 自检脚本（定位 `EasyKM.exe` 并调用 `doctor`）：`node scripts/check-install.mjs [--exe <路径>] [--user-data-dir <目录>]`。

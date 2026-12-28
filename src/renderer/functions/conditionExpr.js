@@ -8,13 +8,8 @@ import { defaultFieldValue } from './commandCatalog'
 
 export const MAX_CONDITION_DEPTH = 32
 
-// 新增条件叶子时的常用默认：比较上一条命令结果是否等于 0（可见必填字段均有初值，便于直接保存）。
-export const DEFAULT_NEW_LEAF = Object.freeze({
-  leftSource: 'lastResult',
-  operator: '==',
-  rightSource: 'literal',
-  rightLiteral: '0',
-})
+// 新增条件叶子只使用字段默认值（左右值来源默认固定值、比较方式默认 ==），左右值留空由用户填写。
+export const DEFAULT_NEW_LEAF = Object.freeze({})
 
 // 根据条件字段定义生成一个带默认值的条件叶子（新增条件/条件组时使用）。
 export function makeConditionLeaf(fields, overrides = {}) {
@@ -74,6 +69,11 @@ export function applyConditionDefaults(node) {
   if ((node.operator === 'colorSimilar' || node.operator === 'colorNotSimilar')
     && (node.tolerance === undefined || node.tolerance === null || node.tolerance === '')) {
     node.tolerance = 10
+  }
+  if (['imageEquals', 'imageNotEquals', 'imageSimilar', 'imageNotSimilar'].includes(node.operator)) {
+    if (node.imageThreshold === undefined || node.imageThreshold === null || node.imageThreshold === '') {
+      node.imageThreshold = 85
+    }
   }
 }
 

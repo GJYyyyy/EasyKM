@@ -68,6 +68,8 @@ if (require('electron-squirrel-startup')) {
     const easykm = createEasyKM({ onLog: (entry) => logServer.push(entry) });
     const settings = createSettings();
     const customScripts = createCustomScripts({ getConfiguredDir: () => settings.get().scriptsDir });
+    // 启动时清掉上次异常退出可能遗留的临时图片（被脚本引用的图片已随脚本保存到脚本图片目录）。
+    customScripts.cleanupTempImages();
     const recorder = createRecorder();
     // 登录启动项带 --hidden 参数启动时静默驻留托盘，不显示主窗口也不弹启动提示。
     const AUTOSTART_HIDDEN_ARG = '--hidden';
@@ -458,6 +460,48 @@ if (require('electron-squirrel-startup')) {
         await capturePickerScreen();
         return { ok: true };
     });
+    // 取区域取图片：把当前定格截屏中指定区域（物理像素、含两端点）裁成 PNG 存入临时图片目录，
+    // 返回图片对象文件名（如 img_xxx.png）；脚本保存时被引用到的临时图片会自动移入脚本图片目录。
+    ipcMain.handle('picker:saveRegionImage', async (_event, payload) => {
+        try {
+            const p = payload && typeof payload === 'object' ? payload : {};
+            const nums = [p.x1, p.y1, p.x2, p.y2].map((value) => Number(value));
+            if (nums.some((value) => !Number.isInteger(value))) {
+                return { ok: false, error: '区域坐标必须是整数' };
+            }
+            const region = {
+                x1: Math.min(nums[0], nums[2]),
+                y1: Math.min(nums[1], nums[3]),
+                x2: Math.max(nums[0], nums[2]),
+                y2: Math.max(nums[1], nums[3]),
+            };
+            if (!pickerCaptured || !pickerSnapshot) {
+                return { ok: false, error: '请先截屏后再取区域图片' };
+            }
+            if (region.x1 < pickerSnapshot.originX || region.y1 < pickerSnapshot.originY
+                || region.x2 >= pickerSnapshot.originX + pickerSnapshot.width
+                || region.y2 >= pickerSnapshot.originY + pickerSnapshot.height) {
+                return { ok: false, error: '区域超出当前截屏画面范围' };
+            }
+            if (typeof customScripts.allocateTempImagePath !== 'function') {
+                return { ok: false, error: '临时图片目录不可用' };
+            }
+            const alloc = customScripts.allocateTempImagePath();
+            const ret = await easykm.invokeNative('frozenregiontopng', { ...region, file: alloc.path });
+            if (ret && ret.ok === false) {
+                try { if (fs.existsSync(alloc.path)) fs.unlinkSync(alloc.path); } catch (_) { /* ignore */ }
+                return { ok: false, error: ret.error || '区域截图保存失败' };
+            }
+            return {
+                ok: true,
+                name: alloc.name,
+                imageObject: { imgName: alloc.name },
+                imageObjectText: JSON.stringify({ imgName: alloc.name }),
+            };
+        } catch (err) {
+            return { ok: false, error: err.message || String(err) };
+        }
+    });
     // 截屏态下移动虚拟准星（不移动真实鼠标，避免触发 hover）。
     // 方向键由取色窗口自身 keydown 触发（失焦即失效），这里只负责执行移动。
     ipcMain.handle('picker:nudge', async (_event, dx, dy) => {
@@ -498,6 +542,24 @@ if (require('electron-squirrel-startup')) {
         if (scripts.isRunning()) return { ok: false, error: '脚本运行中不能删除脚本' };
         try {
             return { ok: true, ...customScripts.remove(id) };
+        } catch (err) {
+            return { ok: false, error: err.message };
+        }
+    });
+
+    // 命令/条件编辑器：当前脚本可用图片对象（已保存图片 + 仍为临时的图片）。
+    ipcMain.handle('customScripts:list-images', async (_event, id) => {
+        try {
+            return { ok: true, images: customScripts.listImagesForEditor(String(id || '')) };
+        } catch (err) {
+            return { ok: false, error: err.message };
+        }
+    });
+
+    // 命令摘要中图片对象悬停预览：解析图片文件并返回 data URL。
+    ipcMain.handle('customScripts:read-image', async (_event, id, name) => {
+        try {
+            return customScripts.readImageForPreview(String(id || ''), String(name || ''));
         } catch (err) {
             return { ok: false, error: err.message };
         }
@@ -544,6 +606,7 @@ if (require('electron-squirrel-startup')) {
             }
             const multiple = targets.length > 1;
             const win = dialogWindowFor(event);
+            // 单个脚本与多选导出统一使用 zip（含脚本图片文件夹）。
             const options = multiple
                 ? {
                     title: '导出所选脚本',
@@ -552,19 +615,14 @@ if (require('electron-squirrel-startup')) {
                 }
                 : {
                     title: '导出脚本',
-                    defaultPath: path.join(app.getPath('documents'), `${targets[0].name}.json`),
-                    filters: [{ name: 'EasyKM 脚本 (*.json)', extensions: ['json'] }],
+                    defaultPath: path.join(app.getPath('documents'), `${targets[0].name}.zip`),
+                    filters: [{ name: 'EasyKM 脚本 (*.zip)', extensions: ['zip'] }],
                 };
             const result = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options);
             if (result.canceled || !result.filePath) return { ok: true, canceled: true };
-            if (multiple) {
-                const filePath = ensureFileExtension(result.filePath, '.zip');
-                const exported = customScripts.exportScriptsToZip(uniqueIds, filePath);
-                return { ok: true, ...exported };
-            }
-            const filePath = ensureFileExtension(result.filePath, '.json');
-            const exported = customScripts.exportScriptToFile(uniqueIds[0], filePath);
-            return { ok: true, ...exported, count: 1 };
+            const filePath = ensureFileExtension(result.filePath, '.zip');
+            const exported = customScripts.exportScriptsToZip(uniqueIds, filePath);
+            return { ok: true, ...exported, count: uniqueIds.length };
         } catch (err) {
             return { ok: false, error: `导出脚本失败：${err.message || err}` };
         }
@@ -897,12 +955,13 @@ if (require('electron-squirrel-startup')) {
     let pickerOverviewVersion = 0;
     let pickerSnapshot = null;        // 当前快照范围 { originX, originY, width, height }
     let pickerCaptureWindow = null;   // 窗口截屏时记录的目标窗口与基点 { hwnd, title, processName, base:{x,y}, width, height }
+    let pickerCaptureId = 0;          // 每次截屏递增，渲染层据此重置区域起点/终点选择
     let pickerTargetHwnd = 0;         // 0 = 未选择目标窗口（默认截全屏）
     let pickerCapturing = false;
     const pickerCursor = { x: 0, y: 0 };
     const PICKER_REGION_RADIUS = 8;
-    const PICKER_OVERVIEW_MAX_W = 480;
-    const PICKER_OVERVIEW_MAX_H = 300;
+    // 截屏前隐藏 EasyKM 窗口后等待 DWM 完成隐藏的稳定时间；过短会把半透明残影截进画面。
+    const PICKER_CAPTURE_HIDE_SETTLE_MS = 350;
 
     async function getPickerWindowInfo(hwnd) {
         try {
@@ -977,8 +1036,9 @@ if (require('electron-squirrel-startup')) {
         }
     }
 
-    async function pickerSampleCaptured(errorText) {
+    async function pickerSampleCaptured(options = {}) {
         try {
+            const includeOverview = !!(options && options.includeOverview);
             const [raw, region] = await Promise.all([
                 easykm.invokeNative('getfrozenpixel', { x: pickerCursor.x, y: pickerCursor.y }),
                 easykm.invokeNative('getfrozenregion', {
@@ -992,16 +1052,16 @@ if (require('electron-squirrel-startup')) {
             const state = {
                 ok: true,
                 captured: true,
+                captureId: pickerCaptureId,
                 x: pickerCursor.x,
                 y: pickerCursor.y,
                 color: { r: raw.r, g: raw.g, b: raw.b, a: Number.isInteger(raw.a) ? raw.a : 255 },
                 region: { width: region.width, height: region.height, data: region.data },
             };
-            // 整体视图只在截屏时刷新，nudge/定位沿用缓存；版本号避免渲染层重复重绘。
-            if (pickerOverview) {
-                state.overview = pickerOverview;
-                state.overviewVersion = pickerOverviewVersion;
-            }
+            // 整体视图是整张原图（data URL 较大），只在截屏时随状态发送一次；
+            // nudge/定位只带版本号，渲染层版本未变时继续沿用已有图片。
+            state.overviewVersion = pickerOverviewVersion;
+            if (includeOverview) state.overview = pickerOverview;
             // 窗口截屏：基点锁定在截屏瞬间，后续移动准星/取色都相对这个基点计算。
             if (pickerCaptureWindow) state.window = pickerCaptureWindow;
             pickerBroadcast(state);
@@ -1010,17 +1070,69 @@ if (require('electron-squirrel-startup')) {
         }
     }
 
+    // 整体视图：把定格位图按原始分辨率编码为 PNG，返回 data URL（不再缩略，窗口最大化也保持清晰）。
+    async function buildPickerOverview() {
+        const snap = pickerSnapshot;
+        if (!snap || !(snap.width > 0) || !(snap.height > 0)) return null;
+        const tmpFile = path.join(app.getPath('userData'), 'picker-overview.png');
+        try {
+            const ret = await easykm.invokeNative('frozenregiontopng', {
+                x1: snap.originX,
+                y1: snap.originY,
+                x2: snap.originX + snap.width - 1,
+                y2: snap.originY + snap.height - 1,
+                file: tmpFile,
+            });
+            if (!ret || ret.ok === false) {
+                try { if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile); } catch (_) { /* ignore */ }
+                return null;
+            }
+            const data = fs.readFileSync(tmpFile);
+            try { fs.unlinkSync(tmpFile); } catch (_) { /* ignore */ }
+            return {
+                ok: true,
+                dataUrl: `data:image/png;base64,${data.toString('base64')}`,
+                width: snap.width,
+                height: snap.height,
+                originX: snap.originX,
+                originY: snap.originY,
+                fullWidth: snap.width,
+                fullHeight: snap.height,
+            };
+        } catch (err) {
+            console.error('[picker] build overview failed:', err.message || err);
+            try { if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile); } catch (_) { /* ignore */ }
+            return null;
+        }
+    }
+
     async function capturePickerScreen() {
         if (!colorPickerWindow || colorPickerWindow.isDestroyed() || pickerCapturing) return;
         pickerCapturing = true;
         let hiddenWindows = [];
+        const hideWindowsForCapture = () => {
+            for (const win of [colorPickerWindow, mainWindow]) {
+                if (!win || win.isDestroyed() || !win.isVisible() || win.isMinimized()) continue;
+                let opacity = 1;
+                try { opacity = win.getOpacity(); } catch (_) { /* ignore */ }
+                hiddenWindows.push({ win, opacity });
+                // 先透明再隐藏，配合隐藏后的等待时间，避免 DWM 残影/淡出被 CAPTUREBLT 截入。
+                try { win.setOpacity(0); } catch (_) { /* ignore */ }
+                win.hide();
+            }
+        };
         const restoreHiddenWindows = () => {
             if (!hiddenWindows.length) return;
             // 先恢复其它窗口，最后恢复取色窗口并聚焦，保证取色窗口继续接收方向键。
-            for (const win of hiddenWindows) {
-                if (win !== colorPickerWindow && !win.isDestroyed()) win.show();
+            for (const entry of hiddenWindows) {
+                const { win, opacity } = entry;
+                if (win === colorPickerWindow || win.isDestroyed()) continue;
+                try { win.setOpacity(opacity); } catch (_) { /* ignore */ }
+                win.show();
             }
-            if (hiddenWindows.includes(colorPickerWindow) && !colorPickerWindow.isDestroyed()) {
+            const pickerEntry = hiddenWindows.find((entry) => entry.win === colorPickerWindow);
+            if (pickerEntry && !colorPickerWindow.isDestroyed()) {
+                try { colorPickerWindow.setOpacity(pickerEntry.opacity); } catch (_) { /* ignore */ }
                 colorPickerWindow.show();
                 colorPickerWindow.focus();
             }
@@ -1049,22 +1161,17 @@ if (require('electron-squirrel-startup')) {
                     width: region.width,
                     height: region.height,
                 };
-                // 屏幕裁剪会把取色窗口（alwaysOnTop）和其它 EasyKM 可见窗口一并截入；
-                // 截屏前临时隐藏本应用窗口，截完立即恢复，不改动目标窗口。
-                for (const win of [colorPickerWindow, mainWindow]) {
-                    if (win && !win.isDestroyed() && win.isVisible() && !win.isMinimized()) {
-                        hiddenWindows.push(win);
-                        win.hide();
-                    }
-                }
-                if (hiddenWindows.length) await pickerDelay(80);
             }
+
+            // 不论截目标窗口还是全屏，都把本应用可见窗口（取色窗口、主窗口）临时隐藏；
+            // 隐藏后等 DWM 真正完成隐藏再抓屏，截屏全部处理完（含整体视图）后才恢复显示。
+            hideWindowsForCapture();
+            if (hiddenWindows.length) await pickerDelay(PICKER_CAPTURE_HIDE_SETTLE_MS);
 
             // freezescreen 内部会先释放上一张快照，因而每次调用都是「重新截屏」。
             const freeze = region
                 ? await easykm.invokeNative('freezescreen', region)
                 : await easykm.invokeNative('freezescreen');
-            restoreHiddenWindows();
             if (freeze && freeze.ok === false) throw new Error(freeze.error || '截屏失败');
             if (!freeze || !(freeze.width > 0) || !(freeze.height > 0)) throw new Error('截屏结果格式异常');
 
@@ -1087,20 +1194,12 @@ if (require('electron-squirrel-startup')) {
             }
             pickerCaptureWindow = captureWindow;
             pickerCaptured = true;
-            // 整体视图随每次截屏刷新；失败不影响主取色流程。
-            try {
-                const ov = await easykm.invokeNative('getfrozenoverview', {
-                    maxWidth: PICKER_OVERVIEW_MAX_W,
-                    maxHeight: PICKER_OVERVIEW_MAX_H,
-                });
-                pickerOverview = ov && ov.ok !== false && Array.isArray(ov.data) ? ov : null;
-                if (pickerOverview) pickerOverviewVersion++;
-            } catch {
-                pickerOverview = null;
-            }
-            await pickerSampleCaptured();
+            pickerCaptureId++;
+            // 整体视图随每次截屏刷新（原始分辨率 PNG data URL）；失败不影响主取色流程。
+            pickerOverview = await buildPickerOverview();
+            pickerOverviewVersion++;
+            await pickerSampleCaptured({ includeOverview: true });
         } catch (err) {
-            restoreHiddenWindows();
             // 抓屏失败时回到实时态，避免卡在半截屏状态。
             await easykm.invokeNative('unfreezescreen').catch(() => {});
             pickerCaptured = false;
@@ -1109,6 +1208,7 @@ if (require('electron-squirrel-startup')) {
             pickerCaptureWindow = null;
             pickerBroadcast({ ok: false, captured: false, error: err.message || String(err) });
         } finally {
+            restoreHiddenWindows();
             pickerCapturing = false;
         }
     }
@@ -1901,6 +2001,8 @@ if (require('electron-squirrel-startup')) {
             easykm.invokeNative('stopRecording').catch(() => {});
         }
         easykm.shutdownNative();
+        // 退出时清空仍为临时的图片目录（被脚本引用并保存的图片已在脚本图片目录）。
+        customScripts.cleanupTempImages();
         controlServer.stop().catch(() => {});
         logServer.stop().catch(() => {});
     })

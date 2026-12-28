@@ -296,15 +296,10 @@ function createControlHandler(deps) {
                     }
                     const outPath = requireString(payload.outPath, '导出路径');
                     if (!path.isAbsolute(outPath)) return fail('导出路径必须是绝对路径');
-                    const wantZip = payload.zip === true || ids.length > 1;
-                    if (wantZip) {
-                        const filePath = ensureExtension(outPath, '.zip');
-                        const exported = customScripts.exportScriptsToZip(ids, filePath);
-                        return { ok: true, ...exported, filePath, format: 'zip', count: exported.count ?? ids.length };
-                    }
-                    const filePath = ensureExtension(outPath, '.json');
-                    const exported = customScripts.exportScriptToFile(ids[0], filePath);
-                    return { ok: true, ...exported, filePath, format: 'json', count: 1 };
+                    // 单个脚本与多选导出统一使用 zip（含脚本图片文件夹）。
+                    const filePath = ensureExtension(outPath, '.zip');
+                    const exported = customScripts.exportScriptsToZip(ids, filePath);
+                    return { ok: true, ...exported, filePath, format: 'zip', count: exported.count ?? ids.length };
                 }
                 case 'scripts.import':
                     return await handleScriptsImport(payload);

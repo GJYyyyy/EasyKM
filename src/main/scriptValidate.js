@@ -4,6 +4,7 @@
 // 不依赖 Electron 窗口/目录，不会修改任何脚本。
 
 const schema = require('./commandCatalog.generated.json');
+const { parseImageValue } = require('./imageObject');
 
 const COMMAND_MAP = new Map();
 for (const group of schema.groups || []) {
@@ -25,6 +26,14 @@ const OPTIONAL_REQUIRED = new Set([
     'while.loopWaitMinMs', 'while.loopWaitMaxMs',
     'for.loopWaitMinMs', 'for.loopWaitMaxMs',
     'if.tolerance', 'ifElse.tolerance', 'while.tolerance',
+    'if.imageThreshold', 'ifElse.imageThreshold', 'while.imageThreshold',
+    // 图片来源缺省时运行期按固定值（literal）处理，兼容旧脚本。
+    'findImageLocation.imageSource', 'findRelativeImageLocation.imageSource',
+    'if.leftImageSource', 'if.rightImageSource',
+    'ifElse.leftImageSource', 'ifElse.rightImageSource',
+    'while.leftImageSource', 'while.rightImageSource',
+    'setVariable.imageSource', 'setParam.imageSource', 'return.imageSource',
+    'switch.expressionImageSource',
 ]);
 
 function isPlainObject(value) {
@@ -89,12 +98,30 @@ function valueMatchesType(field, value) {
         }
         return null;
     }
+    if (field.regionObject) {
+        let region;
+        try {
+            region = typeof value === 'string' ? JSON.parse(value) : value;
+        } catch (_) {
+            return '区域对象必须是合法 JSON：{"x1": 整数, "y1": 整数, "x2": 整数, "y2": 整数}';
+        }
+        if (!isPlainObject(region) || !['x1', 'y1', 'x2', 'y2'].every((key) => Number.isInteger(region[key]))) {
+            return '区域对象必须包含整数 x1、y1、x2、y2';
+        }
+        return null;
+    }
     if (field.type === 'text' || field.type === 'textarea' || field.type === 'programSelect') {
         if (typeof value !== 'string' && typeof value !== 'number') return '必须是字符串';
         return null;
     }
     if (field.type === 'scriptSelect' || field.type === 'windowSelect') {
         if (typeof value !== 'string' || !value.trim()) return '必须是非空字符串';
+        return null;
+    }
+    if (field.type === 'image') {
+        if (!parseImageValue(value, { allowLegacy: true }).ok) {
+            return '必须是图片对象，如 {"imgName":"img_xxx.png"}';
+        }
         return null;
     }
     return null;
@@ -118,10 +145,31 @@ function validateFields(fields, params, fieldPathPrefix, type, errors) {
 
 function validateToleranceValue(params, paramsPath, errors) {
     const tolerance = params.tolerance;
-    if (tolerance === undefined || tolerance === null || tolerance === '') return;
-    const n = Number(tolerance);
-    if (!Number.isInteger(n) || n < 0 || n > 255) {
-        errors.push({ path: `${paramsPath}.tolerance`, message: '颜色相似容差必须是 0 到 255 的整数' });
+    if (tolerance !== undefined && tolerance !== null && tolerance !== '') {
+        const n = Number(tolerance);
+        if (!Number.isInteger(n) || n < 0 || n > 255) {
+            errors.push({ path: `${paramsPath}.tolerance`, message: '颜色相似容差必须是 0 到 255 的整数' });
+        }
+    }
+    if (params.operator === 'imageSimilar' || params.operator === 'imageNotSimilar') {
+        const threshold = params.imageThreshold;
+        if (threshold !== undefined && threshold !== null && threshold !== '') {
+            const n = Number(threshold);
+            if (!Number.isInteger(n) || n < 0 || n > 100) {
+                errors.push({ path: `${paramsPath}.imageThreshold`, message: '图片相似阈值必须是 0 到 100 的整数' });
+            }
+        }
+    }
+    if (['imageEquals', 'imageNotEquals', 'imageSimilar', 'imageNotSimilar'].includes(params.operator)) {
+        // 图片条件左右值与其它比较方式相同（固定值/即时命令/变量/上一条结果）；固定值须是图片对象（兼容旧纯文件名）。
+        for (const side of ['left', 'right']) {
+            const source = params[`${side}Source`] || 'literal';
+            if (source !== 'literal') continue;
+            const value = params[`${side}Literal`];
+            if (typeof value === 'string' && value.trim() && !parseImageValue(value, { allowLegacy: true }).ok) {
+                errors.push({ path: `${paramsPath}.${side}Literal`, message: '图片条件的固定值必须是图片对象，如 {"imgName":"img_xxx.png"}' });
+            }
+        }
     }
 }
 

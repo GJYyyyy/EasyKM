@@ -124,7 +124,7 @@
                 },
                 {
                   "value": "object",
-                  "label": "对象"
+                  "label": "坐标对象"
                 }
               ],
               "required": true
@@ -176,7 +176,7 @@
             },
             {
               "key": "coordObject",
-              "label": "对象",
+              "label": "坐标对象",
               "type": "text",
               "coordObject": true,
               "placeholder": "{\"x\": 100, \"y\": 200}",
@@ -210,7 +210,7 @@
                 },
                 {
                   "value": "object",
-                  "label": "对象"
+                  "label": "坐标对象"
                 }
               ],
               "required": true
@@ -262,7 +262,7 @@
             },
             {
               "key": "coordObject",
-              "label": "对象",
+              "label": "坐标对象",
               "type": "text",
               "coordObject": true,
               "placeholder": "{\"x\": 100, \"y\": 200}",
@@ -296,7 +296,7 @@
                 },
                 {
                   "value": "object",
-                  "label": "对象"
+                  "label": "坐标对象"
                 }
               ],
               "required": true
@@ -348,7 +348,7 @@
             },
             {
               "key": "coordObject",
-              "label": "对象",
+              "label": "坐标对象",
               "type": "text",
               "coordObject": true,
               "placeholder": "{\"x\": 100, \"y\": 200}",
@@ -374,6 +374,960 @@
               "required": true
             }
           ]
+        }
+      ]
+    },
+    {
+      "key": "image",
+      "label": "图像识别",
+      "commands": [
+        {
+          "type": "getPixelColor",
+          "label": "取点颜色",
+          "fields": [
+            {
+              "key": "coordSource",
+              "label": "取色坐标来源",
+              "type": "select",
+              "options": [
+                {
+                  "value": "literal",
+                  "label": "固定坐标"
+                },
+                {
+                  "value": "variable",
+                  "label": "变量"
+                }
+              ],
+              "visibleWhenAll": [],
+              "required": true
+            },
+            {
+              "key": "coordX",
+              "label": "X 坐标",
+              "type": "number",
+              "visibleWhenAll": [
+                {
+                  "key": "coordSource",
+                  "value": "literal"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "coordY",
+              "label": "Y 坐标",
+              "type": "number",
+              "visibleWhenAll": [
+                {
+                  "key": "coordSource",
+                  "value": "literal"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "coordVariable",
+              "label": "变量名",
+              "type": "variable",
+              "placeholder": "搜索或选择变量名",
+              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
+              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
+              "visibleWhenAll": [
+                {
+                  "key": "coordSource",
+                  "value": "variable"
+                }
+              ],
+              "required": true
+            }
+          ],
+          "modeSelector": true
+        },
+        {
+          "type": "getRelativePixelColor",
+          "label": "相对取点颜色",
+          "fields": [
+            {
+              "key": "coordSource",
+              "label": "取色坐标来源",
+              "type": "select",
+              "options": [
+                {
+                  "value": "literal",
+                  "label": "固定坐标"
+                },
+                {
+                  "value": "variable",
+                  "label": "变量"
+                }
+              ],
+              "visibleWhenAll": [],
+              "required": true
+            },
+            {
+              "key": "coordX",
+              "label": "X 坐标",
+              "type": "number",
+              "visibleWhenAll": [
+                {
+                  "key": "coordSource",
+                  "value": "literal"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "coordY",
+              "label": "Y 坐标",
+              "type": "number",
+              "visibleWhenAll": [
+                {
+                  "key": "coordSource",
+                  "value": "literal"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "coordVariable",
+              "label": "变量名",
+              "type": "variable",
+              "placeholder": "搜索或选择变量名",
+              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
+              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
+              "visibleWhenAll": [
+                {
+                  "key": "coordSource",
+                  "value": "variable"
+                }
+              ],
+              "required": true
+            }
+          ],
+          "variantOf": "getPixelColor"
+        },
+        {
+          "type": "getRegionImage",
+          "label": "取区域图片",
+          "fields": [
+            {
+              "key": "regionSource",
+              "label": "区域来源",
+              "type": "select",
+              "options": [
+                {
+                  "value": "region",
+                  "label": "固定区域"
+                },
+                {
+                  "value": "variable",
+                  "label": "变量"
+                },
+                {
+                  "value": "coord",
+                  "label": "单独填写 X1/Y1/X2/Y2"
+                }
+              ],
+              "visibleWhenAll": [],
+              "required": true
+            },
+            {
+              "key": "regionObject",
+              "label": "区域对象",
+              "type": "text",
+              "regionObject": true,
+              "placeholder": "{\"x1\": 100, \"y1\": 200, \"x2\": 299, \"y2\": 259}",
+              "visibleWhenAll": [
+                {
+                  "key": "regionSource",
+                  "in": [
+                    "region",
+                    null
+                  ]
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "regionX1",
+              "label": "X1 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "regionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "regionY1",
+              "label": "Y1 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "regionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "regionX2",
+              "label": "X2 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "regionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "regionY2",
+              "label": "Y2 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "regionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "regionVariable",
+              "label": "区域变量名",
+              "type": "variable",
+              "placeholder": "搜索或选择变量名",
+              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
+              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
+              "visibleWhenAll": [
+                {
+                  "key": "regionSource",
+                  "value": "variable"
+                }
+              ],
+              "required": true
+            }
+          ],
+          "modeSelector": true
+        },
+        {
+          "type": "getRelativeRegionImage",
+          "label": "相对取区域图片",
+          "fields": [
+            {
+              "key": "regionSource",
+              "label": "区域来源",
+              "type": "select",
+              "options": [
+                {
+                  "value": "region",
+                  "label": "固定区域"
+                },
+                {
+                  "value": "variable",
+                  "label": "变量"
+                },
+                {
+                  "value": "coord",
+                  "label": "单独填写 X1/Y1/X2/Y2"
+                }
+              ],
+              "visibleWhenAll": [],
+              "required": true
+            },
+            {
+              "key": "regionObject",
+              "label": "区域对象",
+              "type": "text",
+              "regionObject": true,
+              "placeholder": "{\"x1\": 100, \"y1\": 200, \"x2\": 299, \"y2\": 259}",
+              "visibleWhenAll": [
+                {
+                  "key": "regionSource",
+                  "in": [
+                    "region",
+                    null
+                  ]
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "regionX1",
+              "label": "X1 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "regionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "regionY1",
+              "label": "Y1 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "regionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "regionX2",
+              "label": "X2 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "regionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "regionY2",
+              "label": "Y2 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "regionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "regionVariable",
+              "label": "区域变量名",
+              "type": "variable",
+              "placeholder": "搜索或选择变量名",
+              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
+              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
+              "visibleWhenAll": [
+                {
+                  "key": "regionSource",
+                  "value": "variable"
+                }
+              ],
+              "required": true
+            }
+          ],
+          "variantOf": "getRegionImage"
+        },
+        {
+          "type": "ocrText",
+          "label": "文字识别",
+          "fields": [
+            {
+              "key": "regionSource",
+              "label": "区域来源",
+              "type": "select",
+              "options": [
+                {
+                  "value": "region",
+                  "label": "固定区域"
+                },
+                {
+                  "value": "variable",
+                  "label": "变量"
+                },
+                {
+                  "value": "coord",
+                  "label": "单独填写 X1/Y1/X2/Y2"
+                }
+              ],
+              "visibleWhenAll": [],
+              "required": true
+            },
+            {
+              "key": "regionObject",
+              "label": "区域对象",
+              "type": "text",
+              "regionObject": true,
+              "placeholder": "{\"x1\": 100, \"y1\": 200, \"x2\": 299, \"y2\": 259}",
+              "visibleWhenAll": [
+                {
+                  "key": "regionSource",
+                  "in": [
+                    "region",
+                    null
+                  ]
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "regionX1",
+              "label": "X1 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "regionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "regionY1",
+              "label": "Y1 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "regionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "regionX2",
+              "label": "X2 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "regionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "regionY2",
+              "label": "Y2 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "regionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "regionVariable",
+              "label": "区域变量名",
+              "type": "variable",
+              "placeholder": "搜索或选择变量名",
+              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
+              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
+              "visibleWhenAll": [
+                {
+                  "key": "regionSource",
+                  "value": "variable"
+                }
+              ],
+              "required": true
+            }
+          ],
+          "modeSelector": true
+        },
+        {
+          "type": "ocrRelativeText",
+          "label": "相对文字识别",
+          "fields": [
+            {
+              "key": "regionSource",
+              "label": "区域来源",
+              "type": "select",
+              "options": [
+                {
+                  "value": "region",
+                  "label": "固定区域"
+                },
+                {
+                  "value": "variable",
+                  "label": "变量"
+                },
+                {
+                  "value": "coord",
+                  "label": "单独填写 X1/Y1/X2/Y2"
+                }
+              ],
+              "visibleWhenAll": [],
+              "required": true
+            },
+            {
+              "key": "regionObject",
+              "label": "区域对象",
+              "type": "text",
+              "regionObject": true,
+              "placeholder": "{\"x1\": 100, \"y1\": 200, \"x2\": 299, \"y2\": 259}",
+              "visibleWhenAll": [
+                {
+                  "key": "regionSource",
+                  "in": [
+                    "region",
+                    null
+                  ]
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "regionX1",
+              "label": "X1 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "regionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "regionY1",
+              "label": "Y1 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "regionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "regionX2",
+              "label": "X2 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "regionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "regionY2",
+              "label": "Y2 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "regionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "regionVariable",
+              "label": "区域变量名",
+              "type": "variable",
+              "placeholder": "搜索或选择变量名",
+              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
+              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
+              "visibleWhenAll": [
+                {
+                  "key": "regionSource",
+                  "value": "variable"
+                }
+              ],
+              "required": true
+            }
+          ],
+          "variantOf": "ocrText"
+        },
+        {
+          "type": "findImageLocation",
+          "label": "搜索图片位置",
+          "fields": [
+            {
+              "key": "imageSource",
+              "label": "图片来源",
+              "type": "select",
+              "options": [
+                {
+                  "value": "literal",
+                  "label": "固定值（图片对象）"
+                },
+                {
+                  "value": "variable",
+                  "label": "变量"
+                }
+              ],
+              "visibleWhenAll": [],
+              "required": true
+            },
+            {
+              "key": "image",
+              "label": "预期图片",
+              "type": "image",
+              "placeholder": "选择当前脚本图片，或粘贴图片对象 {\"imgName\": \"img_xxx.png\"}",
+              "required": true,
+              "visibleWhenAll": [
+                {
+                  "key": "imageSource",
+                  "in": [
+                    "literal",
+                    null
+                  ]
+                }
+              ]
+            },
+            {
+              "key": "imageVariable",
+              "label": "预期图片变量名",
+              "type": "variable",
+              "placeholder": "搜索或选择变量名",
+              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
+              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
+              "visibleWhenAll": [
+                {
+                  "key": "imageSource",
+                  "value": "variable"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "regionSource",
+              "label": "区域来源",
+              "type": "select",
+              "options": [
+                {
+                  "value": "region",
+                  "label": "固定区域"
+                },
+                {
+                  "value": "variable",
+                  "label": "变量"
+                },
+                {
+                  "value": "coord",
+                  "label": "单独填写 X1/Y1/X2/Y2"
+                }
+              ],
+              "visibleWhenAll": [],
+              "required": true
+            },
+            {
+              "key": "regionObject",
+              "label": "区域对象",
+              "type": "text",
+              "regionObject": true,
+              "placeholder": "{\"x1\": 100, \"y1\": 200, \"x2\": 299, \"y2\": 259}",
+              "visibleWhenAll": [
+                {
+                  "key": "regionSource",
+                  "in": [
+                    "region",
+                    null
+                  ]
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "regionX1",
+              "label": "X1 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "regionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "regionY1",
+              "label": "Y1 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "regionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "regionX2",
+              "label": "X2 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "regionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "regionY2",
+              "label": "Y2 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "regionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "regionVariable",
+              "label": "区域变量名",
+              "type": "variable",
+              "placeholder": "搜索或选择变量名",
+              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
+              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
+              "visibleWhenAll": [
+                {
+                  "key": "regionSource",
+                  "value": "variable"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "threshold",
+              "label": "相似度阈值（0-100）",
+              "type": "number",
+              "min": 0,
+              "max": 100,
+              "precision": 0,
+              "visibleWhenAll": [],
+              "required": true
+            },
+            {
+              "key": "position",
+              "label": "返回位置",
+              "type": "select",
+              "options": [
+                {
+                  "value": "topLeft",
+                  "label": "左上角坐标"
+                },
+                {
+                  "value": "center",
+                  "label": "中心坐标"
+                }
+              ],
+              "visibleWhenAll": [],
+              "required": true
+            }
+          ],
+          "modeSelector": true
+        },
+        {
+          "type": "findRelativeImageLocation",
+          "label": "相对搜索图片位置",
+          "fields": [
+            {
+              "key": "imageSource",
+              "label": "图片来源",
+              "type": "select",
+              "options": [
+                {
+                  "value": "literal",
+                  "label": "固定值（图片对象）"
+                },
+                {
+                  "value": "variable",
+                  "label": "变量"
+                }
+              ],
+              "visibleWhenAll": [],
+              "required": true
+            },
+            {
+              "key": "image",
+              "label": "预期图片",
+              "type": "image",
+              "placeholder": "选择当前脚本图片，或粘贴图片对象 {\"imgName\": \"img_xxx.png\"}",
+              "required": true,
+              "visibleWhenAll": [
+                {
+                  "key": "imageSource",
+                  "in": [
+                    "literal",
+                    null
+                  ]
+                }
+              ]
+            },
+            {
+              "key": "imageVariable",
+              "label": "预期图片变量名",
+              "type": "variable",
+              "placeholder": "搜索或选择变量名",
+              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
+              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
+              "visibleWhenAll": [
+                {
+                  "key": "imageSource",
+                  "value": "variable"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "regionSource",
+              "label": "区域来源",
+              "type": "select",
+              "options": [
+                {
+                  "value": "region",
+                  "label": "固定区域"
+                },
+                {
+                  "value": "variable",
+                  "label": "变量"
+                },
+                {
+                  "value": "coord",
+                  "label": "单独填写 X1/Y1/X2/Y2"
+                }
+              ],
+              "visibleWhenAll": [],
+              "required": true
+            },
+            {
+              "key": "regionObject",
+              "label": "区域对象",
+              "type": "text",
+              "regionObject": true,
+              "placeholder": "{\"x1\": 100, \"y1\": 200, \"x2\": 299, \"y2\": 259}",
+              "visibleWhenAll": [
+                {
+                  "key": "regionSource",
+                  "in": [
+                    "region",
+                    null
+                  ]
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "regionX1",
+              "label": "X1 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "regionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "regionY1",
+              "label": "Y1 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "regionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "regionX2",
+              "label": "X2 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "regionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "regionY2",
+              "label": "Y2 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "regionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "regionVariable",
+              "label": "区域变量名",
+              "type": "variable",
+              "placeholder": "搜索或选择变量名",
+              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
+              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
+              "visibleWhenAll": [
+                {
+                  "key": "regionSource",
+                  "value": "variable"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "threshold",
+              "label": "相似度阈值（0-100）",
+              "type": "number",
+              "min": 0,
+              "max": 100,
+              "precision": 0,
+              "visibleWhenAll": [],
+              "required": true
+            },
+            {
+              "key": "position",
+              "label": "返回位置",
+              "type": "select",
+              "options": [
+                {
+                  "value": "topLeft",
+                  "label": "左上角坐标"
+                },
+                {
+                  "value": "center",
+                  "label": "中心坐标"
+                }
+              ],
+              "visibleWhenAll": [],
+              "required": true
+            }
+          ],
+          "variantOf": "findImageLocation"
         }
       ]
     },
@@ -572,7 +1526,7 @@
                 },
                 {
                   "value": "object",
-                  "label": "对象"
+                  "label": "坐标对象"
                 }
               ],
               "required": true
@@ -637,133 +1591,7 @@
               "required": true
             }
           ],
-          "hint": "为整个脚本统一设置窗口基点（目标窗口可见外框左上角的屏幕坐标），供「相对基点移动鼠标」和「相对取点颜色」作为坐标原点：实际位置 = 窗口基点 + 窗口内坐标。支持单独填写 X/Y、变量或对象（可直接粘贴「窗口基点坐标对象」或 getWindowBase 的结果），坐标必须为整数。未设置时执行相对基点移动或相对取点颜色会报错中止。该设置无记忆，每次运行脚本默认未设置，需在脚本内设置一次。"
-        },
-        {
-          "type": "getPixelColor",
-          "label": "取点颜色",
-          "fields": [
-            {
-              "key": "coordSource",
-              "label": "取色坐标来源",
-              "type": "select",
-              "options": [
-                {
-                  "value": "literal",
-                  "label": "固定坐标"
-                },
-                {
-                  "value": "variable",
-                  "label": "变量"
-                }
-              ],
-              "visibleWhenAll": [],
-              "required": true
-            },
-            {
-              "key": "coordX",
-              "label": "X 坐标",
-              "type": "number",
-              "visibleWhenAll": [
-                {
-                  "key": "coordSource",
-                  "value": "literal"
-                }
-              ],
-              "required": true
-            },
-            {
-              "key": "coordY",
-              "label": "Y 坐标",
-              "type": "number",
-              "visibleWhenAll": [
-                {
-                  "key": "coordSource",
-                  "value": "literal"
-                }
-              ],
-              "required": true
-            },
-            {
-              "key": "coordVariable",
-              "label": "变量名",
-              "type": "variable",
-              "placeholder": "搜索或选择变量名",
-              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
-              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
-              "visibleWhenAll": [
-                {
-                  "key": "coordSource",
-                  "value": "variable"
-                }
-              ],
-              "required": true
-            }
-          ],
-          "modeSelector": true
-        },
-        {
-          "type": "getRelativePixelColor",
-          "label": "相对取点颜色",
-          "fields": [
-            {
-              "key": "coordSource",
-              "label": "取色坐标来源",
-              "type": "select",
-              "options": [
-                {
-                  "value": "literal",
-                  "label": "固定坐标"
-                },
-                {
-                  "value": "variable",
-                  "label": "变量"
-                }
-              ],
-              "visibleWhenAll": [],
-              "required": true
-            },
-            {
-              "key": "coordX",
-              "label": "X 坐标",
-              "type": "number",
-              "visibleWhenAll": [
-                {
-                  "key": "coordSource",
-                  "value": "literal"
-                }
-              ],
-              "required": true
-            },
-            {
-              "key": "coordY",
-              "label": "Y 坐标",
-              "type": "number",
-              "visibleWhenAll": [
-                {
-                  "key": "coordSource",
-                  "value": "literal"
-                }
-              ],
-              "required": true
-            },
-            {
-              "key": "coordVariable",
-              "label": "变量名",
-              "type": "variable",
-              "placeholder": "搜索或选择变量名",
-              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
-              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
-              "visibleWhenAll": [
-                {
-                  "key": "coordSource",
-                  "value": "variable"
-                }
-              ],
-              "required": true
-            }
-          ],
-          "variantOf": "getPixelColor"
+          "hint": "为整个脚本统一设置窗口基点（目标窗口可见外框左上角的屏幕坐标），供「相对基点移动鼠标」「相对取点颜色」「相对取区域图片」「相对文字识别」「相对搜索图片位置」作为坐标原点：实际位置 = 窗口基点 + 窗口内坐标。支持单独填写 X/Y、变量或对象（可直接粘贴「窗口基点坐标对象」或 getWindowBase 的结果），坐标必须为整数。未设置时执行相对类命令会报错中止。该设置无记忆，每次运行脚本默认未设置，需在脚本内设置一次。"
         },
         {
           "type": "setMouseButtonDelay",
@@ -1107,6 +1935,30 @@
                   "label": "相对取点颜色"
                 },
                 {
+                  "value": "getRegionImage",
+                  "label": "取区域图片"
+                },
+                {
+                  "value": "getRelativeRegionImage",
+                  "label": "相对取区域图片"
+                },
+                {
+                  "value": "ocrText",
+                  "label": "文字识别"
+                },
+                {
+                  "value": "ocrRelativeText",
+                  "label": "相对文字识别"
+                },
+                {
+                  "value": "findImageLocation",
+                  "label": "搜索图片位置"
+                },
+                {
+                  "value": "findRelativeImageLocation",
+                  "label": "相对搜索图片位置"
+                },
+                {
                   "value": "isScriptExists",
                   "label": "查询脚本是否存在"
                 },
@@ -1260,6 +2112,350 @@
                 {
                   "key": "coordSource",
                   "value": "variable"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "regionSource",
+              "label": "区域来源",
+              "type": "select",
+              "options": [
+                {
+                  "value": "region",
+                  "label": "固定区域"
+                },
+                {
+                  "value": "variable",
+                  "label": "变量"
+                },
+                {
+                  "value": "coord",
+                  "label": "单独填写 X1/Y1/X2/Y2"
+                }
+              ],
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "regionObject",
+              "label": "区域对象",
+              "type": "text",
+              "regionObject": true,
+              "placeholder": "{\"x1\": 100, \"y1\": 200, \"x2\": 299, \"y2\": 259}",
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "regionSource",
+                  "in": [
+                    "region",
+                    null
+                  ]
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "regionX1",
+              "label": "X1 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "regionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "regionY1",
+              "label": "Y1 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "regionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "regionX2",
+              "label": "X2 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "regionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "regionY2",
+              "label": "Y2 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "regionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "regionVariable",
+              "label": "区域变量名",
+              "type": "variable",
+              "placeholder": "搜索或选择变量名",
+              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
+              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "regionSource",
+                  "value": "variable"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "imageSource",
+              "label": "图片来源",
+              "type": "select",
+              "options": [
+                {
+                  "value": "literal",
+                  "label": "固定值（图片对象）"
+                },
+                {
+                  "value": "variable",
+                  "label": "变量"
+                }
+              ],
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "in": [
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "image",
+              "label": "预期图片",
+              "type": "image",
+              "placeholder": "选择当前脚本图片，或粘贴图片对象 {\"imgName\": \"img_xxx.png\"}",
+              "required": true,
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "in": [
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "imageSource",
+                  "in": [
+                    "literal",
+                    null
+                  ]
+                }
+              ]
+            },
+            {
+              "key": "imageVariable",
+              "label": "预期图片变量名",
+              "type": "variable",
+              "placeholder": "搜索或选择变量名",
+              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
+              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "in": [
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "imageSource",
+                  "value": "variable"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "threshold",
+              "label": "相似度阈值（0-100）",
+              "type": "number",
+              "min": 0,
+              "max": 100,
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "in": [
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "position",
+              "label": "返回位置",
+              "type": "select",
+              "options": [
+                {
+                  "value": "topLeft",
+                  "label": "左上角坐标"
+                },
+                {
+                  "value": "center",
+                  "label": "中心坐标"
+                }
+              ],
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "in": [
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
                 }
               ],
               "required": true
@@ -1421,6 +2617,30 @@
                   "label": "相对取点颜色"
                 },
                 {
+                  "value": "getRegionImage",
+                  "label": "取区域图片"
+                },
+                {
+                  "value": "getRelativeRegionImage",
+                  "label": "相对取区域图片"
+                },
+                {
+                  "value": "ocrText",
+                  "label": "文字识别"
+                },
+                {
+                  "value": "ocrRelativeText",
+                  "label": "相对文字识别"
+                },
+                {
+                  "value": "findImageLocation",
+                  "label": "搜索图片位置"
+                },
+                {
+                  "value": "findRelativeImageLocation",
+                  "label": "相对搜索图片位置"
+                },
+                {
                   "value": "isScriptExists",
                   "label": "查询脚本是否存在"
                 },
@@ -1574,6 +2794,350 @@
                 {
                   "key": "coordSource",
                   "value": "variable"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "regionSource",
+              "label": "区域来源",
+              "type": "select",
+              "options": [
+                {
+                  "value": "region",
+                  "label": "固定区域"
+                },
+                {
+                  "value": "variable",
+                  "label": "变量"
+                },
+                {
+                  "value": "coord",
+                  "label": "单独填写 X1/Y1/X2/Y2"
+                }
+              ],
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "regionObject",
+              "label": "区域对象",
+              "type": "text",
+              "regionObject": true,
+              "placeholder": "{\"x1\": 100, \"y1\": 200, \"x2\": 299, \"y2\": 259}",
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "regionSource",
+                  "in": [
+                    "region",
+                    null
+                  ]
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "regionX1",
+              "label": "X1 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "regionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "regionY1",
+              "label": "Y1 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "regionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "regionX2",
+              "label": "X2 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "regionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "regionY2",
+              "label": "Y2 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "regionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "regionVariable",
+              "label": "区域变量名",
+              "type": "variable",
+              "placeholder": "搜索或选择变量名",
+              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
+              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "regionSource",
+                  "value": "variable"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "imageSource",
+              "label": "图片来源",
+              "type": "select",
+              "options": [
+                {
+                  "value": "literal",
+                  "label": "固定值（图片对象）"
+                },
+                {
+                  "value": "variable",
+                  "label": "变量"
+                }
+              ],
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "in": [
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "image",
+              "label": "预期图片",
+              "type": "image",
+              "placeholder": "选择当前脚本图片，或粘贴图片对象 {\"imgName\": \"img_xxx.png\"}",
+              "required": true,
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "in": [
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "imageSource",
+                  "in": [
+                    "literal",
+                    null
+                  ]
+                }
+              ]
+            },
+            {
+              "key": "imageVariable",
+              "label": "预期图片变量名",
+              "type": "variable",
+              "placeholder": "搜索或选择变量名",
+              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
+              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "in": [
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "imageSource",
+                  "value": "variable"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "threshold",
+              "label": "相似度阈值（0-100）",
+              "type": "number",
+              "min": 0,
+              "max": 100,
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "in": [
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "position",
+              "label": "返回位置",
+              "type": "select",
+              "options": [
+                {
+                  "value": "topLeft",
+                  "label": "左上角坐标"
+                },
+                {
+                  "value": "center",
+                  "label": "中心坐标"
+                }
+              ],
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "in": [
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
                 }
               ],
               "required": true
@@ -1752,6 +3316,30 @@
                   "label": "相对取点颜色"
                 },
                 {
+                  "value": "getRegionImage",
+                  "label": "取区域图片"
+                },
+                {
+                  "value": "getRelativeRegionImage",
+                  "label": "相对取区域图片"
+                },
+                {
+                  "value": "ocrText",
+                  "label": "文字识别"
+                },
+                {
+                  "value": "ocrRelativeText",
+                  "label": "相对文字识别"
+                },
+                {
+                  "value": "findImageLocation",
+                  "label": "搜索图片位置"
+                },
+                {
+                  "value": "findRelativeImageLocation",
+                  "label": "相对搜索图片位置"
+                },
+                {
                   "value": "isScriptExists",
                   "label": "查询脚本是否存在"
                 },
@@ -1913,6 +3501,362 @@
               "column": "left"
             },
             {
+              "key": "leftRegionSource",
+              "label": "区域来源",
+              "type": "select",
+              "options": [
+                {
+                  "value": "region",
+                  "label": "固定区域"
+                },
+                {
+                  "value": "variable",
+                  "label": "变量"
+                },
+                {
+                  "value": "coord",
+                  "label": "单独填写 X1/Y1/X2/Y2"
+                }
+              ],
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftRegionObject",
+              "label": "区域对象",
+              "type": "text",
+              "regionObject": true,
+              "placeholder": "{\"x1\": 100, \"y1\": 200, \"x2\": 299, \"y2\": 259}",
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "leftRegionSource",
+                  "in": [
+                    "region",
+                    null
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftRegionX1",
+              "label": "X1 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "leftRegionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftRegionY1",
+              "label": "Y1 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "leftRegionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftRegionX2",
+              "label": "X2 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "leftRegionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftRegionY2",
+              "label": "Y2 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "leftRegionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftRegionVariable",
+              "label": "区域变量名",
+              "type": "variable",
+              "placeholder": "搜索或选择变量名",
+              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
+              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "leftRegionSource",
+                  "value": "variable"
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftImageSource",
+              "label": "图片来源",
+              "type": "select",
+              "options": [
+                {
+                  "value": "literal",
+                  "label": "固定值（图片对象）"
+                },
+                {
+                  "value": "variable",
+                  "label": "变量"
+                }
+              ],
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "in": [
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftImage",
+              "label": "预期图片",
+              "type": "image",
+              "placeholder": "选择当前脚本图片，或粘贴图片对象 {\"imgName\": \"img_xxx.png\"}",
+              "required": true,
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "in": [
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "leftImageSource",
+                  "in": [
+                    "literal",
+                    null
+                  ]
+                }
+              ],
+              "column": "left"
+            },
+            {
+              "key": "leftImageVariable",
+              "label": "预期图片变量名",
+              "type": "variable",
+              "placeholder": "搜索或选择变量名",
+              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
+              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "in": [
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "leftImageSource",
+                  "value": "variable"
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftThreshold",
+              "label": "相似度阈值（0-100）",
+              "type": "number",
+              "min": 0,
+              "max": 100,
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "in": [
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftPosition",
+              "label": "返回位置",
+              "type": "select",
+              "options": [
+                {
+                  "value": "topLeft",
+                  "label": "左上角坐标"
+                },
+                {
+                  "value": "center",
+                  "label": "中心坐标"
+                }
+              ],
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "in": [
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
               "key": "leftScriptId",
               "label": "要查询的脚本",
               "type": "scriptSelect",
@@ -1985,6 +3929,22 @@
                   "label": "颜色不似"
                 },
                 {
+                  "value": "imageEquals",
+                  "label": "图片相等"
+                },
+                {
+                  "value": "imageNotEquals",
+                  "label": "图片不等"
+                },
+                {
+                  "value": "imageSimilar",
+                  "label": "图片相似"
+                },
+                {
+                  "value": "imageNotSimilar",
+                  "label": "图片不似"
+                },
+                {
                   "value": "pointEquals",
                   "label": "坐标相等"
                 },
@@ -2034,6 +3994,25 @@
                   "in": [
                     "colorSimilar",
                     "colorNotSimilar"
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "operator"
+            },
+            {
+              "key": "imageThreshold",
+              "label": "图片相似阈值（0-100）",
+              "type": "number",
+              "min": 0,
+              "max": 100,
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "operator",
+                  "in": [
+                    "imageSimilar",
+                    "imageNotSimilar"
                   ]
                 }
               ],
@@ -2152,6 +4131,30 @@
                 {
                   "value": "getRelativePixelColor",
                   "label": "相对取点颜色"
+                },
+                {
+                  "value": "getRegionImage",
+                  "label": "取区域图片"
+                },
+                {
+                  "value": "getRelativeRegionImage",
+                  "label": "相对取区域图片"
+                },
+                {
+                  "value": "ocrText",
+                  "label": "文字识别"
+                },
+                {
+                  "value": "ocrRelativeText",
+                  "label": "相对文字识别"
+                },
+                {
+                  "value": "findImageLocation",
+                  "label": "搜索图片位置"
+                },
+                {
+                  "value": "findRelativeImageLocation",
+                  "label": "相对搜索图片位置"
                 },
                 {
                   "value": "isScriptExists",
@@ -2358,6 +4361,446 @@
                 {
                   "key": "rightCoordSource",
                   "value": "variable"
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightRegionSource",
+              "label": "区域来源",
+              "type": "select",
+              "options": [
+                {
+                  "value": "region",
+                  "label": "固定区域"
+                },
+                {
+                  "value": "variable",
+                  "label": "变量"
+                },
+                {
+                  "value": "coord",
+                  "label": "单独填写 X1/Y1/X2/Y2"
+                }
+              ],
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "rightCommand",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightRegionObject",
+              "label": "区域对象",
+              "type": "text",
+              "regionObject": true,
+              "placeholder": "{\"x1\": 100, \"y1\": 200, \"x2\": 299, \"y2\": 259}",
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "rightCommand",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                },
+                {
+                  "key": "rightRegionSource",
+                  "in": [
+                    "region",
+                    null
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightRegionX1",
+              "label": "X1 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "rightCommand",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                },
+                {
+                  "key": "rightRegionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightRegionY1",
+              "label": "Y1 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "rightCommand",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                },
+                {
+                  "key": "rightRegionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightRegionX2",
+              "label": "X2 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "rightCommand",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                },
+                {
+                  "key": "rightRegionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightRegionY2",
+              "label": "Y2 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "rightCommand",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                },
+                {
+                  "key": "rightRegionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightRegionVariable",
+              "label": "区域变量名",
+              "type": "variable",
+              "placeholder": "搜索或选择变量名",
+              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
+              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "rightCommand",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                },
+                {
+                  "key": "rightRegionSource",
+                  "value": "variable"
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightImageSource",
+              "label": "图片来源",
+              "type": "select",
+              "options": [
+                {
+                  "value": "literal",
+                  "label": "固定值（图片对象）"
+                },
+                {
+                  "value": "variable",
+                  "label": "变量"
+                }
+              ],
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "rightCommand",
+                  "in": [
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightImage",
+              "label": "预期图片",
+              "type": "image",
+              "placeholder": "选择当前脚本图片，或粘贴图片对象 {\"imgName\": \"img_xxx.png\"}",
+              "required": true,
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "rightCommand",
+                  "in": [
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                },
+                {
+                  "key": "rightImageSource",
+                  "in": [
+                    "literal",
+                    null
+                  ]
+                }
+              ],
+              "column": "right"
+            },
+            {
+              "key": "rightImageVariable",
+              "label": "预期图片变量名",
+              "type": "variable",
+              "placeholder": "搜索或选择变量名",
+              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
+              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "rightCommand",
+                  "in": [
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                },
+                {
+                  "key": "rightImageSource",
+                  "value": "variable"
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightThreshold",
+              "label": "相似度阈值（0-100）",
+              "type": "number",
+              "min": 0,
+              "max": 100,
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "rightCommand",
+                  "in": [
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightPosition",
+              "label": "返回位置",
+              "type": "select",
+              "options": [
+                {
+                  "value": "topLeft",
+                  "label": "左上角坐标"
+                },
+                {
+                  "value": "center",
+                  "label": "中心坐标"
+                }
+              ],
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "rightCommand",
+                  "in": [
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
                 }
               ],
               "required": true,
@@ -2510,6 +4953,30 @@
                   "label": "相对取点颜色"
                 },
                 {
+                  "value": "getRegionImage",
+                  "label": "取区域图片"
+                },
+                {
+                  "value": "getRelativeRegionImage",
+                  "label": "相对取区域图片"
+                },
+                {
+                  "value": "ocrText",
+                  "label": "文字识别"
+                },
+                {
+                  "value": "ocrRelativeText",
+                  "label": "相对文字识别"
+                },
+                {
+                  "value": "findImageLocation",
+                  "label": "搜索图片位置"
+                },
+                {
+                  "value": "findRelativeImageLocation",
+                  "label": "相对搜索图片位置"
+                },
+                {
                   "value": "isScriptExists",
                   "label": "查询脚本是否存在"
                 },
@@ -2671,6 +5138,362 @@
               "column": "left"
             },
             {
+              "key": "leftRegionSource",
+              "label": "区域来源",
+              "type": "select",
+              "options": [
+                {
+                  "value": "region",
+                  "label": "固定区域"
+                },
+                {
+                  "value": "variable",
+                  "label": "变量"
+                },
+                {
+                  "value": "coord",
+                  "label": "单独填写 X1/Y1/X2/Y2"
+                }
+              ],
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftRegionObject",
+              "label": "区域对象",
+              "type": "text",
+              "regionObject": true,
+              "placeholder": "{\"x1\": 100, \"y1\": 200, \"x2\": 299, \"y2\": 259}",
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "leftRegionSource",
+                  "in": [
+                    "region",
+                    null
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftRegionX1",
+              "label": "X1 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "leftRegionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftRegionY1",
+              "label": "Y1 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "leftRegionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftRegionX2",
+              "label": "X2 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "leftRegionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftRegionY2",
+              "label": "Y2 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "leftRegionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftRegionVariable",
+              "label": "区域变量名",
+              "type": "variable",
+              "placeholder": "搜索或选择变量名",
+              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
+              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "leftRegionSource",
+                  "value": "variable"
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftImageSource",
+              "label": "图片来源",
+              "type": "select",
+              "options": [
+                {
+                  "value": "literal",
+                  "label": "固定值（图片对象）"
+                },
+                {
+                  "value": "variable",
+                  "label": "变量"
+                }
+              ],
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "in": [
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftImage",
+              "label": "预期图片",
+              "type": "image",
+              "placeholder": "选择当前脚本图片，或粘贴图片对象 {\"imgName\": \"img_xxx.png\"}",
+              "required": true,
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "in": [
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "leftImageSource",
+                  "in": [
+                    "literal",
+                    null
+                  ]
+                }
+              ],
+              "column": "left"
+            },
+            {
+              "key": "leftImageVariable",
+              "label": "预期图片变量名",
+              "type": "variable",
+              "placeholder": "搜索或选择变量名",
+              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
+              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "in": [
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "leftImageSource",
+                  "value": "variable"
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftThreshold",
+              "label": "相似度阈值（0-100）",
+              "type": "number",
+              "min": 0,
+              "max": 100,
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "in": [
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftPosition",
+              "label": "返回位置",
+              "type": "select",
+              "options": [
+                {
+                  "value": "topLeft",
+                  "label": "左上角坐标"
+                },
+                {
+                  "value": "center",
+                  "label": "中心坐标"
+                }
+              ],
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "in": [
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
               "key": "leftScriptId",
               "label": "要查询的脚本",
               "type": "scriptSelect",
@@ -2743,6 +5566,22 @@
                   "label": "颜色不似"
                 },
                 {
+                  "value": "imageEquals",
+                  "label": "图片相等"
+                },
+                {
+                  "value": "imageNotEquals",
+                  "label": "图片不等"
+                },
+                {
+                  "value": "imageSimilar",
+                  "label": "图片相似"
+                },
+                {
+                  "value": "imageNotSimilar",
+                  "label": "图片不似"
+                },
+                {
                   "value": "pointEquals",
                   "label": "坐标相等"
                 },
@@ -2792,6 +5631,25 @@
                   "in": [
                     "colorSimilar",
                     "colorNotSimilar"
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "operator"
+            },
+            {
+              "key": "imageThreshold",
+              "label": "图片相似阈值（0-100）",
+              "type": "number",
+              "min": 0,
+              "max": 100,
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "operator",
+                  "in": [
+                    "imageSimilar",
+                    "imageNotSimilar"
                   ]
                 }
               ],
@@ -2910,6 +5768,30 @@
                 {
                   "value": "getRelativePixelColor",
                   "label": "相对取点颜色"
+                },
+                {
+                  "value": "getRegionImage",
+                  "label": "取区域图片"
+                },
+                {
+                  "value": "getRelativeRegionImage",
+                  "label": "相对取区域图片"
+                },
+                {
+                  "value": "ocrText",
+                  "label": "文字识别"
+                },
+                {
+                  "value": "ocrRelativeText",
+                  "label": "相对文字识别"
+                },
+                {
+                  "value": "findImageLocation",
+                  "label": "搜索图片位置"
+                },
+                {
+                  "value": "findRelativeImageLocation",
+                  "label": "相对搜索图片位置"
                 },
                 {
                   "value": "isScriptExists",
@@ -3122,6 +6004,446 @@
               "column": "right"
             },
             {
+              "key": "rightRegionSource",
+              "label": "区域来源",
+              "type": "select",
+              "options": [
+                {
+                  "value": "region",
+                  "label": "固定区域"
+                },
+                {
+                  "value": "variable",
+                  "label": "变量"
+                },
+                {
+                  "value": "coord",
+                  "label": "单独填写 X1/Y1/X2/Y2"
+                }
+              ],
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "rightCommand",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightRegionObject",
+              "label": "区域对象",
+              "type": "text",
+              "regionObject": true,
+              "placeholder": "{\"x1\": 100, \"y1\": 200, \"x2\": 299, \"y2\": 259}",
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "rightCommand",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                },
+                {
+                  "key": "rightRegionSource",
+                  "in": [
+                    "region",
+                    null
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightRegionX1",
+              "label": "X1 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "rightCommand",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                },
+                {
+                  "key": "rightRegionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightRegionY1",
+              "label": "Y1 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "rightCommand",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                },
+                {
+                  "key": "rightRegionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightRegionX2",
+              "label": "X2 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "rightCommand",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                },
+                {
+                  "key": "rightRegionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightRegionY2",
+              "label": "Y2 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "rightCommand",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                },
+                {
+                  "key": "rightRegionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightRegionVariable",
+              "label": "区域变量名",
+              "type": "variable",
+              "placeholder": "搜索或选择变量名",
+              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
+              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "rightCommand",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                },
+                {
+                  "key": "rightRegionSource",
+                  "value": "variable"
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightImageSource",
+              "label": "图片来源",
+              "type": "select",
+              "options": [
+                {
+                  "value": "literal",
+                  "label": "固定值（图片对象）"
+                },
+                {
+                  "value": "variable",
+                  "label": "变量"
+                }
+              ],
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "rightCommand",
+                  "in": [
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightImage",
+              "label": "预期图片",
+              "type": "image",
+              "placeholder": "选择当前脚本图片，或粘贴图片对象 {\"imgName\": \"img_xxx.png\"}",
+              "required": true,
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "rightCommand",
+                  "in": [
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                },
+                {
+                  "key": "rightImageSource",
+                  "in": [
+                    "literal",
+                    null
+                  ]
+                }
+              ],
+              "column": "right"
+            },
+            {
+              "key": "rightImageVariable",
+              "label": "预期图片变量名",
+              "type": "variable",
+              "placeholder": "搜索或选择变量名",
+              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
+              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "rightCommand",
+                  "in": [
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                },
+                {
+                  "key": "rightImageSource",
+                  "value": "variable"
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightThreshold",
+              "label": "相似度阈值（0-100）",
+              "type": "number",
+              "min": 0,
+              "max": 100,
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "rightCommand",
+                  "in": [
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightPosition",
+              "label": "返回位置",
+              "type": "select",
+              "options": [
+                {
+                  "value": "topLeft",
+                  "label": "左上角坐标"
+                },
+                {
+                  "value": "center",
+                  "label": "中心坐标"
+                }
+              ],
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "rightCommand",
+                  "in": [
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
               "key": "rightScriptId",
               "label": "要查询的脚本",
               "type": "scriptSelect",
@@ -3263,6 +6585,30 @@
                 {
                   "value": "getRelativePixelColor",
                   "label": "相对取点颜色"
+                },
+                {
+                  "value": "getRegionImage",
+                  "label": "取区域图片"
+                },
+                {
+                  "value": "getRelativeRegionImage",
+                  "label": "相对取区域图片"
+                },
+                {
+                  "value": "ocrText",
+                  "label": "文字识别"
+                },
+                {
+                  "value": "ocrRelativeText",
+                  "label": "相对文字识别"
+                },
+                {
+                  "value": "findImageLocation",
+                  "label": "搜索图片位置"
+                },
+                {
+                  "value": "findRelativeImageLocation",
+                  "label": "相对搜索图片位置"
                 },
                 {
                   "value": "isScriptExists",
@@ -3419,6 +6765,350 @@
               "required": true
             },
             {
+              "key": "expressionRegionSource",
+              "label": "区域来源",
+              "type": "select",
+              "options": [
+                {
+                  "value": "region",
+                  "label": "固定区域"
+                },
+                {
+                  "value": "variable",
+                  "label": "变量"
+                },
+                {
+                  "value": "coord",
+                  "label": "单独填写 X1/Y1/X2/Y2"
+                }
+              ],
+              "visibleWhenAll": [
+                {
+                  "key": "expressionSource",
+                  "value": "command"
+                },
+                {
+                  "key": "expressionCommand",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "expressionRegionObject",
+              "label": "区域对象",
+              "type": "text",
+              "regionObject": true,
+              "placeholder": "{\"x1\": 100, \"y1\": 200, \"x2\": 299, \"y2\": 259}",
+              "visibleWhenAll": [
+                {
+                  "key": "expressionSource",
+                  "value": "command"
+                },
+                {
+                  "key": "expressionCommand",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "expressionRegionSource",
+                  "in": [
+                    "region",
+                    null
+                  ]
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "expressionRegionX1",
+              "label": "X1 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "expressionSource",
+                  "value": "command"
+                },
+                {
+                  "key": "expressionCommand",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "expressionRegionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "expressionRegionY1",
+              "label": "Y1 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "expressionSource",
+                  "value": "command"
+                },
+                {
+                  "key": "expressionCommand",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "expressionRegionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "expressionRegionX2",
+              "label": "X2 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "expressionSource",
+                  "value": "command"
+                },
+                {
+                  "key": "expressionCommand",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "expressionRegionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "expressionRegionY2",
+              "label": "Y2 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "expressionSource",
+                  "value": "command"
+                },
+                {
+                  "key": "expressionCommand",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "expressionRegionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "expressionRegionVariable",
+              "label": "区域变量名",
+              "type": "variable",
+              "placeholder": "搜索或选择变量名",
+              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
+              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
+              "visibleWhenAll": [
+                {
+                  "key": "expressionSource",
+                  "value": "command"
+                },
+                {
+                  "key": "expressionCommand",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "expressionRegionSource",
+                  "value": "variable"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "expressionImageSource",
+              "label": "图片来源",
+              "type": "select",
+              "options": [
+                {
+                  "value": "literal",
+                  "label": "固定值（图片对象）"
+                },
+                {
+                  "value": "variable",
+                  "label": "变量"
+                }
+              ],
+              "visibleWhenAll": [
+                {
+                  "key": "expressionSource",
+                  "value": "command"
+                },
+                {
+                  "key": "expressionCommand",
+                  "in": [
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "expressionImage",
+              "label": "预期图片",
+              "type": "image",
+              "placeholder": "选择当前脚本图片，或粘贴图片对象 {\"imgName\": \"img_xxx.png\"}",
+              "required": true,
+              "visibleWhenAll": [
+                {
+                  "key": "expressionSource",
+                  "value": "command"
+                },
+                {
+                  "key": "expressionCommand",
+                  "in": [
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "expressionImageSource",
+                  "in": [
+                    "literal",
+                    null
+                  ]
+                }
+              ]
+            },
+            {
+              "key": "expressionImageVariable",
+              "label": "预期图片变量名",
+              "type": "variable",
+              "placeholder": "搜索或选择变量名",
+              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
+              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
+              "visibleWhenAll": [
+                {
+                  "key": "expressionSource",
+                  "value": "command"
+                },
+                {
+                  "key": "expressionCommand",
+                  "in": [
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "expressionImageSource",
+                  "value": "variable"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "expressionThreshold",
+              "label": "相似度阈值（0-100）",
+              "type": "number",
+              "min": 0,
+              "max": 100,
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "expressionSource",
+                  "value": "command"
+                },
+                {
+                  "key": "expressionCommand",
+                  "in": [
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "expressionPosition",
+              "label": "返回位置",
+              "type": "select",
+              "options": [
+                {
+                  "value": "topLeft",
+                  "label": "左上角坐标"
+                },
+                {
+                  "value": "center",
+                  "label": "中心坐标"
+                }
+              ],
+              "visibleWhenAll": [
+                {
+                  "key": "expressionSource",
+                  "value": "command"
+                },
+                {
+                  "key": "expressionCommand",
+                  "in": [
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                }
+              ],
+              "required": true
+            },
+            {
               "key": "expressionScriptId",
               "label": "要查询的脚本",
               "type": "scriptSelect",
@@ -3547,6 +7237,30 @@
                 {
                   "value": "getRelativePixelColor",
                   "label": "相对取点颜色"
+                },
+                {
+                  "value": "getRegionImage",
+                  "label": "取区域图片"
+                },
+                {
+                  "value": "getRelativeRegionImage",
+                  "label": "相对取区域图片"
+                },
+                {
+                  "value": "ocrText",
+                  "label": "文字识别"
+                },
+                {
+                  "value": "ocrRelativeText",
+                  "label": "相对文字识别"
+                },
+                {
+                  "value": "findImageLocation",
+                  "label": "搜索图片位置"
+                },
+                {
+                  "value": "findRelativeImageLocation",
+                  "label": "相对搜索图片位置"
                 },
                 {
                   "value": "isScriptExists",
@@ -3710,6 +7424,362 @@
               "column": "left"
             },
             {
+              "key": "leftRegionSource",
+              "label": "区域来源",
+              "type": "select",
+              "options": [
+                {
+                  "value": "region",
+                  "label": "固定区域"
+                },
+                {
+                  "value": "variable",
+                  "label": "变量"
+                },
+                {
+                  "value": "coord",
+                  "label": "单独填写 X1/Y1/X2/Y2"
+                }
+              ],
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftRegionObject",
+              "label": "区域对象",
+              "type": "text",
+              "regionObject": true,
+              "placeholder": "{\"x1\": 100, \"y1\": 200, \"x2\": 299, \"y2\": 259}",
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "leftRegionSource",
+                  "in": [
+                    "region",
+                    null
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftRegionX1",
+              "label": "X1 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "leftRegionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftRegionY1",
+              "label": "Y1 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "leftRegionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftRegionX2",
+              "label": "X2 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "leftRegionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftRegionY2",
+              "label": "Y2 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "leftRegionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftRegionVariable",
+              "label": "区域变量名",
+              "type": "variable",
+              "placeholder": "搜索或选择变量名",
+              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
+              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "leftRegionSource",
+                  "value": "variable"
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftImageSource",
+              "label": "图片来源",
+              "type": "select",
+              "options": [
+                {
+                  "value": "literal",
+                  "label": "固定值（图片对象）"
+                },
+                {
+                  "value": "variable",
+                  "label": "变量"
+                }
+              ],
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "in": [
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftImage",
+              "label": "预期图片",
+              "type": "image",
+              "placeholder": "选择当前脚本图片，或粘贴图片对象 {\"imgName\": \"img_xxx.png\"}",
+              "required": true,
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "in": [
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "leftImageSource",
+                  "in": [
+                    "literal",
+                    null
+                  ]
+                }
+              ],
+              "column": "left"
+            },
+            {
+              "key": "leftImageVariable",
+              "label": "预期图片变量名",
+              "type": "variable",
+              "placeholder": "搜索或选择变量名",
+              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
+              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "in": [
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "leftImageSource",
+                  "value": "variable"
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftThreshold",
+              "label": "相似度阈值（0-100）",
+              "type": "number",
+              "min": 0,
+              "max": 100,
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "in": [
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftPosition",
+              "label": "返回位置",
+              "type": "select",
+              "options": [
+                {
+                  "value": "topLeft",
+                  "label": "左上角坐标"
+                },
+                {
+                  "value": "center",
+                  "label": "中心坐标"
+                }
+              ],
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "in": [
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
               "key": "leftScriptId",
               "label": "要查询的脚本",
               "type": "scriptSelect",
@@ -3782,6 +7852,22 @@
                   "label": "颜色不似"
                 },
                 {
+                  "value": "imageEquals",
+                  "label": "图片相等"
+                },
+                {
+                  "value": "imageNotEquals",
+                  "label": "图片不等"
+                },
+                {
+                  "value": "imageSimilar",
+                  "label": "图片相似"
+                },
+                {
+                  "value": "imageNotSimilar",
+                  "label": "图片不似"
+                },
+                {
                   "value": "pointEquals",
                   "label": "坐标相等"
                 },
@@ -3831,6 +7917,25 @@
                   "in": [
                     "colorSimilar",
                     "colorNotSimilar"
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "operator"
+            },
+            {
+              "key": "imageThreshold",
+              "label": "图片相似阈值（0-100）",
+              "type": "number",
+              "min": 0,
+              "max": 100,
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "operator",
+                  "in": [
+                    "imageSimilar",
+                    "imageNotSimilar"
                   ]
                 }
               ],
@@ -3949,6 +8054,30 @@
                 {
                   "value": "getRelativePixelColor",
                   "label": "相对取点颜色"
+                },
+                {
+                  "value": "getRegionImage",
+                  "label": "取区域图片"
+                },
+                {
+                  "value": "getRelativeRegionImage",
+                  "label": "相对取区域图片"
+                },
+                {
+                  "value": "ocrText",
+                  "label": "文字识别"
+                },
+                {
+                  "value": "ocrRelativeText",
+                  "label": "相对文字识别"
+                },
+                {
+                  "value": "findImageLocation",
+                  "label": "搜索图片位置"
+                },
+                {
+                  "value": "findRelativeImageLocation",
+                  "label": "相对搜索图片位置"
                 },
                 {
                   "value": "isScriptExists",
@@ -4155,6 +8284,446 @@
                 {
                   "key": "rightCoordSource",
                   "value": "variable"
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightRegionSource",
+              "label": "区域来源",
+              "type": "select",
+              "options": [
+                {
+                  "value": "region",
+                  "label": "固定区域"
+                },
+                {
+                  "value": "variable",
+                  "label": "变量"
+                },
+                {
+                  "value": "coord",
+                  "label": "单独填写 X1/Y1/X2/Y2"
+                }
+              ],
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "rightCommand",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightRegionObject",
+              "label": "区域对象",
+              "type": "text",
+              "regionObject": true,
+              "placeholder": "{\"x1\": 100, \"y1\": 200, \"x2\": 299, \"y2\": 259}",
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "rightCommand",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                },
+                {
+                  "key": "rightRegionSource",
+                  "in": [
+                    "region",
+                    null
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightRegionX1",
+              "label": "X1 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "rightCommand",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                },
+                {
+                  "key": "rightRegionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightRegionY1",
+              "label": "Y1 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "rightCommand",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                },
+                {
+                  "key": "rightRegionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightRegionX2",
+              "label": "X2 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "rightCommand",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                },
+                {
+                  "key": "rightRegionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightRegionY2",
+              "label": "Y2 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "rightCommand",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                },
+                {
+                  "key": "rightRegionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightRegionVariable",
+              "label": "区域变量名",
+              "type": "variable",
+              "placeholder": "搜索或选择变量名",
+              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
+              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "rightCommand",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                },
+                {
+                  "key": "rightRegionSource",
+                  "value": "variable"
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightImageSource",
+              "label": "图片来源",
+              "type": "select",
+              "options": [
+                {
+                  "value": "literal",
+                  "label": "固定值（图片对象）"
+                },
+                {
+                  "value": "variable",
+                  "label": "变量"
+                }
+              ],
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "rightCommand",
+                  "in": [
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightImage",
+              "label": "预期图片",
+              "type": "image",
+              "placeholder": "选择当前脚本图片，或粘贴图片对象 {\"imgName\": \"img_xxx.png\"}",
+              "required": true,
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "rightCommand",
+                  "in": [
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                },
+                {
+                  "key": "rightImageSource",
+                  "in": [
+                    "literal",
+                    null
+                  ]
+                }
+              ],
+              "column": "right"
+            },
+            {
+              "key": "rightImageVariable",
+              "label": "预期图片变量名",
+              "type": "variable",
+              "placeholder": "搜索或选择变量名",
+              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
+              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "rightCommand",
+                  "in": [
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                },
+                {
+                  "key": "rightImageSource",
+                  "value": "variable"
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightThreshold",
+              "label": "相似度阈值（0-100）",
+              "type": "number",
+              "min": 0,
+              "max": 100,
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "rightCommand",
+                  "in": [
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightPosition",
+              "label": "返回位置",
+              "type": "select",
+              "options": [
+                {
+                  "value": "topLeft",
+                  "label": "左上角坐标"
+                },
+                {
+                  "value": "center",
+                  "label": "中心坐标"
+                }
+              ],
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "rightCommand",
+                  "in": [
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
                 }
               ],
               "required": true,
@@ -4407,6 +8976,30 @@
                   "label": "相对取点颜色"
                 },
                 {
+                  "value": "getRegionImage",
+                  "label": "取区域图片"
+                },
+                {
+                  "value": "getRelativeRegionImage",
+                  "label": "相对取区域图片"
+                },
+                {
+                  "value": "ocrText",
+                  "label": "文字识别"
+                },
+                {
+                  "value": "ocrRelativeText",
+                  "label": "相对文字识别"
+                },
+                {
+                  "value": "findImageLocation",
+                  "label": "搜索图片位置"
+                },
+                {
+                  "value": "findRelativeImageLocation",
+                  "label": "相对搜索图片位置"
+                },
+                {
                   "value": "isScriptExists",
                   "label": "查询脚本是否存在"
                 },
@@ -4565,6 +9158,350 @@
               "required": true
             },
             {
+              "key": "regionSource",
+              "label": "区域来源",
+              "type": "select",
+              "options": [
+                {
+                  "value": "region",
+                  "label": "固定区域"
+                },
+                {
+                  "value": "variable",
+                  "label": "变量"
+                },
+                {
+                  "value": "coord",
+                  "label": "单独填写 X1/Y1/X2/Y2"
+                }
+              ],
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "regionObject",
+              "label": "区域对象",
+              "type": "text",
+              "regionObject": true,
+              "placeholder": "{\"x1\": 100, \"y1\": 200, \"x2\": 299, \"y2\": 259}",
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "regionSource",
+                  "in": [
+                    "region",
+                    null
+                  ]
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "regionX1",
+              "label": "X1 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "regionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "regionY1",
+              "label": "Y1 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "regionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "regionX2",
+              "label": "X2 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "regionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "regionY2",
+              "label": "Y2 坐标",
+              "type": "number",
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "regionSource",
+                  "value": "coord"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "regionVariable",
+              "label": "区域变量名",
+              "type": "variable",
+              "placeholder": "搜索或选择变量名",
+              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
+              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "in": [
+                    "getRegionImage",
+                    "getRelativeRegionImage",
+                    "ocrText",
+                    "ocrRelativeText",
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "regionSource",
+                  "value": "variable"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "imageSource",
+              "label": "图片来源",
+              "type": "select",
+              "options": [
+                {
+                  "value": "literal",
+                  "label": "固定值（图片对象）"
+                },
+                {
+                  "value": "variable",
+                  "label": "变量"
+                }
+              ],
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "in": [
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "image",
+              "label": "预期图片",
+              "type": "image",
+              "placeholder": "选择当前脚本图片，或粘贴图片对象 {\"imgName\": \"img_xxx.png\"}",
+              "required": true,
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "in": [
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "imageSource",
+                  "in": [
+                    "literal",
+                    null
+                  ]
+                }
+              ]
+            },
+            {
+              "key": "imageVariable",
+              "label": "预期图片变量名",
+              "type": "variable",
+              "placeholder": "搜索或选择变量名",
+              "pattern": "^[A-Za-z_\\u3400-\\u4dbf\\u4e00-\\u9fff][A-Za-z0-9_\\u3400-\\u4dbf\\u4e00-\\u9fff]*$",
+              "patternMessage": "变量名只能包含字母（含中文）、数字和下划线，且不能以数字开头",
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "in": [
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                },
+                {
+                  "key": "imageSource",
+                  "value": "variable"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "threshold",
+              "label": "相似度阈值（0-100）",
+              "type": "number",
+              "min": 0,
+              "max": 100,
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "in": [
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "position",
+              "label": "返回位置",
+              "type": "select",
+              "options": [
+                {
+                  "value": "topLeft",
+                  "label": "左上角坐标"
+                },
+                {
+                  "value": "center",
+                  "label": "中心坐标"
+                }
+              ],
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "in": [
+                    "findImageLocation",
+                    "findRelativeImageLocation"
+                  ]
+                }
+              ],
+              "required": true
+            },
+            {
               "key": "windowName",
               "label": "目标窗口",
               "type": "windowSelect",
@@ -4697,6 +9634,14 @@
     "moveMouseRelativeToBase",
     "moveMouseRelative",
     "mouseWheel",
+    "getPixelColor",
+    "getRelativePixelColor",
+    "getRegionImage",
+    "getRelativeRegionImage",
+    "ocrText",
+    "ocrRelativeText",
+    "findImageLocation",
+    "findRelativeImageLocation",
     "wait",
     "isProgramRunning",
     "launchProgram",
@@ -4711,8 +9656,6 @@
     "getMouseY",
     "getWindowBase",
     "setBaseCoord",
-    "getPixelColor",
-    "getRelativePixelColor",
     "setMouseButtonDelay",
     "setMouseMovementDelay",
     "setMouseMovementSpeed",
@@ -4763,27 +9706,103 @@
     "releaseAllMouseButtons": {},
     "moveMouseTo": {
       "coordSource": "literal",
-      "x": 0,
-      "y": 0,
+      "x": "",
+      "y": "",
       "coordVariable": "",
       "coordObject": ""
     },
     "moveMouseRelativeToBase": {
       "coordSource": "literal",
-      "x": 0,
-      "y": 0,
+      "x": "",
+      "y": "",
       "coordVariable": "",
       "coordObject": ""
     },
     "moveMouseRelative": {
       "coordSource": "literal",
-      "x": 0,
-      "y": 0,
+      "x": "",
+      "y": "",
       "coordVariable": "",
       "coordObject": ""
     },
     "mouseWheel": {
-      "z": 0
+      "z": ""
+    },
+    "getPixelColor": {
+      "coordSource": "literal",
+      "coordX": "",
+      "coordY": "",
+      "coordVariable": ""
+    },
+    "getRelativePixelColor": {
+      "coordSource": "literal",
+      "coordX": "",
+      "coordY": "",
+      "coordVariable": ""
+    },
+    "getRegionImage": {
+      "regionSource": "region",
+      "regionObject": "",
+      "regionX1": "",
+      "regionY1": "",
+      "regionX2": "",
+      "regionY2": "",
+      "regionVariable": ""
+    },
+    "getRelativeRegionImage": {
+      "regionSource": "region",
+      "regionObject": "",
+      "regionX1": "",
+      "regionY1": "",
+      "regionX2": "",
+      "regionY2": "",
+      "regionVariable": ""
+    },
+    "ocrText": {
+      "regionSource": "region",
+      "regionObject": "",
+      "regionX1": "",
+      "regionY1": "",
+      "regionX2": "",
+      "regionY2": "",
+      "regionVariable": ""
+    },
+    "ocrRelativeText": {
+      "regionSource": "region",
+      "regionObject": "",
+      "regionX1": "",
+      "regionY1": "",
+      "regionX2": "",
+      "regionY2": "",
+      "regionVariable": ""
+    },
+    "findImageLocation": {
+      "imageSource": "literal",
+      "image": "",
+      "imageVariable": "",
+      "regionSource": "region",
+      "regionObject": "",
+      "regionX1": "",
+      "regionY1": "",
+      "regionX2": "",
+      "regionY2": "",
+      "regionVariable": "",
+      "threshold": 85,
+      "position": "topLeft"
+    },
+    "findRelativeImageLocation": {
+      "imageSource": "literal",
+      "image": "",
+      "imageVariable": "",
+      "regionSource": "region",
+      "regionObject": "",
+      "regionX1": "",
+      "regionY1": "",
+      "regionX2": "",
+      "regionY2": "",
+      "regionVariable": "",
+      "threshold": 85,
+      "position": "topLeft"
     },
     "wait": {
       "minMs": 500,
@@ -4824,22 +9843,10 @@
     },
     "setBaseCoord": {
       "coordSource": "literal",
-      "x": 0,
-      "y": 0,
+      "x": "",
+      "y": "",
       "coordVariable": "",
       "coordObject": ""
-    },
-    "getPixelColor": {
-      "coordSource": "literal",
-      "coordX": 0,
-      "coordY": 0,
-      "coordVariable": ""
-    },
-    "getRelativePixelColor": {
-      "coordSource": "literal",
-      "coordX": 0,
-      "coordY": 0,
-      "coordVariable": ""
     },
     "setMouseButtonDelay": {
       "mind": 30,
@@ -4881,9 +9888,21 @@
       "key": 65,
       "mbtn": 1,
       "coordSource": "literal",
-      "coordX": 0,
-      "coordY": 0,
+      "coordX": "",
+      "coordY": "",
       "coordVariable": "",
+      "regionSource": "region",
+      "regionObject": "",
+      "regionX1": "",
+      "regionY1": "",
+      "regionX2": "",
+      "regionY2": "",
+      "regionVariable": "",
+      "imageSource": "literal",
+      "image": "",
+      "imageVariable": "",
+      "threshold": 85,
+      "position": "topLeft",
       "windowName": "",
       "scriptId": "",
       "programPath": ""
@@ -4897,9 +9916,21 @@
       "key": 65,
       "mbtn": 1,
       "coordSource": "literal",
-      "coordX": 0,
-      "coordY": 0,
+      "coordX": "",
+      "coordY": "",
       "coordVariable": "",
+      "regionSource": "region",
+      "regionObject": "",
+      "regionX1": "",
+      "regionY1": "",
+      "regionX2": "",
+      "regionY2": "",
+      "regionVariable": "",
+      "imageSource": "literal",
+      "image": "",
+      "imageVariable": "",
+      "threshold": 85,
+      "position": "topLeft",
       "windowName": "",
       "scriptId": "",
       "programPath": ""
@@ -4916,30 +9947,55 @@
         "logic": "and",
         "items": [
           {
-            "leftSource": "lastResult",
+            "leftSource": "literal",
             "leftLiteral": "",
             "leftVariable": "",
             "leftCommand": "getMouseX",
             "leftKey": 65,
             "leftMbtn": 1,
             "leftCoordSource": "literal",
-            "leftCoordX": 0,
-            "leftCoordY": 0,
+            "leftCoordX": "",
+            "leftCoordY": "",
             "leftCoordVariable": "",
+            "leftRegionSource": "region",
+            "leftRegionObject": "",
+            "leftRegionX1": "",
+            "leftRegionY1": "",
+            "leftRegionX2": "",
+            "leftRegionY2": "",
+            "leftRegionVariable": "",
+            "leftImageSource": "literal",
+            "leftImage": "",
+            "leftImageVariable": "",
+            "leftThreshold": 85,
+            "leftPosition": "topLeft",
             "leftScriptId": "",
             "leftProgramPath": "",
             "operator": "==",
             "tolerance": 10,
+            "imageThreshold": 85,
             "rightSource": "literal",
-            "rightLiteral": "0",
+            "rightLiteral": "",
             "rightVariable": "",
             "rightCommand": "getMouseX",
             "rightKey": 65,
             "rightMbtn": 1,
             "rightCoordSource": "literal",
-            "rightCoordX": 0,
-            "rightCoordY": 0,
+            "rightCoordX": "",
+            "rightCoordY": "",
             "rightCoordVariable": "",
+            "rightRegionSource": "region",
+            "rightRegionObject": "",
+            "rightRegionX1": "",
+            "rightRegionY1": "",
+            "rightRegionX2": "",
+            "rightRegionY2": "",
+            "rightRegionVariable": "",
+            "rightImageSource": "literal",
+            "rightImage": "",
+            "rightImageVariable": "",
+            "rightThreshold": 85,
+            "rightPosition": "topLeft",
             "rightScriptId": "",
             "rightProgramPath": ""
           }
@@ -4951,30 +10007,55 @@
         "logic": "and",
         "items": [
           {
-            "leftSource": "lastResult",
+            "leftSource": "literal",
             "leftLiteral": "",
             "leftVariable": "",
             "leftCommand": "getMouseX",
             "leftKey": 65,
             "leftMbtn": 1,
             "leftCoordSource": "literal",
-            "leftCoordX": 0,
-            "leftCoordY": 0,
+            "leftCoordX": "",
+            "leftCoordY": "",
             "leftCoordVariable": "",
+            "leftRegionSource": "region",
+            "leftRegionObject": "",
+            "leftRegionX1": "",
+            "leftRegionY1": "",
+            "leftRegionX2": "",
+            "leftRegionY2": "",
+            "leftRegionVariable": "",
+            "leftImageSource": "literal",
+            "leftImage": "",
+            "leftImageVariable": "",
+            "leftThreshold": 85,
+            "leftPosition": "topLeft",
             "leftScriptId": "",
             "leftProgramPath": "",
             "operator": "==",
             "tolerance": 10,
+            "imageThreshold": 85,
             "rightSource": "literal",
-            "rightLiteral": "0",
+            "rightLiteral": "",
             "rightVariable": "",
             "rightCommand": "getMouseX",
             "rightKey": 65,
             "rightMbtn": 1,
             "rightCoordSource": "literal",
-            "rightCoordX": 0,
-            "rightCoordY": 0,
+            "rightCoordX": "",
+            "rightCoordY": "",
             "rightCoordVariable": "",
+            "rightRegionSource": "region",
+            "rightRegionObject": "",
+            "rightRegionX1": "",
+            "rightRegionY1": "",
+            "rightRegionX2": "",
+            "rightRegionY2": "",
+            "rightRegionVariable": "",
+            "rightImageSource": "literal",
+            "rightImage": "",
+            "rightImageVariable": "",
+            "rightThreshold": 85,
+            "rightPosition": "topLeft",
             "rightScriptId": "",
             "rightProgramPath": ""
           }
@@ -4982,51 +10063,88 @@
       }
     },
     "switch": {
-      "expressionSource": "lastResult",
+      "expressionSource": "literal",
       "expressionLiteral": "",
       "expressionVariable": "",
       "expressionCommand": "getMouseX",
       "expressionKey": 65,
       "expressionMbtn": 1,
       "expressionCoordSource": "literal",
-      "expressionCoordX": 0,
-      "expressionCoordY": 0,
+      "expressionCoordX": "",
+      "expressionCoordY": "",
       "expressionCoordVariable": "",
+      "expressionRegionSource": "region",
+      "expressionRegionObject": "",
+      "expressionRegionX1": "",
+      "expressionRegionY1": "",
+      "expressionRegionX2": "",
+      "expressionRegionY2": "",
+      "expressionRegionVariable": "",
+      "expressionImageSource": "literal",
+      "expressionImage": "",
+      "expressionImageVariable": "",
+      "expressionThreshold": 85,
+      "expressionPosition": "topLeft",
       "expressionScriptId": "",
       "expressionProgramPath": ""
     },
     "while": {
-      "loopLastResultWarning": 0,
+      "loopLastResultWarning": "",
       "loopWaitMinMs": 50,
       "loopWaitMaxMs": 50,
       "condition": {
         "logic": "and",
         "items": [
           {
-            "leftSource": "command",
+            "leftSource": "literal",
             "leftLiteral": "",
             "leftVariable": "",
             "leftCommand": "getMouseX",
             "leftKey": 65,
             "leftMbtn": 1,
             "leftCoordSource": "literal",
-            "leftCoordX": 0,
-            "leftCoordY": 0,
+            "leftCoordX": "",
+            "leftCoordY": "",
             "leftCoordVariable": "",
+            "leftRegionSource": "region",
+            "leftRegionObject": "",
+            "leftRegionX1": "",
+            "leftRegionY1": "",
+            "leftRegionX2": "",
+            "leftRegionY2": "",
+            "leftRegionVariable": "",
+            "leftImageSource": "literal",
+            "leftImage": "",
+            "leftImageVariable": "",
+            "leftThreshold": 85,
+            "leftPosition": "topLeft",
             "leftScriptId": "",
             "leftProgramPath": "",
-            "operator": "<",
+            "operator": "==",
             "tolerance": 10,
+            "imageThreshold": 85,
             "rightSource": "literal",
-            "rightLiteral": "1000",
+            "rightLiteral": "",
             "rightVariable": "",
             "rightCommand": "getMouseX",
             "rightKey": 65,
             "rightMbtn": 1,
             "rightCoordSource": "literal",
-            "rightCoordX": 0,
-            "rightCoordY": 0,
+            "rightCoordX": "",
+            "rightCoordY": "",
             "rightCoordVariable": "",
+            "rightRegionSource": "region",
+            "rightRegionObject": "",
+            "rightRegionX1": "",
+            "rightRegionY1": "",
+            "rightRegionX2": "",
+            "rightRegionY2": "",
+            "rightRegionVariable": "",
+            "rightImageSource": "literal",
+            "rightImage": "",
+            "rightImageVariable": "",
+            "rightThreshold": 85,
+            "rightPosition": "topLeft",
             "rightScriptId": "",
             "rightProgramPath": ""
           }
@@ -5034,10 +10152,10 @@
       }
     },
     "for": {
-      "name": "i",
-      "start": 0,
-      "end": 10,
-      "step": 1,
+      "name": "",
+      "start": "",
+      "end": "",
+      "step": "",
       "loopWaitMinMs": 50,
       "loopWaitMaxMs": 50
     },
@@ -5051,9 +10169,21 @@
       "key": 65,
       "mbtn": 1,
       "coordSource": "literal",
-      "coordX": 0,
-      "coordY": 0,
+      "coordX": "",
+      "coordY": "",
       "coordVariable": "",
+      "regionSource": "region",
+      "regionObject": "",
+      "regionX1": "",
+      "regionY1": "",
+      "regionX2": "",
+      "regionY2": "",
+      "regionVariable": "",
+      "imageSource": "literal",
+      "image": "",
+      "imageVariable": "",
+      "threshold": 85,
+      "position": "topLeft",
       "windowName": "",
       "scriptId": "",
       "programPath": ""
@@ -5090,5 +10220,23 @@
   "pixelColorTypes": [
     "getPixelColor",
     "getRelativePixelColor"
+  ],
+  "regionImageTypes": [
+    "getRegionImage",
+    "getRelativeRegionImage"
+  ],
+  "ocrTypes": [
+    "ocrText",
+    "ocrRelativeText"
+  ],
+  "findImageTypes": [
+    "findImageLocation",
+    "findRelativeImageLocation"
+  ],
+  "imageConditionOperators": [
+    "imageEquals",
+    "imageNotEquals",
+    "imageSimilar",
+    "imageNotSimilar"
   ]
 }

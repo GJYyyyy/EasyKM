@@ -27,7 +27,7 @@
 
 通用规则：
 - 位置参数中的路径如果是相对路径，会按 CLI 当前目录解析为绝对路径；导出 `--out` 必须是绝对路径（否则退出码 3）。
-- 布尔开关：`--hidden`、`--zip`、`--none`、`--builtin`、`--stdin`、`--ok`、`--cancel`、`--json` 等；其余 `--键` 视为需要取值。
+- 布尔开关：`--hidden`、`--zip`（兼容保留，导出已统一为 zip）、`--none`、`--builtin`、`--stdin`、`--ok`、`--cancel`、`--json` 等；其余 `--键` 视为需要取值。
 - `--键=值` 与 `--键 值` 等价。
 - 传给 `settings set` 的值按 JSON 解析（`true`/`12`/`"x"`/`{...}`），解析失败当普通字符串（如 `compact`、路径）。
 - 脚本引用 `<ID|名称>`：先按脚本 ID 精确匹配，再按名称精确匹配；命中多个同名脚本时报错，请改用 ID。
@@ -118,12 +118,12 @@
 停止当前脚本；`{ok:true, stopped:true|false}`（未运行时 `stopped:false`）。
 
 ### `script export <ID|名称...> --out <绝对路径> [--zip]`
-- 单个脚本且无 `--zip`：导出为脚本 JSON 文件（自动补 `.json`）。
-- 多个脚本或 `--zip`：导出为备份 zip（自动补 `.zip`）。
-- 返回 `{ok:true, filePath, format:"json"|"zip", count, ...}`（自定义脚本导出接口可能另带 `name` 等字段）。
+- 单个脚本与多个脚本统一导出为 zip 备份（路径未带 `.zip` 时自动补 `.zip`）；`--zip` 仅为兼容旧调用保留，可省略。
+- 压缩包内每个脚本为 `<脚本ID>.json`，脚本图片目录中的图片为 `<脚本ID>/<图片名>.png`。
+- 返回 `{ok:true, filePath, format:"zip", count, ...}`（`filePath` 为实际写入的 `.zip` 路径）。
 
 ### `script import <绝对或相对文件路径...> [--decision overwrite|keep-both|skip]`
-支持 `.json`（单脚本导出文件）与 `.zip`（备份）。
+支持 `.zip`（备份，含脚本与图片）与旧版单脚本 `.json`（纯脚本、不含图片）。
 - 无冲突或带 `--decision`：返回 `{ok:true, imported, overwritten, renamed, ...}`。
 - 有同名冲突且未给 `--decision`：返回 `{ok:false, code:"NEEDS_DECISION", needsDecision:true, importId, conflicts:[...], error}`；用 `script import-commit <importId> --decision ...` 完成（或带 `--decision` 重新执行整个导入）。
 
@@ -222,7 +222,7 @@ CLI 的每个子命令对应一个控制接口 op；若调试或写自动化工�
 | `scripts.start` | `{}` | `script start`（无参数） |
 | `scripts.run` | `{kind?}` | `script start <脚本>` |
 | `scripts.stop` | `{}` | `script stop` |
-| `scripts.export` | `{ids:[...], outPath, zip?}` | `script export` |
+| `scripts.export` | `{ids:[...], outPath, zip?}` | `script export`（统一输出 zip；`zip` 仅为兼容保留） |
 | `scripts.import` / `scripts.importCommit` | `{paths, decision?}` / `{importId, decision}` | `script import` / `script import-commit` |
 | `recording.start` / `recording.stop` / `recording.status` | `{name, mode?, delayMs?}` / `{}` / `{}` | `record ...` |
 | `settings.get` / `settings.set` | `{}` / `{key, value}` | `settings ...` |

@@ -12,6 +12,14 @@ function isCoordObject(value) {
   return Number.isInteger(value.x) && Number.isInteger(value.y)
 }
 
+function isRegionObject(value) {
+  return ['x1', 'y1', 'x2', 'y2'].every((key) => Number.isInteger(value[key]))
+}
+
+function isImageObject(value) {
+  return typeof value.imgName === 'string' && /^[A-Za-z0-9_-]+\.png$/.test(value.imgName)
+}
+
 export function classifyLiteralType(raw) {
   const text = String(raw ?? '').trim()
   if (!text) return ''
@@ -29,7 +37,8 @@ export function classifyLiteralType(raw) {
   if (typeof value === 'object') {
     if (isColorObject(value)) return '颜色对象'
     if (isCoordObject(value)) return '坐标对象'
-    // 后续新增区域对象后，在此按与执行器一致的结构校验返回「区域对象」。
+    if (isRegionObject(value)) return '区域对象'
+    if (isImageObject(value)) return '图片对象'
     return '对象'
   }
   return '字符串'

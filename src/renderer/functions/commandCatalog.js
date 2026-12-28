@@ -1,4 +1,5 @@
 import { vkDisplayName } from './keyboard'
+import { extractImageName } from './imageObject'
 
 const keyField = { key: 'key', label: '按键', type: 'key', required: true }
 const mouseButtonField = { key: 'mbtn', label: '鼠标键', type: 'mouseButton', required: true }
@@ -42,7 +43,7 @@ const variableNameMessage = '变量名只能包含字母（含中文）、数字
 const moveCoordSourceOptions = [
   { value: 'literal', label: '单独填写 X/Y' },
   { value: 'variable', label: '变量' },
-  { value: 'object', label: '对象' },
+  { value: 'object', label: '坐标对象' },
 ]
 const moveCoordFields = [
   { key: 'coordSource', label: '坐标来源', type: 'select', options: moveCoordSourceOptions, required: true },
@@ -66,7 +67,7 @@ const moveCoordFields = [
   },
   {
     key: 'coordObject',
-    label: '对象',
+    label: '坐标对象',
     type: 'text',
     coordObject: true,
     placeholder: '{"x": 100, "y": 200}',
@@ -134,7 +135,140 @@ function coordFields(prefix, gate) {
   ]
 }
 
+// 区域对象：{"x1":100,"y1":200,"x2":299,"y2":259}（物理像素、整数、含两端点）。
+// 区域来源：固定区域对象 / 变量（值为区域对象）/ 单独填写 X1、Y1、X2、Y2。
+const regionSourceOptions = [
+  { value: 'region', label: '固定区域' },
+  { value: 'variable', label: '变量' },
+  { value: 'coord', label: '单独填写 X1/Y1/X2/Y2' },
+]
+
+// 按 prefix 生成区域字段（命令参数为空 prefix；暂无条件使用区域前缀）。
+// 空 prefix => regionSource/regionObject/regionX1..Y2/regionVariable。
+function regionFields(prefix, gate) {
+  const k = (name) => prefix ? `${prefix}${name}` : name.charAt(0).toLowerCase() + name.slice(1)
+  const sourceKey = k('RegionSource')
+  return [
+    { key: sourceKey, label: '区域来源', type: 'select', options: regionSourceOptions, visibleWhenAll: [...gate], required: true },
+    {
+      key: k('RegionObject'),
+      label: '区域对象',
+      type: 'text',
+      regionObject: true,
+      placeholder: '{"x1": 100, "y1": 200, "x2": 299, "y2": 259}',
+      visibleWhenAll: [...gate, { key: sourceKey, in: ['region', undefined] }],
+      required: true,
+    },
+    { key: k('RegionX1'), label: 'X1 坐标', type: 'number', precision: 0, visibleWhenAll: [...gate, { key: sourceKey, value: 'coord' }], required: true },
+    { key: k('RegionY1'), label: 'Y1 坐标', type: 'number', precision: 0, visibleWhenAll: [...gate, { key: sourceKey, value: 'coord' }], required: true },
+    { key: k('RegionX2'), label: 'X2 坐标', type: 'number', precision: 0, visibleWhenAll: [...gate, { key: sourceKey, value: 'coord' }], required: true },
+    { key: k('RegionY2'), label: 'Y2 坐标', type: 'number', precision: 0, visibleWhenAll: [...gate, { key: sourceKey, value: 'coord' }], required: true },
+    {
+      key: k('RegionVariable'),
+      label: '区域变量名',
+      type: 'variable',
+      placeholder: '搜索或选择变量名',
+      pattern: variableNamePattern,
+      patternMessage: variableNameMessage,
+      visibleWhenAll: [...gate, { key: sourceKey, value: 'variable' }],
+      required: true,
+    },
+  ]
+}
+
+// 图片对象字段：值为图片对象 JSON 文本（如 {"imgName": "img_xxx.png"}），下拉列出当前脚本已有图片，也允许粘贴图片对象。
+const imageField = (key, label) => ({
+  key,
+  label,
+  type: 'image',
+  placeholder: '选择当前脚本图片，或粘贴图片对象 {"imgName": "img_xxx.png"}',
+  required: true,
+})
+
+// 图片来源：固定值（图片对象）或变量（变量值为图片对象，兼容旧纯文件名）。
+const imageSourceOptions = [
+  { value: 'literal', label: '固定值（图片对象）' },
+  { value: 'variable', label: '变量' },
+]
+
 const pixelColorFields = coordFields('', [])
+
+// 图片条件（图片相等/不等/相似/不似）的比较方式：左右值与其它比较方式完全相同（固定值/即时命令结果/其它变量/上一条命令结果），
+// 只是固定值、变量或即时结果中的内容按图片对象（{"imgName": "img_xxx.png"}）解析。相似类比较另需阈值。
+export const IMAGE_CONDITION_OPERATORS = ['imageEquals', 'imageNotEquals', 'imageSimilar', 'imageNotSimilar']
+const similarImageOperators = { key: 'operator', in: ['imageSimilar', 'imageNotSimilar'] }
+
+// 允许在条件/变量里作为“即时命令结果”出现的图像识别查询命令。
+const REGION_QUERY_COMMAND_VALUES = [
+  'getRegionImage', 'getRelativeRegionImage',
+  'ocrText', 'ocrRelativeText',
+  'findImageLocation', 'findRelativeImageLocation',
+]
+const FIND_IMAGE_QUERY_COMMAND_VALUES = ['findImageLocation', 'findRelativeImageLocation']
+
+// 搜索图片位置的「预期图片」相关字段：图片来源 + 图片对象/变量。
+// prefix 为空 => imageSource/image/imageVariable；left/right/expression => leftImageSource/leftImage/leftImageVariable。
+function imageChoiceFields(prefix, gate) {
+  const k = (name) => prefix ? `${prefix}${name}` : name.charAt(0).toLowerCase() + name.slice(1)
+  const sourceKey = k('ImageSource')
+  return [
+    {
+      key: sourceKey,
+      label: '图片来源',
+      type: 'select',
+      options: imageSourceOptions,
+      visibleWhenAll: [...gate],
+      required: true,
+    },
+    {
+      ...imageField(k('Image'), '预期图片'),
+      visibleWhenAll: [...gate, { key: sourceKey, in: ['literal', undefined] }],
+    },
+    {
+      key: k('ImageVariable'),
+      label: '预期图片变量名',
+      type: 'variable',
+      placeholder: '搜索或选择变量名',
+      pattern: variableNamePattern,
+      patternMessage: variableNameMessage,
+      visibleWhenAll: [...gate, { key: sourceKey, value: 'variable' }],
+      required: true,
+    },
+  ]
+}
+
+// 搜索图片位置的阈值与返回位置字段（与图片来源字段分开，便于命令参数把区域字段放在中间）。
+function imageThresholdFields(prefix, gate) {
+  const k = (name) => prefix ? `${prefix}${name}` : name.charAt(0).toLowerCase() + name.slice(1)
+  return [
+    {
+      key: k('Threshold'),
+      label: '相似度阈值（0-100）',
+      type: 'number',
+      min: 0,
+      max: 100,
+      precision: 0,
+      visibleWhenAll: [...gate],
+      required: true,
+    },
+    {
+      key: k('Position'),
+      label: '返回位置',
+      type: 'select',
+      options: [
+        { value: 'topLeft', label: '左上角坐标' },
+        { value: 'center', label: '中心坐标' },
+      ],
+      visibleWhenAll: [...gate],
+      required: true,
+    },
+  ]
+}
+
+// 搜索图片位置作为即时查询时的附加参数：预期图片、相似度阈值、返回位置。
+function imageQueryFields(prefix, gate) {
+  return [...imageChoiceFields(prefix, gate), ...imageThresholdFields(prefix, gate)]
+}
 
 // condition 只允许调用无副作用查询命令，避免判断时弹窗或移动鼠标。
 const conditionQueryOptions = [
@@ -146,6 +280,12 @@ const conditionQueryOptions = [
   { value: 'isMouseButtonPressed', label: '查询鼠标键是否按下' },
   { value: 'getPixelColor', label: '取点颜色' },
   { value: 'getRelativePixelColor', label: '相对取点颜色' },
+  { value: 'getRegionImage', label: '取区域图片' },
+  { value: 'getRelativeRegionImage', label: '相对取区域图片' },
+  { value: 'ocrText', label: '文字识别' },
+  { value: 'ocrRelativeText', label: '相对文字识别' },
+  { value: 'findImageLocation', label: '搜索图片位置' },
+  { value: 'findRelativeImageLocation', label: '相对搜索图片位置' },
   { value: 'isScriptExists', label: '查询脚本是否存在' },
   { value: 'isProgramRunning', label: '查询程序是否已启动' },
 ]
@@ -240,6 +380,8 @@ function valueSourceFields({
       required: true,
     },
     ...coordFields('', [{ key: 'source', value: 'command' }, { key: 'command', in: ['getPixelColor', 'getRelativePixelColor'] }]),
+    ...regionFields('', [{ key: 'source', value: 'command' }, { key: 'command', in: REGION_QUERY_COMMAND_VALUES }]),
+    ...imageQueryFields('', [{ key: 'source', value: 'command' }, { key: 'command', in: FIND_IMAGE_QUERY_COMMAND_VALUES }]),
     { ...windowSelectField, visibleWhenAll: [{ key: 'source', value: 'command' }, { key: 'command', value: 'getWindowBase' }] },
     ...scriptQueryFields('', [{ key: 'source', value: 'command' }]),
     ...programQueryFields('', [{ key: 'source', value: 'command' }]),
@@ -254,6 +396,10 @@ const conditionOperatorOptions = [
   { value: 'colorNotEquals', label: '颜色不等' },
   { value: 'colorSimilar', label: '颜色相似' },
   { value: 'colorNotSimilar', label: '颜色不似' },
+  { value: 'imageEquals', label: '图片相等' },
+  { value: 'imageNotEquals', label: '图片不等' },
+  { value: 'imageSimilar', label: '图片相似' },
+  { value: 'imageNotSimilar', label: '图片不似' },
   { value: 'pointEquals', label: '坐标相等' },
   { value: 'pointNotEquals', label: '坐标不等' },
   { value: '>', label: '大于' },
@@ -269,7 +415,7 @@ export const LOOP_LAST_RESULT_WARNING = '循环中谨慎使用“上一条命令
 function buildConditionFields(isLoop) {
   const noUnaryOperator = { key: 'operator', not: ['isTrue', 'isFalse'] }
   const tagColumn = (fields, column) => fields.map((field) => ({ ...field, column }))
-  const leftFields = [
+  const baseLeftFields = [
     { key: 'leftSource', label: '左值来源', type: 'select', options: valueSourceOptions, required: true },
     { key: 'leftLiteral', label: '左值', type: 'text', visibleWhenAll: [{ key: 'leftSource', value: 'literal' }], required: true },
     {
@@ -304,9 +450,12 @@ function buildConditionFields(isLoop) {
       required: true,
     },
     ...coordFields('left', [{ key: 'leftSource', value: 'command' }, { key: 'leftCommand', in: ['getPixelColor', 'getRelativePixelColor'] }]),
+    ...regionFields('left', [{ key: 'leftSource', value: 'command' }, { key: 'leftCommand', in: REGION_QUERY_COMMAND_VALUES }]),
+    ...imageQueryFields('left', [{ key: 'leftSource', value: 'command' }, { key: 'leftCommand', in: FIND_IMAGE_QUERY_COMMAND_VALUES }]),
     ...scriptQueryFields('left', [{ key: 'leftSource', value: 'command' }]),
     ...programQueryFields('left', [{ key: 'leftSource', value: 'command' }]),
   ]
+  const leftFields = baseLeftFields
   const operatorFields = [
     { key: 'operator', label: '比较方式', type: 'select', options: conditionOperatorOptions, required: true },
     {
@@ -316,8 +465,18 @@ function buildConditionFields(isLoop) {
       visibleWhenAll: [{ key: 'operator', in: ['colorSimilar', 'colorNotSimilar'] }],
       required: true,
     },
+    {
+      key: 'imageThreshold',
+      label: '图片相似阈值（0-100）',
+      type: 'number',
+      min: 0,
+      max: 100,
+      precision: 0,
+      visibleWhenAll: [similarImageOperators],
+      required: true,
+    },
   ]
-  const rightFields = [
+  const baseRightFields = [
     { key: 'rightSource', label: '右值来源', type: 'select', options: valueSourceOptions, visibleWhenAll: [noUnaryOperator], required: true },
     {
       key: 'rightLiteral',
@@ -358,9 +517,12 @@ function buildConditionFields(isLoop) {
       required: true,
     },
     ...coordFields('right', [{ key: 'rightSource', value: 'command' }, { key: 'rightCommand', in: ['getPixelColor', 'getRelativePixelColor'] }, noUnaryOperator]),
+    ...regionFields('right', [{ key: 'rightSource', value: 'command' }, { key: 'rightCommand', in: REGION_QUERY_COMMAND_VALUES }, noUnaryOperator]),
+    ...imageQueryFields('right', [{ key: 'rightSource', value: 'command' }, { key: 'rightCommand', in: FIND_IMAGE_QUERY_COMMAND_VALUES }, noUnaryOperator]),
     ...scriptQueryFields('right', [{ key: 'rightSource', value: 'command' }, noUnaryOperator]),
     ...programQueryFields('right', [{ key: 'rightSource', value: 'command' }, noUnaryOperator]),
   ]
+  const rightFields = baseRightFields
   return [
     ...tagColumn(leftFields, 'left'),
     ...tagColumn(operatorFields, 'operator'),
@@ -424,6 +586,8 @@ const expressionFields = [
     required: true,
   },
   ...coordFields('expression', [{ key: 'expressionSource', value: 'command' }, { key: 'expressionCommand', in: ['getPixelColor', 'getRelativePixelColor'] }]),
+  ...regionFields('expression', [{ key: 'expressionSource', value: 'command' }, { key: 'expressionCommand', in: REGION_QUERY_COMMAND_VALUES }]),
+  ...imageQueryFields('expression', [{ key: 'expressionSource', value: 'command' }, { key: 'expressionCommand', in: FIND_IMAGE_QUERY_COMMAND_VALUES }]),
   ...scriptQueryFields('expression', [{ key: 'expressionSource', value: 'command' }]),
   ...programQueryFields('expression', [{ key: 'expressionSource', value: 'command' }]),
 ]
@@ -448,13 +612,67 @@ export const PIXEL_COLOR_MODE_OPTIONS = [
   },
 ]
 
-// 共用参数弹窗的模式下拉配置：移动方式（三种移动命令）与取色方式（两种取色命令）。
+// 取区域图片 / 相对取区域图片：把指定区域的当前画面截取为 PNG 图片对象（临时图片，图片对象 {"imgName": "img_xxx.png"} 写入上一条命令结果）。
+export const REGION_IMAGE_TYPES = new Set(['getRegionImage', 'getRelativeRegionImage'])
+export const REGION_IMAGE_MODE_OPTIONS = [
+  {
+    value: 'getRegionImage',
+    label: '取区域图片',
+    hint: '截取屏幕指定区域的当前画面，保存为 PNG 图片对象（临时图片），图片对象 {"imgName": "img_xxx.png"} 写入上一条命令结果，供「图片相等/图片相似」条件或“搜索图片位置”等命令使用。脚本保存时，被命令引用到的临时图片会自动移入脚本图片文件夹永久保存。可粘贴取点取色窗口的「屏幕区域对象」。',
+  },
+  {
+    value: 'getRelativeRegionImage',
+    label: '相对取区域图片',
+    hint: '截取窗口内指定区域的当前画面并保存为图片对象：区域坐标为窗口内坐标（实际截取区域 = 已设置的窗口基点 + 区域坐标）。请先用「设置窗口基点」命令设置窗口基点，未设置时会报错中止。结果同样为临时 PNG 图片对象 {"imgName": "img_xxx.png"}，写入上一条命令结果。',
+  },
+]
+
+// 文字识别 / 相对文字识别：识别指定区域内的文字，按行用换行符拼接，无文字返回 null。
+export const OCR_TYPES = new Set(['ocrText', 'ocrRelativeText'])
+export const OCR_MODE_OPTIONS = [
+  {
+    value: 'ocrText',
+    label: '文字识别',
+    hint: '识别屏幕指定区域内的文字（使用 Windows 内置离线 OCR，自动识别中英文）。识别结果按行用换行符拼接后写入上一条命令结果；区域内没有识别到文字时结果为 null。电脑缺少 OCR 语言包时会报错并提示安装。可粘贴取点取色窗口的「屏幕区域对象」。',
+  },
+  {
+    value: 'ocrRelativeText',
+    label: '相对文字识别',
+    hint: '识别窗口内指定区域的文字：实际识别区域 = 已设置的窗口基点 + 窗口内区域坐标。请先用「设置窗口基点」命令设置窗口基点，未设置时会报错中止。其余同「文字识别」。',
+  },
+]
+
+// 搜索图片位置 / 相对搜索图片位置：在同一参数弹窗的「查找方式」中选择；返回坐标对象或 null。
+export const FIND_IMAGE_TYPES = new Set(['findImageLocation', 'findRelativeImageLocation'])
+export const FIND_IMAGE_MODE_OPTIONS = [
+  {
+    value: 'findImageLocation',
+    label: '搜索图片位置',
+    hint: '在屏幕指定区域内查找预期图片（图片对象 {"imgName": "img_xxx.png"}），返回第一个匹配位置（自上而下、自左而右）的坐标对象 {x, y}，写入上一条命令结果；找不到时结果为 null（不报错中止）。相似度阈值为 0-100，默认 85。可使用取点取色窗口的「屏幕区域对象」。',
+  },
+  {
+    value: 'findRelativeImageLocation',
+    label: '相对搜索图片位置',
+    hint: '在窗口内指定区域中查找预期图片：实际搜索区域 = 已设置的窗口基点 + 窗口内区域坐标，返回的坐标对象 {x, y} 也是窗口内坐标（可直接用于「相对基点移动鼠标」等）。请先用「设置窗口基点」命令设置窗口基点，未设置时会报错中止。找不到时结果为 null。',
+  },
+]
+
+// 共用参数弹窗的模式下拉配置：移动方式、取色方式、取图方式、识别方式与查找方式。
 export function getCommandModeSelector(type) {
   if (MOUSE_MOVE_TYPES.has(type)) {
     return { key: 'mouseMove', label: '移动方式', defaultValue: 'moveMouseTo', options: MOUSE_MOVE_MODE_OPTIONS };
   }
   if (PIXEL_COLOR_TYPES.has(type)) {
     return { key: 'pixelColor', label: '取色方式', defaultValue: 'getPixelColor', options: PIXEL_COLOR_MODE_OPTIONS };
+  }
+  if (REGION_IMAGE_TYPES.has(type)) {
+    return { key: 'regionImage', label: '取图方式', defaultValue: 'getRegionImage', options: REGION_IMAGE_MODE_OPTIONS };
+  }
+  if (OCR_TYPES.has(type)) {
+    return { key: 'ocr', label: '识别方式', defaultValue: 'ocrText', options: OCR_MODE_OPTIONS };
+  }
+  if (FIND_IMAGE_TYPES.has(type)) {
+    return { key: 'findImage', label: '查找方式', defaultValue: 'findImageLocation', options: FIND_IMAGE_MODE_OPTIONS };
   }
   return null;
 }
@@ -505,6 +723,25 @@ export const COMMAND_GROUPS = [
       { type: 'releaseAllMouseButtons', label: '释放所有鼠标键', fields: [] },
       { type: 'moveMouseTo', label: '移动鼠标到', fields: moveCoordFields, modeSelector: true },
       { type: 'mouseWheel', label: '滚动鼠标滚轮', fields: [{ key: 'z', label: '滚动格数（正数向上，负数向下）', type: 'number', required: true }] },
+    ],
+  },
+  {
+    key: 'image',
+    label: '图像识别',
+    commands: [
+      { type: 'getPixelColor', label: '取点颜色', fields: pixelColorFields, modeSelector: true },
+      { type: 'getRegionImage', label: '取区域图片', fields: regionFields('', []), modeSelector: true },
+      { type: 'ocrText', label: '文字识别', fields: regionFields('', []), modeSelector: true },
+      {
+        type: 'findImageLocation',
+        label: '搜索图片位置',
+        fields: [
+          ...imageChoiceFields('', []),
+          ...regionFields('', []),
+          ...imageThresholdFields('', []),
+        ],
+        modeSelector: true,
+      },
     ],
   },
   {
@@ -564,8 +801,7 @@ export const COMMAND_GROUPS = [
       { type: 'getMouseX', label: '获取鼠标 X 坐标', fields: [] },
       { type: 'getMouseY', label: '获取鼠标 Y 坐标', fields: [] },
       { type: 'getWindowBase', label: '获取窗口基点', fields: [windowSelectField], hint: '按窗口名查找目标窗口，返回其可见外框左上角的屏幕坐标 {x,y}（物理像素），与取点取色窗口的「窗口基点坐标对象」一致。窗口最小化时会先尝试还原，还原失败或找不到窗口则报错并中止脚本；运行时按保存的窗口标题匹配（同标题有多个时取窗口列表排序后的第一个）。' },
-      { type: 'setBaseCoord', label: '设置窗口基点', fields: baseCoordFields, hint: '为整个脚本统一设置窗口基点（目标窗口可见外框左上角的屏幕坐标），供「相对基点移动鼠标」和「相对取点颜色」作为坐标原点：实际位置 = 窗口基点 + 窗口内坐标。支持单独填写 X/Y、变量或对象（可直接粘贴「窗口基点坐标对象」或 getWindowBase 的结果），坐标必须为整数。未设置时执行相对基点移动或相对取点颜色会报错中止。该设置无记忆，每次运行脚本默认未设置，需在脚本内设置一次。' },
-      { type: 'getPixelColor', label: '取点颜色', fields: pixelColorFields, modeSelector: true },
+      { type: 'setBaseCoord', label: '设置窗口基点', fields: baseCoordFields, hint: '为整个脚本统一设置窗口基点（目标窗口可见外框左上角的屏幕坐标），供「相对基点移动鼠标」「相对取点颜色」「相对取区域图片」「相对文字识别」「相对搜索图片位置」作为坐标原点：实际位置 = 窗口基点 + 窗口内坐标。支持单独填写 X/Y、变量或对象（可直接粘贴「窗口基点坐标对象」或 getWindowBase 的结果），坐标必须为整数。未设置时执行相对类命令会报错中止。该设置无记忆，每次运行脚本默认未设置，需在脚本内设置一次。' },
       { type: 'setMouseButtonDelay', label: '设置鼠标按键延迟', fields: delayRangeFields },
       { type: 'setMouseMovementDelay', label: '设置鼠标移动延迟', fields: movementDelayFields, hint: '两次移动之间的随机延时区间（毫秒），最小延迟不得低于 4 毫秒（gbil 在过小延迟下可能出现时序折返）。新建命令默认 4~8，录制脚本默认写入 4~4。' },
       { type: 'setMouseMovementSpeed', label: '设置鼠标移动速度', fields: [{ key: 'speedvalue', label: '速度等级（1-10）', type: 'number', min: 1, max: 10, required: true }] },
@@ -794,20 +1030,26 @@ export function getCommandDefinition(type) {
   if (type === 'setMousePosition') return commandMap.get('moveMouseTo') || null
   if (MOUSE_MOVE_TYPES.has(type)) return commandMap.get('moveMouseTo') || null
   if (PIXEL_COLOR_TYPES.has(type)) return commandMap.get('getPixelColor') || null
+  if (REGION_IMAGE_TYPES.has(type)) return commandMap.get('getRegionImage') || null
+  if (OCR_TYPES.has(type)) return commandMap.get('ocrText') || null
+  if (FIND_IMAGE_TYPES.has(type)) return commandMap.get('findImageLocation') || null
   return commandMap.get(type) || null
 }
 
 // 单个参数字段的默认值（命令目录、组合条件叶子与弹窗新增条件共用同一规则）。
+// 只有明确的语义默认（容差、阈值、按键/鼠标键默认项、下拉首项）才填值；
+// 普通数字/文本字段默认留空，避免新打开的参数弹窗出现“回填数据”（需要默认值的命令在 defaultParams 中显式设置）。
 export function defaultFieldValue(field) {
   if (!field) return undefined
   if (field.key === 'tolerance') return 10 // 颜色相似默认容差
+  // 图片相似阈值与「搜索图片位置」的相似度阈值统一默认 85。
+  if (field.key === 'threshold' || field.key === 'imageThreshold' || /^(left|right|expression)Threshold$/.test(field.key)) return 85
   if (field.type === 'key') return 65 // A
   if (field.type === 'mouseButton') return 1
   if (field.type === 'caseSensitive') return 1
   if (field.type === 'select') return field.options?.[0]?.value ?? ''
-  if (field.type === 'textarea' || field.type === 'text' || field.type === 'variable'
-    || field.type === 'windowSelect' || field.type === 'scriptSelect' || field.type === 'programSelect') return ''
-  return field.min !== undefined ? field.min : 0
+  if (field.type === 'number') return ''
+  return ''
 }
 
 export function defaultParams(type) {
@@ -825,14 +1067,10 @@ export function defaultParams(type) {
     params.args = []
   }
   if (hasCondition) {
+    // 新条件只填语义默认（左右值来源默认固定值、比较方式默认 ==），左右值本身留空。
     const leafFields = fields.filter((field) => field.column)
     const leaf = {}
     for (const field of leafFields) leaf[field.key] = defaultFieldValue(field)
-    if (type === 'if' || type === 'ifElse') {
-      Object.assign(leaf, { leftSource: 'lastResult', operator: '==', rightSource: 'literal', rightLiteral: '0' })
-    } else if (type === 'while') {
-      Object.assign(leaf, { leftSource: 'command', leftCommand: 'getMouseX', operator: '<', rightSource: 'literal', rightLiteral: '1000' })
-    }
     params.condition = { logic: 'and', items: [leaf] }
   }
   if (type === 'while') {
@@ -840,28 +1078,8 @@ export function defaultParams(type) {
     params.loopWaitMaxMs = 50
   }
   if (type === 'for') {
-    params.name = 'i'
-    params.start = 0
-    params.end = 10
-    params.step = 1
     params.loopWaitMinMs = 50
     params.loopWaitMaxMs = 50
-  }
-  if (type === 'switch') {
-    params.expressionSource = 'lastResult'
-  }
-  if (PIXEL_COLOR_TYPES.has(type)) {
-    params.coordSource = 'literal'
-    params.coordX = 0
-    params.coordY = 0
-  }
-  if (MOUSE_MOVE_TYPES.has(type)) {
-    params.coordSource = 'literal'
-  }
-  if (type === 'setBaseCoord') {
-    params.coordSource = 'literal'
-    params.x = 0
-    params.y = 0
   }
   if (type === 'setMouseJitter') {
     params.radius = 0
@@ -929,6 +1147,13 @@ function shortText(value, max = 24) {
 // 这样命令行的描述与值能分色显示，且哪里是值由代码精确指定，不会被正则误判。
 const t = (text) => ({ text: String(text ?? ''), kind: 'text' })
 const v = (value) => ({ text: String(value ?? ''), kind: 'value' })
+// 带图片预览元数据的值片段：摘要悬停时可加载对应图片对象。
+const imageValue = (value, max = 46) => {
+  const text = String(value ?? '')
+  const name = extractImageName(text, { allowLegacy: true })
+  return name ? { text: shortText(text, max), kind: 'value', previewImage: name } : null
+}
+const literalValue = (value, max = 24) => imageValue(value, Math.max(max, 46)) || v(shortText(value, max))
 const concat = (...groups) => groups.flat()
 const textOf = (segments) => segments.map((s) => s.text).join('')
 
@@ -948,7 +1173,7 @@ function scriptDisplayName(scriptId, fallback = '') {
 
 // 取值来源摘要（设置变量 / 设置参数 / 返回共用）。
 function valueSourceSegments(p) {
-  if (p.source === 'literal') return [t('固定值 '), v(shortText(p.literal))]
+  if (p.source === 'literal') return [t('固定值 '), literalValue(p.literal)]
   if (p.source === 'variable') return [t('变量 '), v(p.variable || '?')]
   if (p.source === 'command') return queryCommandSegments(p.command, p, '')
   if (p.source === 'lastResult') return [t('上一条命令结果')]
@@ -987,11 +1212,39 @@ function pixelCoordSegments(params, prefix = '') {
   return [v(`${params[k('CoordX')] ?? 0},${params[k('CoordY')] ?? 0}`)]
 }
 
+// 区域对象摘要：固定区域对象、区域变量或单独填写的 X1/Y1/X2/Y2。prefix 用于条件/变量里的即时查询字段（left/right/expression）。
+function regionSummarySegments(params, prefix = '') {
+  const k = (name) => prefix ? `${prefix}${name}` : name.charAt(0).toLowerCase() + name.slice(1)
+  const source = params[k('RegionSource')] || 'region'
+  if (source === 'variable') return [t('变量 '), v(params[k('RegionVariable')] || '?')]
+  if (source === 'coord') {
+    const x1 = params[k('RegionX1')] ?? 0
+    const y1 = params[k('RegionY1')] ?? 0
+    const x2 = params[k('RegionX2')] ?? 0
+    const y2 = params[k('RegionY2')] ?? 0
+    return [v(`(${x1},${y1})-(${x2},${y2})`)]
+  }
+  return [t('区域 '), v(shortText(params[k('RegionObject')] || '{}', 46))]
+}
+
+function imagePositionLabel(position) {
+  return position === 'center' ? '中心坐标' : '左上角坐标'
+}
+
+// 搜索图片位置的预期图片摘要：固定值（图片对象，带悬停预览信息）或变量。
+function imageParamSegments(params, prefix = '') {
+  const k = (name) => prefix ? `${prefix}${name}` : name.charAt(0).toLowerCase() + name.slice(1)
+  const source = params[k('ImageSource')] || 'literal'
+  if (source === 'variable') return [t('变量 '), v(params[k('ImageVariable')] || '?')]
+  const imageRaw = params[k('Image')] || '?'
+  return [literalValue(imageRaw)]
+}
+
 // 移动鼠标坐标摘要：固定 x/y、变量或对象字面量。
 function moveCoordSegments(params) {
   const source = params.coordSource || 'literal'
   if (source === 'variable') return [t('变量 '), v(params.coordVariable || '?')]
-  if (source === 'object') return [t('对象 '), v(shortText(params.coordObject || '{}'))]
+  if (source === 'object') return [t('坐标对象 '), v(shortText(params.coordObject || '{}'))]
   return [v(`${params.x ?? 0},${params.y ?? 0}`)]
 }
 
@@ -1002,6 +1255,17 @@ function queryCommandSegments(type, params = {}, prefix = '') {
   if (type === 'isKeyPressed') return [t(`${base} `), v(vkDisplayName(params.key))]
   if (type === 'isMouseButtonPressed') return [t(base), v(mouseButtonName(params.mbtn))]
   if (type === 'getPixelColor' || type === 'getRelativePixelColor') return [t(`${base} `), ...pixelCoordSegments(params, prefix)]
+  if (type === 'getRegionImage' || type === 'getRelativeRegionImage'
+    || type === 'ocrText' || type === 'ocrRelativeText') {
+    return concat([t(`${base} `)], regionSummarySegments(params, prefix))
+  }
+  if (type === 'findImageLocation' || type === 'findRelativeImageLocation') {
+    const k = (name) => prefix ? `${prefix}${name}` : name.charAt(0).toLowerCase() + name.slice(1)
+    return concat(
+      [t(`${base} `), ...imageParamSegments(params, prefix)], [t(' 区域 ')], regionSummarySegments(params, prefix),
+      [t('，返回 '), v(imagePositionLabel(params[k('Position')])), t('，阈值 '), v(params[k('Threshold')] ?? 85)]
+    )
+  }
   if (type === 'getWindowBase') return [t(`${base} `), v(shortText(params.windowName || '?'))]
   if (type === 'isScriptExists') {
     // 空 prefix 时字段名是 scriptId/scriptName，带 prefix 时是 leftScriptId 等。
@@ -1025,14 +1289,14 @@ function conditionOperandSegments(params, side) {
   if (source === 'lastResult') return [t('上一条结果')]
   if (source === 'variable') return [t('变量 '), v(params[`${side}Variable`] || '?')]
   if (source === 'command') return conditionQueryLabelSegments(params, side)
-  return [t('固定值 '), v(shortText(params[`${side}Literal`] || ''))]
+  return [t('固定值 '), literalValue(params[`${side}Literal`] || '')]
 }
 
 function expressionOperandSegments(params) {
   const source = params.expressionSource
   if (source === 'variable') return [t('变量 '), v(params.expressionVariable || '?')]
   if (source === 'command') return queryCommandSegments(params.expressionCommand, params, 'expression')
-  if (source === 'literal') return [t('固定值 '), v(shortText(params.expressionLiteral || ''))]
+  if (source === 'literal') return [t('固定值 '), literalValue(params.expressionLiteral || '')]
   return [t('上一条结果')]
 }
 
@@ -1055,7 +1319,11 @@ function conditionLeafSummarySegments(params) {
   const left = conditionOperandSegments(params, 'left')
   if (operator === 'isTrue') return concat(left, [t(' 为真')])
   if (operator === 'isFalse') return concat(left, [t(' 为假')])
-  return concat(left, [t(` ${operatorLabel(operator)} `)], conditionOperandSegments(params, 'right'))
+  const segs = concat(left, [t(` ${operatorLabel(operator)} `)], conditionOperandSegments(params, 'right'))
+  if (operator === 'imageSimilar' || operator === 'imageNotSimilar') {
+    segs.push(t(`（阈值 ${params.imageThreshold ?? 85}）`))
+  }
+  return segs
 }
 
 function isConditionGroupNode(node) {
@@ -1112,6 +1380,22 @@ export function commandSummarySegments(command) {
     case 'setMouseJitter': return [t('设置鼠标落点偏移 半径 '), v(p.radius ?? 0), t(' 像素')]
     case 'getPixelColor': return concat([t('取点颜色 ')], pixelCoordSegments(p, ''))
     case 'getRelativePixelColor': return concat([t('相对取点颜色 ')], pixelCoordSegments(p, ''))
+    case 'getRegionImage': return concat([t('取区域图片 ')], regionSummarySegments(p))
+    case 'getRelativeRegionImage': return concat([t('相对取区域图片（窗口内区域） ')], regionSummarySegments(p))
+    case 'ocrText': return concat([t('文字识别 ')], regionSummarySegments(p))
+    case 'ocrRelativeText': return concat([t('相对文字识别（窗口内区域） ')], regionSummarySegments(p))
+    case 'findImageLocation': {
+      return concat(
+        [t('搜索图片 '), ...imageParamSegments(p)], [t(' 区域 ')], regionSummarySegments(p),
+        [t('，返回 '), v(imagePositionLabel(p.position)), t('，阈值 '), v(p.threshold ?? 85)]
+      )
+    }
+    case 'findRelativeImageLocation': {
+      return concat(
+        [t('相对搜索图片（窗口内区域） '), ...imageParamSegments(p)], [t(' 区域 ')], regionSummarySegments(p),
+        [t('，返回 '), v(imagePositionLabel(p.position)), t('，阈值 '), v(p.threshold ?? 85)]
+      )
+    }
     case 'mouseWheel': return [t('滚轮'), v(Number(p.z) < 0 ? '向下' : '向上'), t(' '), v(Math.abs(Number(p.z) || 0)), t(' 格')]
     case 'wait': {
       const min = p.minMs ?? p.durationMs ?? 0

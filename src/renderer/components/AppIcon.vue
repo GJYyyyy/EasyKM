@@ -83,7 +83,7 @@ const customNames = new Set([
   'coord-x', 'coord-y', 'caps-lock', 'num-lock', 'case-sensitive', 'variable',
   'if', 'sliders', 'import', 'export', 'comment', 'return',
   'wait', 'move-set', 'move-to', 'move-rel', 'move-base',
-  'batch', 'copy', 'disable', 'enable',
+  'batch', 'copy', 'disable', 'enable', 'eye',
 ])
 const isCustom = computed(() => customNames.has(props.name))
 
@@ -266,6 +266,13 @@ const mouseHighlight = computed(() => {
       <path d="M20 5v6a4 4 0 0 1-4 4H5" />
       <path d="m9 11-4 4 4 4" />
     </g>
+    <!-- 图像识别分组：眼睛，突出“视觉”概念 -->
+    <g v-else-if="name === 'eye'">
+      <path d="M2.6 12S6.1 5.8 12 5.8 21.4 12 21.4 12 17.9 18.2 12 18.2 2.6 12 2.6 12Z" />
+      <circle cx="12" cy="12" r="3" />
+      <circle cx="12" cy="12" r="1.15" fill="currentColor" stroke="none" />
+    </g>
+
     <!-- 操作菜单：带勾选的命令列表，表示对选中命令批量操作 -->
     <g v-else-if="name === 'batch'">
       <rect x="3.5" y="4.5" width="17" height="15" rx="3" />

@@ -15,6 +15,8 @@
 #include "backend.h"
 #include "cancellation.h"
 #include "gbil_api.h"
+#include "imageTools.h"
+#include "ocrTools.h"
 #include "recorder.h"
 #include "screenColor.h"
 #include "windowControl.h"
@@ -386,6 +388,51 @@ bool dispatch(const std::string& method, const json& params, json& result) {
     }
     if (method == "unfreezescreen") {
         result = screenColor::unfreezeScreen();
+        return true;
+    }
+
+    // ── 区域取图 / 图片识别 / OCR（只读屏幕，与当前后端无关） ──
+    if (method == "frozenregiontopng") {
+        result = imageTools::frozenRegionToPng(
+            requireInt(params, "x1"), requireInt(params, "y1"),
+            requireInt(params, "x2"), requireInt(params, "y2"),
+            requireString(params, "file"));
+        return true;
+    }
+    if (method == "captureregiontopng") {
+        result = imageTools::captureRegionToPng(
+            requireInt(params, "x"), requireInt(params, "y"),
+            requireInt(params, "width"), requireInt(params, "height"),
+            requireString(params, "file"));
+        return true;
+    }
+    if (method == "imagecompare") {
+        result = imageTools::compareImages(
+            requireString(params, "fileA"), requireString(params, "fileB"));
+        return true;
+    }
+    if (method == "findimagetemplate") {
+        const double threshold = params.contains("threshold") ? params["threshold"].get<double>() : 85.0;
+        result = imageTools::findTemplateInRegion(
+            requireInt(params, "x1"), requireInt(params, "y1"),
+            requireInt(params, "x2"), requireInt(params, "y2"),
+            requireString(params, "file"), threshold);
+        return true;
+    }
+    if (method == "ocrregion") {
+        const int scale = params.contains("scale") ? params["scale"].get<int>() : 0;
+        result = ocrTools::ocrRegion(
+            requireInt(params, "x"), requireInt(params, "y"),
+            requireInt(params, "width"), requireInt(params, "height"), scale);
+        return true;
+    }
+    if (method == "ocrfile") {
+        const int scale = params.contains("scale") ? params["scale"].get<int>() : 0;
+        result = ocrTools::ocrFile(requireString(params, "file"), scale);
+        return true;
+    }
+    if (method == "ocrlanguages") {
+        result = ocrTools::languages();
         return true;
     }
 

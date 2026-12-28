@@ -1251,6 +1251,7 @@ onUnmounted(() => {
           <div class="command-scroll" @scroll="closeInsertCascader">
             <CommandList
               :commands="selected.commands"
+              :script-id="selected.id"
               :disabled="editingDisabled"
               :view-mode="commandViewMode"
               :selected-ids="activeSelectedCommandIds"
@@ -1313,6 +1314,7 @@ onUnmounted(() => {
       :command="editingCommand"
       :editing="editingExisting"
       :available-variables="modalAvailableVariables"
+      :script-id="selected?.id || ''"
       @close="closeCommandModal"
       @save="editingExisting ? saveExistingCommand($event) : saveNewCommand($event)"
     />
