@@ -1,6 +1,6 @@
 # EasyKM
 
-基于 Electron 的键鼠自动化工具。C++ 层封装硬件 SDK、全局键鼠录制钩子与 Win32 备用实现，Electron 负责界面、脚本执行与进程管理。当前版本为 `3.9.0`，在 2.1.1 对齐 Win32 与 gbil 后端鼠键参数和移动轨迹行为的基础上，新增自定义脚本编程命令体系：变量、调试弹窗、判断、switch 分支、循环与条件即时查询，并提供取点取色、脚本编辑撤回/重做、变量名搜索选择、条件三栏布局等编辑体验；3.5.0 新增简洁/常规脚本界面、自启动与脚本存放目录设置、脚本导入导出，并进一步对齐 gbil 与 Win32 后端语义；3.6.0 新增取点取色目标窗口选择与窗口控制、窗口内坐标与相对取点颜色、鼠标移动模式与 Win32 轨迹对齐、全局窗口基点与落点偏移、获取窗口基点、贝塞尔过冲修正、等待随机延时、最长脚本运行时间与随机长等待，并改善高 DPI 坐标、长耗时移动停止与 gbil 贝塞尔水平移动的稳定性；同时新增以 `EasyKM.exe` 子命令形式提供的本机 CLI、仅本机可访问的随机端口控制接口，以及配套的 Agent Skill（`skills/easykm`）；3.7.0 新增函数脚本与返回/调用命令、启动与查询程序、本地 HTTP 日志服务、循环每轮等待、中文变量与参数名、程序下拉选择、命令多选与批量禁用/启用、分支子块折叠、组合条件树（且/或任意嵌套）与相对取点颜色，统一窗口基点与相对坐标语义，并完善本机 CLI、控制接口与 Agent Skill；3.8.0 新增图像识别能力：区域对象与图片对象、取区域图片、文字识别（Windows 内置离线 OCR）、搜索图片位置及各自相对变体，条件新增图片相等 / 不等 / 相似 / 不似比较，脚本图片随脚本目录保存并随 zip 导入导出，并同步完善命令 schema 与 Skill 文档；3.9.0 支持全局快捷键组合键（Ctrl / Alt / Shift 可叠加，主键支持 F1–F12、A–Z、0–9，默认改为两键组合 `Ctrl+Alt+F5`–`Ctrl+Alt+F9`，继续兼容旧的单个 F1–F12 配置）；设置页新增「启动日志」开关（默认关闭，仅开启时实时启动 HTTP 日志服务并启用日志端口），并按组添加分隔线，同时修复高 DPI 下设置窗口未居中、超出屏幕与宽度异常的问题；支持全量应用内更新：通过 Electron 内置 `autoUpdater` 与 `update.electronjs.org` 读取 GitHub Releases，仅对通过 `Setup.exe` 安装的版本生效，非强制更新（检查失败仅提示、下载完成后由用户决定重启），设置页新增「更新」区域与托盘「重启并更新」项，免安装 zip 版继续手动下载。开发版进一步为图像识别加入可切换引擎：设置页「图像识别」分组可选择文字识别引擎（默认 Windows 内置 OCR / 第三方 Tesseract 5）与图片识别引擎（默认 OpenCV / 自研 NCC 粗到精算法），Tesseract 语言包（chi_sim + eng）随程序分发，所选引擎不可用时直接报错不回退。
+基于 Electron 的键鼠自动化工具。C++ 层封装硬件 SDK、全局键鼠录制钩子与 Win32 备用实现，Electron 负责界面、脚本执行与进程管理。当前版本为 `3.9.0`，在 2.1.1 对齐 Win32 与 gbil 后端鼠键参数和移动轨迹行为的基础上，新增自定义脚本编程命令体系：变量、调试弹窗、判断、switch 分支、循环与条件即时查询，并提供取点取色、脚本编辑撤回/重做、变量名搜索选择、条件三栏布局等编辑体验；3.5.0 新增简洁/常规脚本界面、自启动与脚本存放目录设置、脚本导入导出，并进一步对齐 gbil 与 Win32 后端语义；3.6.0 新增取点取色目标窗口选择与窗口控制、窗口内坐标与相对取点颜色、鼠标移动模式与 Win32 轨迹对齐、全局窗口基点与落点偏移、获取窗口基点、贝塞尔过冲修正、等待随机延时、最长脚本运行时间与随机长等待，并改善高 DPI 坐标、长耗时移动停止与 gbil 贝塞尔水平移动的稳定性；同时新增以 `EasyKM.exe` 子命令形式提供的本机 CLI、仅本机可访问的随机端口控制接口，以及配套的 Agent Skill（`skills/easykm`）；3.7.0 新增函数脚本与返回/调用命令、启动与查询程序、本地 HTTP 日志服务、循环每轮等待、中文变量与参数名、程序下拉选择、命令多选与批量禁用/启用、分支子块折叠、组合条件树（且/或任意嵌套）与相对取点颜色，统一窗口基点与相对坐标语义，并完善本机 CLI、控制接口与 Agent Skill；3.8.0 新增图像识别能力：区域对象与图片对象、取区域图片、文字识别（Windows 内置离线 OCR）、搜索图片位置及各自相对变体，条件新增图片相等 / 不等 / 相似 / 不似比较，脚本图片随脚本目录保存并随 zip 导入导出，并同步完善命令 schema 与 Skill 文档；3.9.0 支持全局快捷键组合键（Ctrl / Alt / Shift 可叠加，主键支持 F1–F12、A–Z、0–9，默认改为两键组合 `Ctrl+Alt+F5`–`Ctrl+Alt+F9`，继续兼容旧的单个 F1–F12 配置）；设置页新增「启动日志」开关（默认关闭，仅开启时实时启动 HTTP 日志服务并启用日志端口），并按组添加分隔线，同时修复高 DPI 下设置窗口未居中、超出屏幕与宽度异常的问题；支持全量应用内更新：通过 Electron 内置 `autoUpdater` 与 `update.electronjs.org` 读取 GitHub Releases，仅对通过 `Setup.exe` 安装的版本生效，非强制更新（检查失败仅提示、下载完成后由用户决定重启），设置页新增「更新」区域与托盘「重启并更新」项，免安装 zip 版继续手动下载。开发版进一步为图像识别加入可切换引擎：设置页「图像识别」分组可选择文字识别引擎（默认 Windows 内置 OCR / 第三方 Tesseract 5）与图片识别引擎（默认 OpenCV / 自研 NCC 粗到精算法），Tesseract 语言包（chi_sim + eng）随程序分发，所选引擎不可用时直接报错不回退。当前开发版还新增设置页「安装位置」展示与安装目录迁移（Setup 安装版可在应用内搬移整个安装目录并自动更新快捷方式与卸载项），以及 gbil 硬件热插拔后的运行后端动态协调（无脚本运行时自动降级/升级，脚本运行中不切换，结束后按需询问是否切换）。
 
 ## 项目结构
 
@@ -23,6 +23,8 @@ src/
 │   ├── controlServer.js  本机控制接口服务端（127.0.0.1 随机端口 + control.json 令牌）
 │   ├── controlClient.js  本机控制接口客户端（CLI 读取 control.json 并调用）
 │   ├── controlHandler.js 控制接口操作分发（op → 主进程现有能力）
+│   ├── installLocation.js 安装位置检测、目标目录校验与迁移辅助程序启动
+│   ├── backendPolicy.js  运行后端与 gbil 硬件插拔动态协调（空闲切换、脚本结束提示）
 │   ├── scriptValidate.js 脚本离线静态校验器（供 validate / create / update 使用）
 │   ├── commandCatalog.generated.json  由命令目录生成的机器可读 schema
 │   ├── commandDialog.js  脚本弹窗命令通道（渲染层/CLI 响应）
@@ -48,7 +50,8 @@ src/
     │   ├── nativeImageMatch.h/.cpp 自研图像识图算法（同尺寸 NCC 比较、模板匹配 NCC/纯色平方差，降采样粗搜索 + 原分辨率精定位）
     │   ├── ocrTools.h/.cpp   OCR 引擎分发 + Windows 内置 OCR（Windows.Media.Ocr，C++/WinRT）
     │   ├── tesseractOcr.h/.cpp 第三方 Tesseract 5 OCR（预处理、语言包定位、按行排序）
-    │   └── main.cpp          含 --probe 探针模式与后端选择逻辑
+    │   ├── migrateHelper.h/.cpp 安装目录迁移辅助模式（--migrate-helper：复制目录、快捷方式/注册表更新、启动新位置应用）
+    │   └── main.cpp          含 --probe 探针模式、--migrate-helper 辅助模式、后端选择与硬件在位监控
     └── build/            编译产物（已 gitignore）
 scripts/
 └── export-command-schema.mjs  从 commandCatalog.js 生成 commandCatalog.generated.json 与 Skill 命令参考
@@ -278,6 +281,14 @@ EasyKM.exe dialog list | dialog respond <id> [--ok|--cancel] [--value 文本] [-
 
 Windows 安装包由 `@electron-forge/maker-squirrel` 生成，底层是 Squirrel.Windows，天然支持覆盖安装升级。
 
+### 安装位置与迁移
+
+Setup 安装包由 Squirrel 制作，安装器本身不提供选择目录的界面，固定安装到 `%LOCALAPPDATA%\EasyKM`。设置页「系统」分组新增「安装位置」，显示当前程序文件所在目录：
+
+- **Setup 安装版**：显示 Squirrel 安装根目录（如 `C://Users//<用户>//AppData//Local//EasyKM`），提供「迁移安装目录」按钮。选择空文件夹并确认后，应用会把 `easymkm-native.exe` 复制到临时目录并以 `--migrate-helper` 分离启动，随后当前进程退出；辅助程序等待旧进程退出后复制整个安装根目录（含 `app-<版本>`、`packages`、`Update.exe` 与根入口程序），更新桌面/开始菜单快捷方式与卸载注册表项，再从新位置启动应用并删除旧目录。目标目录必须为空且可写、磁盘空间足够，不能与当前安装目录相同或互相包含；脚本运行、录制中或正在重启安装更新时不能迁移。复制或启动任一环节失败时会回滚快捷方式/注册表并重新启动旧位置应用。迁移不移动 `%APPDATA%\EasyKM` 下的设置与脚本；新位置保留 Squirrel 目录结构，后续覆盖安装与应用内更新继续可用（更新会装到新目录）。迁移辅助程序启动时会写就绪标记，若启动失败当前应用不会退出并提示错误。
+- **免安装 zip 版**：只展示程序所在目录并提示可直接移动整个文件夹（无快捷方式与卸载项，也不支持应用内更新）。
+- **开发模式**：仅展示目录，不适用迁移。
+
 ### 覆盖安装更新
 
 用新版本 `Setup.exe` 覆盖安装旧版本不需要先卸载。自包含「安装器检测」的版本起，运行中的 EasyKM 会自动退出，不再要求用户先手动关闭：
@@ -447,6 +458,21 @@ const r = await window.easykm.startSelected()
 - `shutdown` 返回 `{"id":N,"ok":true,"result":true}`，随后进程以退出码 `0` 结束；使用硬件后端时会执行 `closedevice()`。
 - C++ 首行 `{"event":"ready","backend":"..."}` 是事件消息，不是 RPC 响应；主进程必须先消费它，否则后续 id 会错位。
 
+### 运行后端与硬件热插拔
+
+`src/native/src/main.cpp` 在探针确认 `gbild64.dll` 可安全加载后启动硬件在位监控线程：每秒在命令执行的间隙探测一次（正在使用 gbil 时先查 `isconnected()`，断开时尝试关闭并重新打开以覆盖拔出后重插；未使用 gbil 时按探针方式短暂 `opendevice/closedevice` 只判断在位），状态变化主动推送 `{"event":"hardware","hardware":bool,"backend":...,"dllAvailable":...}`。`getbackendinfo` 读取时也会刷新一次在位状态。`src/main/backendPolicy.js` 结合脚本运行态做以下协调：
+
+- **没有脚本运行时**：
+  - 硬件拔出：若当前是 gbil 立即降级 Win32，广播设置后设置页自动隐藏「运行后端」；`settings.backend` 保存的用户偏好不变。
+  - 硬件插入：若用户偏好为专用硬件（`settings.backend === 'gbil'`）自动升回 gbil 并显示「运行后端」；若用户手动选择过 Win32 模拟（`settings.backend === 'win32'`）则保持 Win32，仅显示选项。
+- **有脚本运行时**：不实时调整后端，也不更新设置页的硬件显示；结束后延迟约 200ms 对账一次。
+- **脚本结束后**：
+  - 硬件不在位：自动降级 Win32（不提示）。
+  - 硬件在位且当前已是 gbil：无需处理。
+  - 硬件在位、当前为 Win32、偏好为专用硬件：在主窗口脚本结束提示关闭后弹出确认框「检测到 gbil 硬件，是否切换到 gbil 硬件后端？」；选择切换到 gbil 后立即切换并广播设置页同步；选择「保持当前后端」后，本轮硬件连接期间不再对后续脚本结束重复提醒，直到硬件拔出或应用重启。
+- 设置页/CLI 明确选择 `backend` 时才写入用户偏好；自动降级与升级只改变实际后端，不改偏好。
+- `app.status` / `settings get` 中的 `backend.preference` 仍是 native 当前请求偏好，`settings.backend` 才是持久化用户偏好。
+
 ### gbil 后端（硬件在位）
 
 | 范围 | 结果 |
@@ -482,7 +508,7 @@ const r = await window.easykm.startSelected()
 
 > 返回值归一化：两个后端的 `result` 已统一。成功时 `pressandrelease*` / `pressandreleasemousebutton` 返回 `2`，`inputstring` 返回约 `2 × 字符数`，`movemouseto` / `movemouserelative` / `setmouseposition` 返回 `1`（内部轨迹步数不再对外暴露）；状态查询返回 `0/1` 或坐标，参数设置返回 `1`，失败返回 `0`。前端不再需要区分后端。
 
-> 本轮 gbil 实测时硬件已插入；拔出后重启 exe 会走 Win32 后端。后端只在启动时检测一次，运行中插拔不会自动切换。
+> 上述 2.1.x 实测时硬件已插入；当时后端只在启动时检测一次，运行中插拔不会自动切换。当前版本已改为运行中动态检测与切换，规则见上文「运行后端与硬件热插拔」。
 
 ### 2.1.1 后端行为对齐
 

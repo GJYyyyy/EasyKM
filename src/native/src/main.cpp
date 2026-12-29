@@ -16,6 +16,7 @@
 #include "cancellation.h"
 #include "gbil_api.h"
 #include "imageTools.h"
+#include "migrateHelper.h"
 #include "ocrTools.h"
 #include "recorder.h"
 #include "screenColor.h"
@@ -25,6 +26,7 @@
 #include <nlohmann/json.hpp>
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <deque>
 #include <iostream>
@@ -69,9 +71,16 @@ void enablePerMonitorV2DpiAwareness(bool log) {
 
 std::unique_ptr<Backend> g_backend;
 bool g_usingGbil = false;
-bool g_hardwareDetected = false;  // 探针确认硬件存在（与当前后端无关）
+std::atomic<bool> g_hardwareDetected{false};  // 探针/监控确认硬件存在（与当前后端无关）
 std::string g_preference = "gbil"; // 当前请求的后端偏好（可被 setbackend 改写）
 std::mutex g_outputMutex;          // RPC 响应与录制事件共用 stdout，必须串行输出
+
+// 后端状态与 gbil SDK 调用互斥：主线程执行每条命令时持有，硬件监控线程用
+// try_lock 只在空闲间隙探测；用递归锁是因为 dispatch 内部的 setbackend /
+// getbackendinfo 也会重复加锁。
+std::recursive_mutex g_backendMutex;
+std::atomic<bool> g_monitorStop{false};
+std::thread g_hardwareMonitorThread;
 
 void writeLine(const std::string& line) {
     std::lock_guard<std::mutex> lock(g_outputMutex);
@@ -268,10 +277,74 @@ struct SwitchResult {
 };
 
 bool gbilAvailable() {
-    return g_probe.completed && g_probe.dllOk && g_hardwareDetected;
+    return g_probe.completed && g_probe.dllOk && g_hardwareDetected.load();
+}
+
+// 在当前锁内探测 gbil 硬件是否在位。
+// - 正在使用 gbil 后端（设备已打开）：先问 isconnected；若已断开则关闭并尝试
+//   重新打开一次，覆盖“拔出后重插”的情况，成功则硬件视为在位且设备恢复可用；
+// - 未使用 gbil 后端：按探针同样方式短暂 opendevice/closedevice，只判断在位。
+// 调用方必须已持有 g_backendMutex，且不在命令执行过程中（监控线程用 try_lock，
+// dispatch 在主循环持锁执行）。
+bool detectHardwarePresenceLocked() {
+    // 探针没有确认 DLL 可安全加载时，绝不在主进程里加载 gbild64.dll。
+    if (!g_probe.completed || !g_probe.dllOk) return false;
+
+    if (g_usingGbil) {
+        if (gbilApi().isconnected && gbilApi().isconnected() != 0) return true;
+        if (gbilApi().closedevice) gbilApi().closedevice();
+        if (!gbilApi().opendevice) return false;
+        const int openRet = gbilApi().opendevice(0);
+        if (openRet == 1 && gbilApi().isconnected && gbilApi().isconnected() != 0) return true;
+        if (openRet == 1 && gbilApi().closedevice) gbilApi().closedevice();
+        return false;
+    }
+
+    if (!gbilApi().module && !loadGbilDll()) return false;
+    if (!gbilApi().opendevice || !gbilApi().isconnected) return false;
+    const int openRet = gbilApi().opendevice(0);
+    const bool connected = (openRet == 1 && gbilApi().isconnected() != 0);
+    if (openRet == 1 && gbilApi().closedevice) gbilApi().closedevice();
+    return connected;
+}
+
+// 硬件存在性监控线程：每秒探测一次，状态变化时主动向 Electron 推送
+// hardware 事件（不改变当前后端；是否切换由主进程结合脚本运行态决定）。
+void hardwareMonitorLoop() {
+    while (!g_monitorStop.load()) {
+        for (int i = 0; i < 20 && !g_monitorStop.load(); ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        }
+        if (g_monitorStop.load()) break;
+
+        bool changed = false;
+        bool now = false;
+        std::string backendName = "win32";
+        bool dllOk = false;
+        {
+            std::unique_lock<std::recursive_mutex> lock(g_backendMutex, std::try_to_lock);
+            if (!lock.owns_lock()) continue;  // 正在执行命令/切换后端，下个周期再探测
+            now = detectHardwarePresenceLocked();
+            if (now != g_hardwareDetected.load()) {
+                g_hardwareDetected.store(now);
+                changed = true;
+                backendName = g_backend ? g_backend->name() : std::string("win32");
+                dllOk = g_probe.completed && g_probe.dllOk;
+            }
+        }
+        if (changed) {
+            json ev;
+            ev["event"] = "hardware";
+            ev["hardware"] = now;
+            ev["backend"] = backendName;
+            ev["dllAvailable"] = dllOk;
+            writeLine(ev.dump());
+        }
+    }
 }
 
 SwitchResult switchBackend(const std::string& requested) {
+    std::lock_guard<std::recursive_mutex> lock(g_backendMutex);
     SwitchResult r;
 
     // 先释放当前后端。gbil 后端关闭设备后再卸载 DLL。
@@ -292,6 +365,7 @@ SwitchResult switchBackend(const std::string& requested) {
             const int openRet = gbilApi().opendevice(0);
             if (openRet == 1 && gbilApi().isconnected() != 0) {
                 g_usingGbil = true;
+                g_hardwareDetected.store(true);
                 g_backend.reset(createGbilBackend());
                 r.ok = true;
                 r.active = "gbil";
@@ -305,10 +379,11 @@ SwitchResult switchBackend(const std::string& requested) {
         r.reason = "unknown backend: " + requested;
     }
 
-    // 任何失败都静默降级 Win32。
+    // 任何失败都静默降级 Win32，并顺带刷新一次硬件在位状态。
     g_backend.reset(createWin32Backend());
     r.active = "win32";
     r.ok = (requested == "win32");
+    g_hardwareDetected.store(detectHardwarePresenceLocked());
     return r;
 }
 
@@ -316,12 +391,15 @@ SwitchResult switchBackend(const std::string& requested) {
 bool dispatch(const std::string& method, const json& params, json& result) {
     // 后端管理类方法会替换 g_backend，必须在取 Backend& 之前处理。
     if (method == "getbackendinfo") {
+        std::lock_guard<std::recursive_mutex> lock(g_backendMutex);
+        // 读取时顺便刷新硬件在位状态，保证脚本刚结束/刚插拔后主进程拿到的就是最新值。
+        g_hardwareDetected.store(detectHardwarePresenceLocked());
         json available = json::array();
         available.push_back("win32");
         if (gbilAvailable()) available.push_back("gbil");
         result = {
-            {"backend", g_backend->name()},
-            {"hardware", g_hardwareDetected},
+            {"backend", g_backend ? g_backend->name() : std::string("win32")},
+            {"hardware", g_hardwareDetected.load()},
             {"dllAvailable", g_probe.completed && g_probe.dllOk},
             {"available", available},
             {"preference", g_preference},
@@ -616,6 +694,14 @@ void stdinReaderLoop() {
 } // namespace
 
 int main(int argc, char** argv) {
+    // 安装目录迁移辅助模式：由主应用把本程序复制到临时目录后以分离进程启动，
+    // 不进入探针/JSON-RPC 流程，也不输出任何 stdout。
+    for (int i = 1; i < argc; ++i) {
+        if (std::string(argv[i]) == "--migrate-helper") {
+            return runMigrationHelper();
+        }
+    }
+
     const bool probeMode = argc >= 2 && std::string(argv[1]) == "--probe";
 
     // 必须最先执行：让后续所有屏幕/鼠标/钩子 API 使用物理像素坐标系。
@@ -639,7 +725,7 @@ int main(int argc, char** argv) {
 
     // ── 后端探测：先问探针，失败则静默降级 Win32 ─────────
     g_probe = probeGbil();
-    g_hardwareDetected = g_probe.hardware;
+    g_hardwareDetected.store(g_probe.hardware);
 
     // 启动选择与运行时切换共用 switchBackend，语义一致。
     const SwitchResult started = switchBackend(g_preference);
@@ -659,11 +745,17 @@ int main(int argc, char** argv) {
     json ready;
     ready["event"] = "ready";
     ready["backend"] = g_backend->name();
-    ready["hardware"] = g_hardwareDetected;
+    ready["hardware"] = g_hardwareDetected.load();
     ready["dllAvailable"] = g_probe.completed && g_probe.dllOk;
     writeLine(ready.dump());
 
     recorder::setEmitCallback(writeLine);
+
+    // 探针确认 DLL 可以安全加载后，才启动硬件在位监控线程（周期探测并推送事件）。
+    if (g_probe.completed && g_probe.dllOk) {
+        g_monitorStop.store(false);
+        g_hardwareMonitorThread = std::thread(hardwareMonitorLoop);
+    }
 
     // ── stdin/stdout JSON-RPC 长驻循环 ────────────────────
     // stdin 由独立线程读取：主线程执行长命令（带大延时的鼠标轨迹、字符串输入等）
@@ -691,7 +783,14 @@ int main(int argc, char** argv) {
 
         cancellation::beginCommand(req.seq);
         json result;
-        if (dispatch(req.method, req.params, result)) {
+        bool handled = false;
+        {
+            // 整条命令执行期间持锁：硬件监控线程只在命令间隙 try_lock 探测，
+            // 避免与 gbil SDK 命令并发访问设备。
+            std::lock_guard<std::recursive_mutex> backendLock(g_backendMutex);
+            handled = dispatch(req.method, req.params, result);
+        }
+        if (handled) {
             respond(req.id, true, result);
         } else {
             respond(req.id, false, "unknown method: " + req.method);
@@ -699,6 +798,8 @@ int main(int argc, char** argv) {
     }
 
     // ── 退出清理 ──────────────────────────────────────────
+    g_monitorStop.store(true);
+    if (g_hardwareMonitorThread.joinable()) g_hardwareMonitorThread.join();
     {
         std::string recorderError;
         recorder::stop(recorderError);

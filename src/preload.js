@@ -68,6 +68,14 @@ contextBridge.exposeInMainWorld('easykm', {
     setHotkeys: (recordStartHotkey, recordStopHotkey, startHotkey, stopHotkey, pickerToggleHotkey) =>
         ipcRenderer.invoke('settings:setHotkeys', recordStartHotkey, recordStopHotkey, startHotkey, stopHotkey, pickerToggleHotkey),
     setBackend: (backend) => ipcRenderer.invoke('settings:setBackend', backend),
+    respondBackendSwitchPrompt: (accept) => ipcRenderer.invoke('backend:respondSwitchPrompt', !!accept),
+    onBackendSwitchPrompt: (callback) => {
+        const listener = (_event, payload) => callback(payload);
+        ipcRenderer.on('backend:switch-prompt', listener);
+        return () => ipcRenderer.removeListener('backend:switch-prompt', listener);
+    },
+    chooseInstallDir: () => ipcRenderer.invoke('install:chooseDir'),
+    migrateInstallDir: (targetDir) => ipcRenderer.invoke('install:migrate', targetDir),
     setHideWindowOnRun: (value) => ipcRenderer.invoke('settings:setHideWindowOnRun', !!value),
     setMaxRuntimeHours: (hours) => ipcRenderer.invoke('settings:setMaxRuntimeHours', hours),
     setLogEnabled: (value) => ipcRenderer.invoke('settings:setLogEnabled', !!value),

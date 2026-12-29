@@ -1,6 +1,6 @@
 <script setup>
-import { reactive, computed, onMounted, onUnmounted, ref, nextTick } from 'vue'
-import { message } from 'ant-design-vue'
+import { reactive, computed, onMounted, onUnmounted, ref, nextTick, watch } from 'vue'
+import { message, Modal } from 'ant-design-vue'
 import {
   settingsInfo,
   scriptRunning,
@@ -44,7 +44,7 @@ const form = reactive({
   imageMatchEngine: 'opencv',
 })
 
-// 只有探针确认硬件存在时才显示后端切换项；脚本运行时整张表单只读。
+// 只有探针/硬件监控确认硬件在位时才显示后端切换项；脚本运行时整张表单只读。
 const hasHardware = computed(() => !!settingsInfo.backend.hardware)
 const disabled = computed(() => !!scriptRunning.value)
 const hotkeySaving = ref(false)
@@ -54,6 +54,73 @@ const logEnabledSaving = ref(false)
 const logPortSaving = ref(false)
 const engineSaving = ref(false)
 const scriptsDirInfo = computed(() => settingsInfo.scriptsDir || { currentDir: '', defaultDir: '', isCustom: false })
+const installInfo = computed(() => settingsInfo.installLocation || {
+  currentDir: '',
+  exeDir: '',
+  versionDir: '',
+  isPackaged: false,
+  isSquirrel: false,
+  canMigrate: false,
+  reason: '',
+})
+const installBusy = ref(false)
+
+// 后端由主进程在任何窗口/硬件插拔触发切换后，设置页表单值跟随同步；
+// 「运行后端」显示/隐藏变化时重新自适应窗口高度。
+watch(
+  () => settingsInfo.backend.backend,
+  (value) => {
+    if (value) form.backend = value
+  }
+)
+watch(hasHardware, () => fitSettingsWindow())
+
+async function migrateInstallDir() {
+  if (disabled.value || installBusy.value) return
+  if (!installInfo.value.canMigrate) {
+    message.info(installInfo.value.reason === 'portable'
+      ? '免安装版直接移动整个程序文件夹即可'
+      : '开发模式下不支持迁移安装目录')
+    return
+  }
+  installBusy.value = true
+  let picked = null
+  try {
+    picked = await window.easykm.chooseInstallDir()
+  } catch (err) {
+    picked = { ok: false, error: err?.message || String(err) }
+  } finally {
+    installBusy.value = false
+  }
+  if (!picked || picked.canceled) return
+  if (!picked.ok) {
+    message.error((picked && picked.error) || '选择安装目录失败')
+    return
+  }
+  const target = picked.path
+  const current = picked.currentDir || installInfo.value.currentDir
+  Modal.confirm({
+    title: '迁移安装目录',
+    content: `将把 EasyKM 从\n${current}\n迁移到\n${target}\n\n迁移时会关闭应用，移动完成后自动从新位置重启，并更新快捷方式和卸载信息。目标目录需为空文件夹。`,
+    okText: '迁移并重启',
+    cancelText: '取消',
+    centered: true,
+    width: 460,
+    onOk: async () => {
+      let ret = null
+      try {
+        ret = await window.easykm.migrateInstallDir(target)
+      } catch (err) {
+        ret = { ok: false, error: err?.message || String(err) }
+      }
+      if (!ret || !ret.ok) {
+        message.error((ret && ret.error) || '迁移安装目录失败')
+        return
+      }
+      message.info('正在关闭应用并迁移安装目录，请稍候…')
+    },
+  })
+}
 
 // 应用内更新状态（由主进程维护并推送）。设置页只负责展示与触发检查/安装。
 const updateInfo = reactive({
@@ -736,11 +803,40 @@ onUnmounted(() => {
         </div>
       </a-form-item>
 
+      <a-form-item label="安装位置">
+        <div class="dir-path" :title="installInfo.currentDir">{{ installInfo.currentDir || '—' }}</div>
+        <div class="dir-actions">
+          <a-button
+            :disabled="disabled || installBusy || !installInfo.canMigrate"
+            :loading="installBusy"
+            @click="migrateInstallDir"
+          >
+            迁移安装目录
+          </a-button>
+        </div>
+        <div class="setting-hint narrow-hint">
+          <template v-if="installInfo.canMigrate">
+            当前程序文件所在目录。迁移会关闭应用，把整个安装目录移动到新位置后自动重启，
+            并同步更新桌面/开始菜单快捷方式和卸载信息；应用内更新在新位置继续可用。
+            目标目录需为空文件夹；脚本运行或录制期间不能迁移。
+          </template>
+          <template v-else-if="installInfo.reason === 'portable'">
+            当前为免安装版，直接移动整个程序文件夹即可，设置与脚本数据不受影响。
+          </template>
+          <template v-else>开发模式下不适用。</template>
+        </div>
+      </a-form-item>
+
       <a-form-item v-if="hasHardware" label="运行后端">
         <a-select v-model:value="form.backend" :disabled="disabled" @change="changeBackend">
           <a-select-option value="gbil">专用硬件</a-select-option>
           <a-select-option value="win32">Win32 模拟</a-select-option>
         </a-select>
+        <div class="setting-hint narrow-hint">
+          插上 gbil 硬件且当前无脚本运行时显示：偏好为「专用硬件」会自动切回 gbil；
+          手动选过 Win32 模拟则保持 Win32。拔出硬件会自动降级 Win32 并隐藏此项。
+          脚本运行期间不实时切换，结束后若检测到硬件会询问是否切换到 gbil。
+        </div>
       </a-form-item>
     </a-form>
 

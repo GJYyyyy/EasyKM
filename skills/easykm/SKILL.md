@@ -116,7 +116,7 @@ EKM settings get
 EKM settings set maxRuntimeHours 12
 EKM settings set hideWindowOnRun true
 EKM settings set commandViewMode compact
-EKM settings set backend win32            # 或 gbil；脚本运行中不可改
+EKM settings set backend win32            # 或 gbil；写入用户偏好并立即切换，脚本运行中不可改
 EKM settings set ocrEngine tesseract      # 文字识别引擎：windows（默认）| tesseract；运行中不可改
 EKM settings set imageMatchEngine native  # 图片识别引擎：opencv（默认）| native；运行中不可改
 EKM settings set logEnabled true          # 开启本地 HTTP 日志服务（每次启动默认关闭）
@@ -128,6 +128,8 @@ EKM settings set scriptsDir ""            # 恢复默认目录
 EKM settings set recordStartHotkey "Ctrl+Alt+F5"   # 组合快捷键，脚本运行/录制中不可改
 EKM settings set hotkeys '{"recordStart":"Ctrl+Alt+F5","recordStop":"Ctrl+Alt+F6","start":"Ctrl+Alt+F7","stop":"Ctrl+Alt+F8","pickerToggle":"Ctrl+Alt+F9"}'
 ```
+- `settings get` 额外返回 `installLocation:{currentDir,exeDir,versionDir,isPackaged,isSquirrel,canMigrate,reason}`，用于查看安装位置；迁移安装目录（仅 Setup 安装版）和脚本结束后的 gbil 切换确认框只能在设置页 / 主窗口 GUI 操作。
+- 运行后端会随 gbil 硬件插拔自动协调：无脚本运行时拔出自动降级 Win32、偏好为 `gbil` 时插入自动升回 gbil（手动选过 `win32` 则保持）；脚本运行期间不切换，结束后若硬件在位且当前为 Win32 会弹出主窗口确认框询问是否切换。`settings set backend` 设置的是用户偏好，自动切换不会改写它。
 值按 JSON 解析（数字、布尔、对象），解析失败按字符串。`settings set` 返回 `{ok:true, settings}`；快捷键语法：1–3 个修饰键（Ctrl/Alt/Shift）+ 主键（F1–F12、A–Z、0–9），也兼容单个 F1–F12。热键被占用/非法时返回 `ok:false` 并保留原快捷键（不回退默认）。
 
 ### F. 屏幕、像素、鼠标、窗口（只读感知能力）
@@ -168,6 +170,7 @@ EKM picker open               # 打开取点取色窗口（窗口内截屏/放�
 | 运行日志查看 | ✅ `logs`（JSON） | 网页实时日志面板用浏览器访问 `log.urls`，CLI 不渲染页面 |
 | 应用内更新（检查、重启安装、免安装版打开发布页） | ❌ 仅 GUI；`app status` 可读取 `update` 状态 | 入口在设置页「更新」与托盘「重启并更新」（仅下载完成后出现）；仅通过 Setup.exe 安装的版本支持，检查失败不影响使用；脚本运行/录制中不能重启安装 |
 | 安装/升级/卸载/Squirrel 事件、托盘菜单点击 | ❌ 无 CLI | 托盘菜单项对应操作多数有 CLI 等价命令（启动/停止/录制/设置/退出）；应用内更新入口仅 GUI |
+| 安装位置查看 | ✅ `settings get` 的 `installLocation` | 仅 Setup 安装版支持应用内迁移；目录选择与迁移/重启只能在设置页「安装位置」操作，CLI 无迁移命令；免安装版直接移动文件夹 |
 | 进程注入/读内存/改封包/后台窗口定向消息/全屏无差别图像扫描 | ❌ 不提供 | 产品边界（`KNOWN_LIMITS` 见 README）；不要承诺 |
 
 ## 4. 常见错误与处理

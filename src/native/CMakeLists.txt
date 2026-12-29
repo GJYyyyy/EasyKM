@@ -44,6 +44,7 @@ add_executable(easymkm-native
   src/nativeImageMatch.cpp
   src/ocrTools.cpp
   src/tesseractOcr.cpp
+  src/migrateHelper.cpp
 )
 
 # 源码按 UTF-8 编译（新的错误提示与注释含中文），避免系统代码页导致乱码。
@@ -64,6 +65,11 @@ target_link_libraries(easymkm-native
   PRIVATE opencv_imgcodecs
   PRIVATE Tesseract::libtesseract
   PRIVATE dwmapi
+  # 安装目录迁移辅助：快捷方式 COM（IShellLink）与注册表
+  PRIVATE shell32
+  PRIVATE ole32
+  PRIVATE uuid
+  PRIVATE advapi32
   # Windows 内置 OCR（C++/WinRT）
   PRIVATE windowsapp
 )

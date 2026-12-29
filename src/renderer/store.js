@@ -62,6 +62,15 @@ export const settingsInfo = reactive({
     defaultDir: '',
     isCustom: false,
   },
+  installLocation: {
+    currentDir: '',
+    exeDir: '',
+    versionDir: '',
+    isPackaged: false,
+    isSquirrel: false,
+    canMigrate: false,
+    reason: '',
+  },
   logUrls: [],
 })
 
@@ -73,6 +82,7 @@ function applySettingsPayload(payload) {
   settingsInfo.isAdmin = !!payload.isAdmin
   if (typeof payload.isPackaged === 'boolean') settingsInfo.isPackaged = payload.isPackaged
   if (payload.scriptsDir) settingsInfo.scriptsDir = payload.scriptsDir
+  if (payload.installLocation) settingsInfo.installLocation = payload.installLocation
   if (Array.isArray(payload.logUrls)) settingsInfo.logUrls = payload.logUrls
   if (payload.hotkeys) {
     hotkeys.recordStart = payload.hotkeys.recordStart

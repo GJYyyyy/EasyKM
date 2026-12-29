@@ -21,6 +21,7 @@ let unsubCountdown = null
 let unsubRejected = null
 let unsubSettingsChanged = null
 let unsubScriptFinished = null
+let unsubBackendPrompt = null
 let unsubNavigateRecord = null
 
 // 脚本结束提示同一时间只保留最新一条：连续执行短脚本时先关掉上一条，避免弹框叠加。
@@ -31,14 +32,79 @@ function showScriptFinishedModal(type, config) {
     scriptFinishedModal = null
     try { previous.destroy() } catch (_) { /* 已关闭的实例忽略 */ }
   }
-  const modal = Modal[type]({
+  let modal = null
+  modal = Modal[type]({
     ...config,
     okText: '确定',
     afterClose: () => {
-      if (scriptFinishedModal === modal) scriptFinishedModal = null
+      const wasCurrent = scriptFinishedModal === modal
+      if (wasCurrent) scriptFinishedModal = null
+      if (wasCurrent && pendingBackendPrompt) {
+        const payload = pendingBackendPrompt
+        pendingBackendPrompt = null
+        showBackendSwitchPrompt(payload)
+      }
     },
   })
   scriptFinishedModal = modal
+}
+
+// gbil 硬件切换确认：在主窗口显示，用户选择结果回传主进程。
+// 若此时脚本结束提示还开着，等它关闭后再弹出，避免两个弹框叠在一起。
+let pendingBackendPrompt = null
+function handleBackendSwitchPrompt(payload) {
+  if (scriptFinishedModal) {
+    pendingBackendPrompt = payload || {}
+    return
+  }
+  showBackendSwitchPrompt(payload || {})
+}
+
+let backendPromptModal = null
+function showBackendSwitchPrompt(payload) {
+  if (backendPromptModal) {
+    const previous = backendPromptModal
+    backendPromptModal = null
+    try { previous.destroy() } catch (_) { /* 已关闭的实例忽略 */ }
+  }
+  let answered = false
+  let modal = null
+  modal = Modal.confirm({
+    title: '检测到 gbil 硬件',
+    content: '脚本已运行结束，检测到已连接 gbil 专用硬件。是否切换到 gbil 硬件后端？',
+    okText: '切换到 gbil',
+    cancelText: '保持当前后端',
+    centered: true,
+    width: 400,
+    maskClosable: false,
+    keyboard: false,
+    afterClose: () => {
+      if (backendPromptModal === modal) backendPromptModal = null
+    },
+    onOk: async () => {
+      answered = true
+      let r = null
+      try {
+        r = await window.easykm.respondBackendSwitchPrompt(true)
+      } catch (err) {
+        r = { ok: false, error: err?.message || String(err) }
+      }
+      if (!r || !r.ok) {
+        message.error((r && r.error) || '切换到 gbil 硬件后端失败')
+        return
+      }
+      if (r.switched) message.success('已切换到 gbil 硬件后端')
+    },
+    onCancel: () => {
+      if (answered) return
+      answered = true
+      try {
+        const ret = window.easykm.respondBackendSwitchPrompt(false)
+        if (ret && typeof ret.catch === 'function') ret.catch(() => {})
+      } catch (_) { /* ignore */ }
+    },
+  })
+  backendPromptModal = modal
 }
 
 const router = useRouter()
@@ -135,6 +201,10 @@ onMounted(() => {
     // 固定 key：连续按启动快捷键只更新同一条提示，不堆叠 toast。
     message.warning({ content: text || '请先选择或进入一个脚本页面，再启动脚本', key: 'script-start-rejected' })
   })
+  // 脚本运行结束后检测到 gbil 硬件时，主进程询问是否切换到 gbil 后端
+  unsubBackendPrompt = window.easykm.onBackendSwitchPrompt((payload) => {
+    handleBackendSwitchPrompt(payload)
+  })
   // 脚本结束状态提示：成功绿色、失败红色、手动停止蓝色
   unsubScriptFinished = window.easykm.onScriptFinished((payload) => {
     const content = payload?.message || ''
@@ -156,6 +226,7 @@ onUnmounted(() => {
   if (unsubRejected) unsubRejected()
   if (unsubSettingsChanged) unsubSettingsChanged()
   if (unsubScriptFinished) unsubScriptFinished()
+  if (unsubBackendPrompt) unsubBackendPrompt()
   if (unsubNavigateRecord) unsubNavigateRecord()
 })
 </script>

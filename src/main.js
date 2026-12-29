@@ -17,6 +17,8 @@ const { isAdmin } = require('./main/adminStatus')
 const singleInstance = require('./main/singleInstance')
 const { startInstallerWatcher } = require('./main/installerWatcher')
 const { createUpdater } = require('./main/updater')
+const installLocation = require('./main/installLocation')
+const { createBackendManager } = require('./main/backendPolicy')
 
 // 测试/调试隔离：在 Electron 读取 userData 之前改写到指定目录，避免测试实例触碰
 // 正式脚本与设置；正常启动不设置该环境变量，行为保持不变。
@@ -101,6 +103,10 @@ if (require('electron-squirrel-startup')) {
     let stopInstallerWatcher = null;
     let startupNoticeDelivered = false;
     easykm.onNativeEvent('record', (event) => recorder.push(event));
+    // gbil 硬件插拔事件：脚本运行中只记录不调整，结束后统一对账（见 backendPolicy）。
+    easykm.onNativeEvent('hardware', () => {
+        backendManager.handleHardwareEvent();
+    });
 
     // 统一退出清理入口：正常退出、安装更新重启以及开始安装器检测退出时都会走这里。
     // 必须在 autoUpdater.quitAndInstall() 之前调用（该调用会直接关闭窗口，
@@ -177,6 +183,10 @@ if (require('electron-squirrel-startup')) {
         if (settings.get().hideWindowOnRun) hideMainWindow();
     }
 
+    function currentInstallInfo() {
+        return installLocation.detectInstallInfo({ app });
+    }
+
     function currentSettingsPayload() {
         return {
             ok: true,
@@ -192,6 +202,7 @@ if (require('electron-squirrel-startup')) {
             isAdmin: isAdmin(),
             isPackaged: app.isPackaged,
             scriptsDir: customScripts.getDirInfo(),
+            installLocation: currentInstallInfo(),
             logUrls: logServer.urls(),
         };
     }
@@ -243,6 +254,7 @@ if (require('electron-squirrel-startup')) {
             isAdmin: isAdmin(),
             isPackaged: app.isPackaged,
             scriptsDir: customScripts.getDirInfo(),
+            installLocation: currentInstallInfo(),
             logUrls: logServer.urls(),
         });
     }
@@ -260,6 +272,8 @@ if (require('electron-squirrel-startup')) {
     const scripts = createBaseScripts(easykm, (running) => {
         broadcast('script-running-changed', running);
         refreshTrayMenu();
+        // 脚本运行中不调整后端；结束后延迟对账，必要时降级或提示切换 gbil。
+        backendManager.notifyRunningChanged(running);
     }, customScripts, {
         getMaxRuntimeMs: () => {
             const hours = Number(settings.get().maxRuntimeHours);
@@ -292,6 +306,19 @@ if (require('electron-squirrel-startup')) {
                 status,
                 message: String(error || ''),
             });
+        },
+    });
+
+    // gbil 硬件插拔 / 脚本结束后的后端协调（只在脚本之外切换后端）。
+    const backendManager = createBackendManager({
+        easykm,
+        settings,
+        isScriptRunning: () => scripts.isRunning(),
+        broadcastSettingsChanged: () => broadcastSettingsChanged(),
+        promptSwitch: (payload) => {
+            // 只提示主窗口（设置窗口不承载脚本结束类弹窗）。
+            showMainWindow();
+            broadcastToMainWindow('backend:switch-prompt', payload);
         },
     });
 
@@ -1714,13 +1741,94 @@ if (require('electron-squirrel-startup')) {
         if (!ret.ok && backend === 'gbil') {
             return { ok: false, error: ret.reason || 'gbil 后端不可用', backend: ret.info };
         }
+        // 设置页/CLI 明确选择：更新用户偏好的运行后端。
         settings.save({ backend: ret.backend });
+        backendManager.notifyUserSelected(ret.backend);
         registerHotkeys();
         broadcastSettingsChanged();
         return { ok: true, backend: ret.info };
     }
 
     ipcMain.handle('settings:setBackend', async (_event, backend) => await setBackendSetting(backend));
+
+    // 脚本结束后「是否切换到 gbil 硬件」提示框的用户选择回传。
+    ipcMain.handle('backend:respondSwitchPrompt', async (_event, accept) => {
+        return await backendManager.respondSwitchPrompt(!!accept);
+    });
+
+    // ── 安装位置展示与迁移 ──────────────────────────────
+    function installMigrationBlockReason() {
+        if (scripts.isRunning()) return '脚本运行中不能迁移安装目录';
+        if (recordingActive || recordingPending) return '录制中不能迁移安装目录';
+        if (updater.getState().status === 'installing') return '正在重启安装更新，不能迁移安装目录';
+        return '';
+    }
+
+    ipcMain.handle('install:chooseDir', async (event) => {
+        const info = currentInstallInfo();
+        if (!info.canMigrate) {
+            return {
+                ok: false,
+                error: info.reason === 'portable'
+                    ? '当前为免安装版，直接移动整个程序文件夹即可，无需使用目录迁移'
+                    : '开发模式下不支持迁移安装目录',
+            };
+        }
+        const blocked = installMigrationBlockReason();
+        if (blocked) return { ok: false, error: blocked };
+        const owner = BrowserWindow.fromWebContents(event.sender) || settingsWindow || mainWindow;
+        const options = {
+            title: '选择新的安装目录（需为空文件夹）',
+            defaultPath: path.dirname(info.currentDir),
+            properties: ['openDirectory', 'createDirectory'],
+        };
+        try {
+            const picked = owner && !owner.isDestroyed()
+                ? await dialog.showOpenDialog(owner, options)
+                : await dialog.showOpenDialog(options);
+            if (picked.canceled || !picked.filePaths?.length) {
+                return { ok: true, canceled: true, currentDir: info.currentDir };
+            }
+            // 未真正迁移前只做校验（空目录/可写），避免用户确认前就产生副作用。
+            const check = installLocation.validateTargetDir(picked.filePaths[0], info.currentDir);
+            if (!check.ok) return { ok: false, error: check.error };
+            return { ok: true, path: check.target, currentDir: info.currentDir };
+        } catch (err) {
+            return { ok: false, error: err.message || '选择安装目录失败' };
+        }
+    });
+
+    ipcMain.handle('install:migrate', async (_event, targetDir) => {
+        const info = currentInstallInfo();
+        if (!info.canMigrate) {
+            return {
+                ok: false,
+                error: info.reason === 'portable'
+                    ? '当前为免安装版，直接移动整个程序文件夹即可，无需使用目录迁移'
+                    : '开发模式下不支持迁移安装目录',
+            };
+        }
+        const blocked = installMigrationBlockReason();
+        if (blocked) return { ok: false, error: blocked };
+        const check = installLocation.validateTargetDir(targetDir, info.currentDir);
+        if (!check.ok) return { ok: false, error: check.error };
+
+        const started = await installLocation.startMigration({
+            helperSourceExe: path.join(process.resourcesPath, 'easymkm-native.exe'),
+            sourceDir: info.currentDir,
+            targetDir: check.target,
+            versionDir: info.versionDir,
+            exeName: path.basename(process.execPath),
+            uninstallKey: process.env.EASYKM_TEST_MIGRATE_UNINSTALL_KEY || installLocation.UNINSTALL_KEY,
+            shortcutRoots: process.env.EASYKM_TEST_MIGRATE_SHORTCUT_ROOTS || '',
+        });
+        if (!started.ok) {
+            return { ok: false, error: started.error || '启动迁移失败' };
+        }
+        // 辅助程序已就绪（正在等待本进程退出），稍后退出由它接管搬移与重启。
+        setTimeout(() => requestAppQuit('migrate'), 250);
+        return { ok: true, targetDir: check.target, restarting: true };
+    });
 
     // 文字识别 / 图片识别引擎切换：修改后立即保存，下一次 OCR / 图片匹配命令生效。
     async function setOcrEngineSetting(engine) {
@@ -2181,6 +2289,11 @@ if (require('electron-squirrel-startup')) {
         if (!hotkeyResult.ok) restoreDefaultHotkeys();
         createWindow()
         createTray()
+        // 清理上次安装目录迁移遗留的临时辅助程序；迁移后新启动的实例里辅助程序
+        // 可能仍在收尾，延迟再清一次。
+        installLocation.cleanupTempHelpers();
+        const tempCleanupTimer = setTimeout(() => installLocation.cleanupTempHelpers(), 15000);
+        if (typeof tempCleanupTimer.unref === 'function') tempCleanupTimer.unref();
         try {
             const state = await controlServer.start({
                 userDataDir: app.getPath('userData'),
