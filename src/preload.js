@@ -55,6 +55,16 @@ contextBridge.exposeInMainWorld('easykm', {
 
     // 设置页
     getSettings: () => ipcRenderer.invoke('settings:get'),
+    // 应用内更新（仅 Squirrel 安装版）
+    getUpdateState: () => ipcRenderer.invoke('update:getState'),
+    checkForUpdates: () => ipcRenderer.invoke('update:check'),
+    installUpdate: () => ipcRenderer.invoke('update:install'),
+    openReleasesPage: () => ipcRenderer.invoke('update:openReleases'),
+    onUpdateState: (callback) => {
+        const listener = (_event, payload) => callback(payload);
+        ipcRenderer.on('update:state', listener);
+        return () => ipcRenderer.removeListener('update:state', listener);
+    },
     setHotkeys: (recordStartHotkey, recordStopHotkey, startHotkey, stopHotkey, pickerToggleHotkey) =>
         ipcRenderer.invoke('settings:setHotkeys', recordStartHotkey, recordStopHotkey, startHotkey, stopHotkey, pickerToggleHotkey),
     setBackend: (backend) => ipcRenderer.invoke('settings:setBackend', backend),

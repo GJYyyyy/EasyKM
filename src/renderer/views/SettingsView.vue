@@ -52,6 +52,95 @@ const logEnabledSaving = ref(false)
 const logPortSaving = ref(false)
 const scriptsDirInfo = computed(() => settingsInfo.scriptsDir || { currentDir: '', defaultDir: '', isCustom: false })
 
+// 应用内更新状态（由主进程维护并推送）。设置页只负责展示与触发检查/安装。
+const updateInfo = reactive({
+  supported: false,
+  reason: '',
+  currentVersion: '',
+  status: 'idle',
+  error: '',
+  releaseName: '',
+  lastCheckedAt: null,
+})
+const updateLoaded = ref(false)
+let unsubUpdateState = null
+
+function applyUpdateState(state) {
+  if (!state || typeof state !== 'object') return
+  updateInfo.supported = !!state.supported
+  updateInfo.reason = state.reason || ''
+  updateInfo.currentVersion = state.currentVersion || ''
+  updateInfo.status = state.status || (state.supported ? 'idle' : 'unsupported')
+  updateInfo.error = state.error || ''
+  updateInfo.releaseName = state.releaseName || ''
+  updateInfo.lastCheckedAt = state.lastCheckedAt || null
+  updateLoaded.value = true
+}
+
+async function loadUpdateState() {
+  try {
+    const state = await window.easykm.getUpdateState()
+    applyUpdateState(state)
+  } catch (_) {
+    updateLoaded.value = true
+  }
+}
+
+const updateBusy = computed(() => ['checking', 'downloading', 'installing'].includes(updateInfo.status))
+const updateStatusText = computed(() => {
+  if (!updateInfo.supported) {
+    if (updateInfo.reason === 'dev') return '开发模式不支持应用内更新。'
+    if (updateInfo.reason === 'platform') return '当前系统不支持应用内更新。'
+    return '当前为免安装版，不支持应用内更新。'
+  }
+  switch (updateInfo.status) {
+    case 'checking':
+      return '正在检查更新…'
+    case 'downloading':
+      return '发现新版本，正在后台下载（可继续使用，不影响运行脚本）…'
+    case 'downloaded':
+      return updateInfo.releaseName
+        ? `新版本（${updateInfo.releaseName}）已下载，重启后生效。`
+        : '新版本已下载，重启后生效。'
+    case 'up-to-date':
+      return '当前已是最新版本。'
+    case 'error':
+      return '检查更新失败，请稍后重试；当前版本仍可正常使用。'
+    case 'installing':
+      return '正在重启并安装更新…'
+    default:
+      return '点击「检查更新」从 GitHub Releases 检查新版本。'
+  }
+})
+const updateAlertType = computed(() => {
+  if (!updateInfo.supported) return ''
+  switch (updateInfo.status) {
+    case 'downloaded':
+    case 'up-to-date':
+      return 'success'
+    case 'error':
+      return 'error'
+    case 'checking':
+    case 'downloading':
+    case 'installing':
+      return 'info'
+    default:
+      return ''
+  }
+})
+const updateCheckDisabled = computed(() => {
+  if (!updateInfo.supported || !updateLoaded.value) return true
+  if (updateBusy.value) return true
+  if (updateInfo.status === 'downloaded') return true
+  return false
+})
+const updateCheckLabel = computed(() => {
+  if (updateInfo.status === 'checking') return '检查中…'
+  if (updateInfo.status === 'downloading') return '下载中…'
+  return '检查更新'
+})
+const updateInstallDisabled = computed(() => disabled.value || updateInfo.status === 'installing')
+
 // 设置页使用独立滚动容器：内容小于屏幕高度时窗口贴合内容，超过时窗口限高并内部滚动。
 const pageRef = ref(null)
 document.documentElement.classList.add('settings-window')
@@ -350,9 +439,56 @@ async function changeBackend(value) {
   fitSettingsWindow()
 }
 
-onMounted(load)
+async function checkForUpdates() {
+  try {
+    const r = await window.easykm.checkForUpdates()
+    if (r && r.state) applyUpdateState(r.state)
+    if (!r || !r.ok) {
+      message.error((r && r.error) || '检查更新失败')
+    }
+  } catch (err) {
+    message.error(err?.message || String(err))
+  }
+}
+
+async function installUpdate() {
+  if (disabled.value) {
+    message.warning('脚本运行中，请先停止脚本再重启更新')
+    return
+  }
+  try {
+    const r = await window.easykm.installUpdate()
+    if (r && r.state) applyUpdateState(r.state)
+    if (!r || !r.ok) {
+      message.error((r && r.error) || '重启更新失败')
+    }
+  } catch (err) {
+    message.error(err?.message || String(err))
+  }
+}
+
+async function openReleasesPage() {
+  try {
+    const r = await window.easykm.openReleasesPage()
+    if (!r || !r.ok) {
+      message.error((r && r.error) || '打开发布页失败')
+    }
+  } catch (err) {
+    message.error(err?.message || String(err))
+  }
+}
+
+onMounted(() => {
+  unsubUpdateState = window.easykm.onUpdateState(applyUpdateState)
+  loadUpdateState()
+  load()
+})
 
 onUnmounted(() => {
+  if (unsubUpdateState) {
+    unsubUpdateState()
+    unsubUpdateState = null
+  }
   if (fitTimer) {
     clearTimeout(fitTimer)
     fitTimer = null
@@ -529,6 +665,62 @@ onUnmounted(() => {
         </a-select>
       </a-form-item>
     </a-form>
+
+    <a-divider orientation="left" plain class="section-divider">更新</a-divider>
+    <div class="update-panel">
+      <div class="update-version-row">
+        <span class="update-label">当前版本</span>
+        <span class="update-version">v{{ updateInfo.currentVersion || '—' }}</span>
+      </div>
+      <template v-if="updateLoaded">
+        <div class="update-actions">
+          <template v-if="updateInfo.supported">
+            <a-button
+              :loading="updateInfo.status === 'checking' || updateInfo.status === 'downloading'"
+              :disabled="updateCheckDisabled"
+              @click="checkForUpdates"
+            >
+              {{ updateCheckLabel }}
+            </a-button>
+            <a-button
+              v-if="updateInfo.status === 'downloaded' || updateInfo.status === 'installing'"
+              type="primary"
+              :loading="updateInfo.status === 'installing'"
+              :disabled="updateInstallDisabled"
+              @click="installUpdate"
+            >
+              立即重启并更新
+            </a-button>
+          </template>
+          <a-button v-else @click="openReleasesPage">打开发布页</a-button>
+        </div>
+        <template v-if="updateInfo.supported">
+          <a-alert
+            v-if="updateAlertType"
+            class="update-alert"
+            :type="updateAlertType"
+            :message="updateStatusText"
+            show-icon
+          />
+          <div v-else class="setting-hint narrow-hint update-hint">{{ updateStatusText }}</div>
+          <div v-if="updateInfo.status === 'downloaded' && disabled" class="setting-hint narrow-hint update-hint update-warning">
+            脚本运行中，请先停止脚本后再点击「立即重启并更新」。
+          </div>
+          <div class="setting-hint narrow-hint update-hint">
+            启动后会后台检查一次更新（失败不打扰，可继续使用），也可手动检查。发现新版本会自动下载，
+            下载完成后由你决定何时重启安装。仅通过 Setup.exe 安装的版本支持应用内更新，
+            免安装 zip 版需手动下载；脚本运行或录制期间不能重启更新。更新包为完整安装包。
+          </div>
+        </template>
+        <div v-else class="setting-hint narrow-hint update-hint">
+          <template v-if="updateInfo.reason === 'portable'">
+            应用内更新仅支持通过 Setup.exe 安装的版本；请点击「打开发布页」手动下载新版本。免安装版与安装版共用同一份设置和脚本数据。
+          </template>
+          <template v-else>应用内更新仅支持通过 Setup.exe 安装的 Windows 版本。</template>
+        </div>
+      </template>
+      <div v-else class="setting-hint narrow-hint update-hint">正在读取更新状态…</div>
+    </div>
     </a-space>
   </div>
 </template>
@@ -605,5 +797,40 @@ onUnmounted(() => {
   line-height: 1.5;
   word-break: break-all;
   user-select: text;
+}
+.update-panel {
+  width: 340px;
+  max-width: 420px;
+}
+.update-version-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.update-label {
+  color: #595959;
+  font-size: 13px;
+}
+.update-version {
+  font-family: Consolas, 'Courier New', monospace;
+  font-size: 13px;
+  color: #262626;
+}
+.update-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.update-alert {
+  max-width: 420px;
+  margin-bottom: 8px;
+}
+.update-hint {
+  margin-top: 8px;
+}
+.update-warning {
+  color: #d48806;
 }
 </style>

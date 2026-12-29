@@ -42,11 +42,11 @@ EasyKM 是 Windows 上的键鼠自动化工具：用户在界面里编写「脚�
 
 ### A. 查看状态与日志
 ```powershell
-EKM app status                 # 运行态、选中脚本、录制、后端、窗口、lastRun、控制端口
+EKM app status                 # 运行态、选中脚本、录制、后端、窗口、lastRun、update、控制端口
 EKM doctor                     # 环境 + 连接自检
 EKM logs --limit 50            # 最近日志（kind/method/text）；--after <seq> 增量拉取
 ```
-`app status` 关键字段：`running`、`scriptRunning`、`selected`（字符串内置类型或 `{type:"custom",id}`）、`recording`、`lastRun:{status,error,finishedAt}`（`success`/`error`/`stopped`/`timeout`）、`window`、`backends`、`settings`、`log.urls`。
+`app status` 关键字段：`running`、`scriptRunning`、`selected`（字符串内置类型或 `{type:"custom",id}`）、`recording`、`lastRun:{status,error,finishedAt}`（`success`/`error`/`stopped`/`timeout`）、`window`、`backends`、`settings`、`log.urls`、`update:{supported,reason,currentVersion,status,error,releaseName,lastCheckedAt}`（`supported=false` 时不能应用内更新；`status` 含 `idle/checking/downloading/downloaded/up-to-date/error/installing/unsupported`）。
 
 ### B. 管理脚本
 ```powershell
@@ -164,7 +164,8 @@ EKM picker open               # 打开取点取色窗口（窗口内截屏/放�
 | 脚本等待中的 `showInfo/showConfirm/showInput` 弹窗 | ✅ `dialog list/respond` | 也允许人在 GUI 里点 |
 | 以管理员身份重启（UAC 授权） | ⚠️ 请求可由 CLI 发起，确认需 GUI/桌面 | 取消或失败时当前实例继续运行 |
 | 运行日志查看 | ✅ `logs`（JSON） | 网页实时日志面板用浏览器访问 `log.urls`，CLI 不渲染页面 |
-| 安装/升级/卸载/Squirrel 事件、托盘菜单点击 | ❌ 无 CLI | 托盘菜单项对应操作多数有 CLI 等价命令（启动/停止/录制/设置/退出） |
+| 应用内更新（检查、重启安装、免安装版打开发布页） | ❌ 仅 GUI；`app status` 可读取 `update` 状态 | 入口在设置页「更新」与托盘「重启并更新」（仅下载完成后出现）；仅通过 Setup.exe 安装的版本支持，检查失败不影响使用；脚本运行/录制中不能重启安装 |
+| 安装/升级/卸载/Squirrel 事件、托盘菜单点击 | ❌ 无 CLI | 托盘菜单项对应操作多数有 CLI 等价命令（启动/停止/录制/设置/退出）；应用内更新入口仅 GUI |
 | 进程注入/读内存/改封包/后台窗口定向消息/全屏无差别图像扫描 | ❌ 不提供 | 产品边界（`KNOWN_LIMITS` 见 README）；不要承诺 |
 
 ## 4. 常见错误与处理

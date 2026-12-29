@@ -81,6 +81,7 @@ function createControlHandler(deps) {
                 ...logServer.getState(),
                 urls: logServer.urls(),
             },
+            update: deps.getUpdateState ? deps.getUpdateState() : undefined,
             control: { port: deps.getControlPort() },
         };
     }

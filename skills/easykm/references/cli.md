@@ -65,7 +65,7 @@
 
 | 命令 | 作用 | 主要返回 |
 | --- | --- | --- |
-| `app status` | 查询状态。未运行返回 `{ok:true, running:false, version, userDataDir}`；运行中返回 `ok:true, running:true` + 下方状态字段 | `pid`、`version`、`isPackaged`、`isAdmin`、`scriptRunning`、`selected`、`recording:{active,pending,modalActive}`、`window:{main,settings,picker}`、`hotkeys`、`lastRun`、`backend:{backend,hardware,dllAvailable,available,preference,ready}`、`settings`、`scriptsDir`、`log:{port,urls,seq}`、`control:{port}` |
+| `app status` | 查询状态。未运行返回 `{ok:true, running:false, version, userDataDir}`；运行中返回 `ok:true, running:true` + 下方状态字段 | `pid`、`version`、`isPackaged`、`isAdmin`、`scriptRunning`、`selected`、`recording:{active,pending,modalActive}`、`window:{main,settings,picker}`、`hotkeys`、`lastRun`、`backend:{backend,hardware,dllAvailable,available,preference,ready}`、`settings`、`scriptsDir`、`log:{port,urls,seq}`、`update:{supported,reason,currentVersion,status,error,releaseName,lastCheckedAt}`、`control:{port}` |
 | `app start [--hidden] [--wait <毫秒>]` | 若未运行则启动 GUI 并轮询控制接口就绪。`--hidden` 不显示主窗口；默认最多等 20000ms | 已运行：`{ok:true, running:true, alreadyRunning:true, status}`；启动成功：`{ok:true, running:true, started:true, launched:{execPath,args,pid}, status}`；超时：`{ok:false, code:"START_TIMEOUT", error, launched}` |
 | `app show` / `app hide` | 显示/隐藏主窗口 | `{ok:true}` |
 | `app open-settings` | 打开设置窗口 | `{ok:true}` |
@@ -73,6 +73,8 @@
 | `app restart-admin` | 以管理员身份重启（会触发 UAC）；开发模式返回失败；已是管理员返回 `alreadyAdmin:true` | `{ok:true}` / `{ok:false, error}` |
 
 `lastRun`：`{status:'success'|'error'|'stopped'|'timeout', error, finishedAt}` 或 `null`（本次进程尚未运行脚本）。
+
+`update`（应用内更新状态，只读）：`{supported, reason, currentVersion, status, error, releaseName, lastCheckedAt}`。`supported=false` 时 `reason` 为 `dev`（开发模式）/`platform`（非 Windows）/`portable`（zip 免安装版，需手动下载）；`status` 为 `idle/checking/downloading/downloaded/up-to-date/error/installing/unsupported`。检查更新、立即重启安装与「打开发布页」目前只在设置页「更新」或托盘菜单中操作，CLI 没有对应命令；脚本运行或录制期间不能重启安装。
 
 ## 脚本管理（`script`，别名 `scripts`）
 

@@ -1,6 +1,6 @@
 # EasyKM
 
-基于 Electron 的键鼠自动化工具。C++ 层封装硬件 SDK、全局键鼠录制钩子与 Win32 备用实现，Electron 负责界面、脚本执行与进程管理。当前版本为 `3.8.0`，在 2.1.1 对齐 Win32 与 gbil 后端鼠键参数和移动轨迹行为的基础上，新增自定义脚本编程命令体系：变量、调试弹窗、判断、switch 分支、循环与条件即时查询，并提供取点取色、脚本编辑撤回/重做、变量名搜索选择、条件三栏布局等编辑体验；3.5.0 新增简洁/常规脚本界面、自启动与脚本存放目录设置、脚本导入导出，并进一步对齐 gbil 与 Win32 后端语义；3.6.0 新增取点取色目标窗口选择与窗口控制、窗口内坐标与相对取点颜色、鼠标移动模式与 Win32 轨迹对齐、全局窗口基点与落点偏移、获取窗口基点、贝塞尔过冲修正、等待随机延时、最长脚本运行时间与随机长等待，并改善高 DPI 坐标、长耗时移动停止与 gbil 贝塞尔水平移动的稳定性；同时新增以 `EasyKM.exe` 子命令形式提供的本机 CLI、仅本机可访问的随机端口控制接口，以及配套的 Agent Skill（`skills/easykm`）；3.7.0 新增函数脚本与返回/调用命令、启动与查询程序、本地 HTTP 日志服务、循环每轮等待、中文变量与参数名、程序下拉选择、命令多选与批量禁用/启用、分支子块折叠、组合条件树（且/或任意嵌套）与相对取点颜色，统一窗口基点与相对坐标语义，并完善本机 CLI、控制接口与 Agent Skill；3.8.0 新增图像识别能力：区域对象与图片对象、取区域图片、文字识别（Windows 内置离线 OCR）、搜索图片位置及各自相对变体，条件新增图片相等 / 不等 / 相似 / 不似比较，脚本图片随脚本目录保存并随 zip 导入导出，并同步完善命令 schema 与 Skill 文档。开发版进一步支持全局快捷键组合键：Ctrl / Alt / Shift 可叠加，主键支持 F1–F12、A–Z、0–9，默认改为两键组合（`Ctrl+Alt+F5`–`Ctrl+Alt+F9`），并继续兼容旧的单个 F1–F12 配置；设置页新增「启动日志」开关（默认关闭，仅开启时实时启动 HTTP 日志服务并启用日志端口），并按组添加分隔线，同时修复高 DPI 下设置窗口未居中、超出屏幕与宽度异常的问题。
+基于 Electron 的键鼠自动化工具。C++ 层封装硬件 SDK、全局键鼠录制钩子与 Win32 备用实现，Electron 负责界面、脚本执行与进程管理。当前版本为 `3.9.0`，在 2.1.1 对齐 Win32 与 gbil 后端鼠键参数和移动轨迹行为的基础上，新增自定义脚本编程命令体系：变量、调试弹窗、判断、switch 分支、循环与条件即时查询，并提供取点取色、脚本编辑撤回/重做、变量名搜索选择、条件三栏布局等编辑体验；3.5.0 新增简洁/常规脚本界面、自启动与脚本存放目录设置、脚本导入导出，并进一步对齐 gbil 与 Win32 后端语义；3.6.0 新增取点取色目标窗口选择与窗口控制、窗口内坐标与相对取点颜色、鼠标移动模式与 Win32 轨迹对齐、全局窗口基点与落点偏移、获取窗口基点、贝塞尔过冲修正、等待随机延时、最长脚本运行时间与随机长等待，并改善高 DPI 坐标、长耗时移动停止与 gbil 贝塞尔水平移动的稳定性；同时新增以 `EasyKM.exe` 子命令形式提供的本机 CLI、仅本机可访问的随机端口控制接口，以及配套的 Agent Skill（`skills/easykm`）；3.7.0 新增函数脚本与返回/调用命令、启动与查询程序、本地 HTTP 日志服务、循环每轮等待、中文变量与参数名、程序下拉选择、命令多选与批量禁用/启用、分支子块折叠、组合条件树（且/或任意嵌套）与相对取点颜色，统一窗口基点与相对坐标语义，并完善本机 CLI、控制接口与 Agent Skill；3.8.0 新增图像识别能力：区域对象与图片对象、取区域图片、文字识别（Windows 内置离线 OCR）、搜索图片位置及各自相对变体，条件新增图片相等 / 不等 / 相似 / 不似比较，脚本图片随脚本目录保存并随 zip 导入导出，并同步完善命令 schema 与 Skill 文档；3.9.0 支持全局快捷键组合键（Ctrl / Alt / Shift 可叠加，主键支持 F1–F12、A–Z、0–9，默认改为两键组合 `Ctrl+Alt+F5`–`Ctrl+Alt+F9`，继续兼容旧的单个 F1–F12 配置）；设置页新增「启动日志」开关（默认关闭，仅开启时实时启动 HTTP 日志服务并启用日志端口），并按组添加分隔线，同时修复高 DPI 下设置窗口未居中、超出屏幕与宽度异常的问题；支持全量应用内更新：通过 Electron 内置 `autoUpdater` 与 `update.electronjs.org` 读取 GitHub Releases，仅对通过 `Setup.exe` 安装的版本生效，非强制更新（检查失败仅提示、下载完成后由用户决定重启），设置页新增「更新」区域与托盘「重启并更新」项，免安装 zip 版继续手动下载。
 
 ## 项目结构
 
@@ -228,7 +228,7 @@ native exe 的定位（见 `src/main/initEasyKM.js`）：
 ```text
 EasyKM.exe doctor                          # 环境与连接自检（离线可运行）
 EasyKM.exe app start --hidden              # 启动后台 GUI 实例并等待控制接口就绪
-EasyKM.exe app status                      # 运行态、选中脚本、录制、后端、lastRun、控制端口
+EasyKM.exe app status                      # 运行态、选中脚本、录制、后端、lastRun、update 状态、控制端口
 EasyKM.exe script list
 EasyKM.exe script get <ID或名称>           # 完整脚本记录
 EasyKM.exe script create <名称> --file draft.json
@@ -252,8 +252,8 @@ EasyKM.exe dialog list | dialog respond <id> [--ok|--cancel] [--value 文本] [-
 完整参数、返回字段与错误码见 `skills/easykm/references/cli.md`。要点：
 
 - **本机控制接口**（`src/main/controlServer.js`）：GUI 启动后在 `127.0.0.1` 随机端口监听（不监听局域网），每个实例生成 32 字节随机令牌写入 `<userData>\control.json`（`protocol:1`、`pid`、`port`、`token`、`version`、`startedAt`，权限 0600）；请求需带 `Authorization: Bearer <token>`。`POST /api/rpc {op,payload}` 分发到 `controlHandler.js`，`GET /api/health` 用于就绪探测。进程退出时删除自己写入的控制文件；不沿用日志服务的 `0.0.0.0` 无鉴权方式。CLI 只读取该文件并调用，不直接改 GUI 状态。控制文件含令牌，不要外传或写进日志。
-- **CLI 覆盖的能力**：应用状态/显示隐藏/打开设置窗/退出/管理员重启请求/启动等待就绪；脚本列表、详情、创建、更新、删除、选中、内置连点参数、启动停止、导入导出与冲突决策；录制开始/停止/状态；设置读取与逐项写入（热键、隐藏窗口、最长运行时间、启动日志、日志端口、视图、自启动、后端、脚本目录）；固定点取色、鼠标坐标、虚拟桌面尺寸；窗口列表/详情/激活/移动/最小化/最大化/还原/关闭；打开取点取色窗口；运行日志读取；脚本弹窗列表与响应。脚本列表或选中项被 CLI 修改后会广播 `scripts:changed` / `selection:changed`，打开着的界面同步刷新。
-- **仍需 GUI（或人 / Computer Use 辅助）的能力**：取点取色窗口内的截屏快照、放大镜、整体视图点选、方向键微调准星、目标窗口选择面板与窗口控制按钮；主窗口/设置窗口/录制弹窗/参数弹窗的界面交互（等价操作多数已有 CLI，如改脚本用 `script update`、改设置用 `settings set`）；编辑器内拖拽排序、右键菜单、撤回/重做与命令级联插入；UAC 授权确认框（CLI 可发起请求，无法替用户点同意）；托盘菜单点击、安装/升级/卸载流程；日志服务网页的渲染展示（CLI 只返回 JSON 数据）。`picker open` 只负责打开窗口，不驱动其界面交互。
+- **CLI 覆盖的能力**：应用状态（含 `update` 应用内更新状态）/显示隐藏/打开设置窗/退出/管理员重启请求/启动等待就绪；脚本列表、详情、创建、更新、删除、选中、内置连点参数、启动停止、导入导出与冲突决策；录制开始/停止/状态；设置读取与逐项写入（热键、隐藏窗口、最长运行时间、启动日志、日志端口、视图、自启动、后端、脚本目录）；固定点取色、鼠标坐标、虚拟桌面尺寸；窗口列表/详情/激活/移动/最小化/最大化/还原/关闭；打开取点取色窗口；运行日志读取；脚本弹窗列表与响应。脚本列表或选中项被 CLI 修改后会广播 `scripts:changed` / `selection:changed`，打开着的界面同步刷新。
+- **仍需 GUI（或人 / Computer Use 辅助）的能力**：取点取色窗口内的截屏快照、放大镜、整体视图点选、方向键微调准星、目标窗口选择面板与窗口控制按钮；主窗口/设置窗口/录制弹窗/参数弹窗的界面交互（等价操作多数已有 CLI，如改脚本用 `script update`、改设置用 `settings set`）；应用内更新的检查、重启安装按钮与托盘「重启并更新」项（CLI 可从 `app status` 读取 `update` 状态，但不提供检查/安装操作）；编辑器内拖拽排序、右键菜单、撤回/重做与命令级联插入；UAC 授权确认框（CLI 可发起请求，无法替用户点同意）；托盘菜单点击、安装/升级/卸载流程；日志服务网页的渲染展示（CLI 只返回 JSON 数据）。`picker open` 只负责打开窗口，不驱动其界面交互。
 - **能力边界不变**：控制接口只暴露 EasyKM 已有能力，不提供进程注入、读内存、改封包或任意命令执行；脚本里的 `launchProgram` 仍是脚本作者显式写出的命令。图像识别（按区域取图、Windows 内置离线 OCR、OpenCV 区域模板匹配、图片比较）仅作为脚本命令在脚本运行时由 native 在本机执行，CLI 本身不新增图像识别 op；CLI 的写操作同样受「脚本运行中禁止编辑脚本/改设置」「录制与运行互斥」等约束。
 - **测试隔离**：设置环境变量 `EASYKM_USER_DATA_DIR=<目录>` 可把 userData 重定向到隔离目录（正常启动不设置时行为不变）；在隔离模式下，单实例协调只在隔离目录内互斥，不会关闭机器上正在运行的正式实例（`singleInstance.coordinateIsolatedStartup`）。CLI 可用 `--user-data-dir <目录>` 指定同一目录；测试完 `app quit --user-data-dir <目录>`。测试实例仍会创建托盘图标与全局热键注册尝试，正式实例运行时部分热键可能被占用而回退，建议无正式实例占用时再测热键相关功能。
 
@@ -294,43 +294,19 @@ Windows 安装包由 `@electron-forge/maker-squirrel` 生成，底层是 Squirre
 - 发给用户的是 `Setup.exe`；`maker-zip` 生成的 zip 是免安装版，不会替换已安装的 Squirrel 应用，但 zip 版与安装版共用同一脚本目录。
 - 安装包未签名时仍会触发 SmartScreen「发布者未知」，这与更新机制无关。
 
-### 应用内后台自动更新
+### 应用内全量自动更新
 
-如果希望用户不用手动下载安装包，需要额外配置更新源：
+应用内更新使用 Electron 内置 `autoUpdater`（Windows 下为 Squirrel.Windows）对接 GitHub Releases，更新源固定为 Electron 官方免费更新服务 `https://update.electronjs.org/GJYyyyy/EasyKM/win32-x64/<当前版本>`。该服务读取公开仓库最新 Release（非草稿、非预发布、tag 为合法 SemVer）里的 `RELEASES` 与 `*.nupkg`，把清单中的包地址改写为 GitHub 下载地址返回给客户端，因此项目不需要自建更新服务器或额外后端。
 
-1. `npm run make` 后，从 `out/make/squirrel.windows/x64/` 取出 `RELEASES`、`*.nupkg`、`*-delta.nupkg`、`Setup.exe`，放到一个固定 URL，例如 `https://example.com/updates/win32/x64/`。旧版本的 nupkg 不要删，增量包依赖它们；`RELEASES` 不要被 CDN 缓存。
-2. 在 `forge.config.js` 的 maker-squirrel 配置里加上 `remoteReleases`，让 maker 下载上一次的 `RELEASES` 以生成增量包：
-
-```js
-{
-  name: '@electron-forge/maker-squirrel',
-  config: {
-    remoteReleases: 'https://example.com/updates/win32/x64/',
-  },
-}
-```
-
-3. 安装 `update-electron-app`，并只在打包环境下启用：
-
-```bash
-npm install update-electron-app
-```
-
-```js
-if (app.isPackaged) {
-  const { updateElectronApp, UpdateSourceType } = require('update-electron-app')
-  updateElectronApp({
-    updateSource: {
-      type: UpdateSourceType.StaticStorage,
-      baseUrl: 'https://example.com/updates/win32/x64',
-    },
-  })
-}
-```
-
-它会启动时检查更新、后台下载，下载完成后弹出原生对话框让用户重启。项目里已有 `electron-squirrel-startup`，Squirrel 的安装/更新/卸载事件不需要额外处理。首次运行时 Squirrel 会短暂锁文件，前几秒不要检查更新；必要时延迟 10 秒再调用。
-
-如果项目有公开 GitHub 仓库，也可以把上述文件作为 Release 资产上传，然后改用 `require('update-electron-app')({ repo: 'owner/repo' })`。
+- **适用范围**：只对通过 `Setup.exe` 安装的 Squirrel 安装版生效（进程位于 `%LOCALAPPDATA%\EasyKM\app-<版本>\` 且上级目录存在 `Update.exe`）。zip 免安装版与开发模式不支持应用内更新：设置页会说明原因并提供「打开发布页」按钮，由用户手动下载新版。
+- **非强制更新**：打包安装版启动约 4 秒后自动检查一次（Squirrel 首次安装完成后的 `--squirrel-firstrun` 启动跳过，避免文件锁导致误报）；设置页「更新」区域也可随时点击「检查更新」。检查或下载失败只在状态区域提示「检查更新失败，请稍后重试」，不弹窗、不影响继续使用；发现新版本后由 `autoUpdater` 在后台自动下载，状态依次显示检查中 / 下载中 / 已下载。
+- **安装时机由用户决定**：下载完成后设置页显示「立即重启并更新」按钮，托盘菜单同时出现「重启并更新（版本）」项；点击后先走统一退出清理（停止脚本与录制、释放按键、关闭 native 子进程等），再调用 `autoUpdater.quitAndInstall()` 退出并重启到新版本。脚本运行或录制期间不允许重启安装（按钮禁用或提示先停止）。若用户一直不点，下载好的更新会在下次正常启动应用时由 Squirrel 自动应用。
+- **状态**：`app status` 返回 `update:{supported,reason,currentVersion,status,error,releaseName,lastCheckedAt}`；`status` 取值为 `idle/checking/downloading/downloaded/up-to-date/error/installing/unsupported`，`supported=false` 时 `reason` 为 `dev/platform/portable`。
+- **发布要求（每个支持自动更新的版本）**：
+  1. 按约定同步版本号并执行 `npm run make`，产物位于 `out/make/squirrel.windows/x64/`：`EasyKM-<版本> Setup.exe`、`EasyKM-<版本>-full.nupkg`、`RELEASES`。
+  2. 新建对应 tag（如 `v3.10.0`）的 GitHub Release（不能是草稿或预发布），同一个 Release 上传 4 个资产：Setup、zip 免安装包、`*-full.nupkg`、`RELEASES`。`RELEASES` 与 `*.nupkg` 文件名不要改动；Setup/zip 除手动下载外也用于更新服务识别该 Release 的 Windows 资产。缺 `RELEASES` 或 nupkg 会导致更新检查失败。
+  3. 带应用内更新代码的第一个版本（v3.9.0）本身仍需手动下载 Setup 安装一次；从下一版（如 v3.9.1 / v3.10.0）起，只要其 Release 带齐上述资产，已安装的 v3.9.0 即可应用内一键更新。当前已发布的 v3.8.0 没有更新代码，补传 nupkg / RELEASES 也不会让它自动更新。
+- **调试/测试**：可设置环境变量 `EASYKM_UPDATE_FEED_URL` 指向本地静态 feed（提供 `RELEASES` 与 nupkg）验证更新流程，正常使用不设置。当前仅支持全量 `full.nupkg` 更新（每次下载完整包），增量 delta 更新暂未启用（见待办）。
 
 ## 运行机制
 
@@ -406,7 +382,7 @@ const r = await window.easykm.startSelected()
 
 快捷键支持 **至少一个修饰键 + 主键** 的组合键：修饰键可从 `Ctrl`、`Alt`、`Shift` 中选 1–3 个叠加（不提供 Win 键，减少系统占用冲突），主键支持 `F1`–`F12`、`A`–`Z`、`0`–`9`，规范化为 `Ctrl+Alt+F7` 这样的顺序写法（`Control`/`ctl`/`Option` 等别名与大小写会被归一化）。同时继续兼容旧的单个 `F1`–`F12` 快捷键；字母/数字主键必须至少带一个修饰键，避免单字母/数字全局热键拦截正常输入。设置页用「修饰键按钮（可多选）+ 主键下拉」编辑，修改即保存生效。
 
-设置页的快捷键、「运行时隐藏窗口」、「最长脚本运行时间」、「启动日志」与「日志端口」均为**修改即保存**（不再提供「应用快捷键」「保存运行设置」「保存」等按钮）：快捷键控件或输入框变更后立即走与原先按钮相同的保存、热键重注册、日志服务启停或端口重绑逻辑（保存期间控件短暂禁用避免并发点击）；开启/关闭「运行时隐藏窗口」或「启动日志」立即保存，失败会提示并恢复实际值。设置页用分隔线按「快捷键 / 运行 / 日志 / 系统」分组相关设置项。修改快捷键失败（格式错误、重复或被其它程序占用）时，提示错误并**保留修改前的快捷键与设置**，不会把其它快捷键一并重置为默认值。
+设置页的快捷键、「运行时隐藏窗口」、「最长脚本运行时间」、「启动日志」与「日志端口」均为**修改即保存**（不再提供「应用快捷键」「保存运行设置」「保存」等按钮）：快捷键控件或输入框变更后立即走与原先按钮相同的保存、热键重注册、日志服务启停或端口重绑逻辑（保存期间控件短暂禁用避免并发点击）；开启/关闭「运行时隐藏窗口」或「启动日志」立即保存，失败会提示并恢复实际值。设置页用分隔线按「快捷键 / 运行 / 日志 / 系统 / 更新」分组相关设置项（「更新」区域在表单之外，脚本运行中仍可查看更新状态与手动检查，但「立即重启并更新」按钮在脚本运行期间禁用）。修改快捷键失败（格式错误、重复或被其它程序占用）时，提示错误并**保留修改前的快捷键与设置**，不会把其它快捷键一并重置为默认值。
 
 「最长脚本运行时间」默认 24 小时，可在设置页按小时修改（支持小数，设为 0 表示不限制），修改后立即保存；脚本运行中不允许修改。超限时脚本自动停止并弹出「脚本已超限停止」提示。若以后的设置项确实需要显式按钮确认，再单独提供按钮。
 

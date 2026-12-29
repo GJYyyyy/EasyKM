@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, Menu, Tray, nativeImage, globalShortcut, screen, dialog } = require('electron/main')
+const { app, BrowserWindow, ipcMain, Menu, Tray, nativeImage, globalShortcut, screen, dialog, autoUpdater, shell } = require('electron/main')
 const path = require('node:path')
 const fs = require('node:fs')
 const { createEasyKM } = require('./main/initEasyKM')
@@ -16,6 +16,7 @@ const { launchProgram, isProgramRunning } = require('./main/launchProgram')
 const { isAdmin } = require('./main/adminStatus')
 const singleInstance = require('./main/singleInstance')
 const { startInstallerWatcher } = require('./main/installerWatcher')
+const { createUpdater } = require('./main/updater')
 
 // 测试/调试隔离：在 Electron 读取 userData 之前改写到指定目录，避免测试实例触碰
 // 正式脚本与设置；正常启动不设置该环境变量，行为保持不变。
@@ -69,6 +70,20 @@ if (require('electron-squirrel-startup')) {
     const easykm = createEasyKM({ onLog: (entry) => logServer.push(entry) });
     const settings = createSettings();
     const customScripts = createCustomScripts({ getConfiguredDir: () => settings.get().scriptsDir });
+    // 应用内更新（仅 Squirrel 安装版）：状态变化推送给设置页并刷新托盘菜单。
+    const updater = createUpdater({
+        app,
+        autoUpdater,
+        shell,
+        // Squirrel 首次安装完成后的首次启动会短暂锁住文件，此时检查更新会失败，
+        // 因此该次启动不做自动检查；用户仍可在设置页手动检查。
+        autoCheck: !process.argv.includes('--squirrel-firstrun'),
+        onStateChange: (state) => {
+            broadcast('update:state', state);
+            refreshTrayMenu();
+        },
+        onBeforeInstall: () => prepareForQuit(),
+    });
     // 启动时清掉上次异常退出可能遗留的临时图片（被脚本引用的图片已随脚本保存到脚本图片目录）。
     customScripts.cleanupTempImages();
     const recorder = createRecorder();
@@ -86,6 +101,35 @@ if (require('electron-squirrel-startup')) {
     let stopInstallerWatcher = null;
     let startupNoticeDelivered = false;
     easykm.onNativeEvent('record', (event) => recorder.push(event));
+
+    // 统一退出清理入口：正常退出、安装更新重启以及开始安装器检测退出时都会走这里。
+    // 必须在 autoUpdater.quitAndInstall() 之前调用（该调用会直接关闭窗口，
+    // 不一定先触发 before-quit，而且主窗口的 close 事件需要 isQuitting 放行）。
+    let shutdownPrepared = false;
+    function prepareForQuit() {
+        if (shutdownPrepared) return;
+        shutdownPrepared = true;
+        isQuitting = true; // 让窗口 close 事件放行，窗口正常销毁
+        updater.stop();
+        if (stopInstallerWatcher) {
+            stopInstallerWatcher();
+            stopInstallerWatcher = null;
+        }
+        if (stopShutdownListener) {
+            stopShutdownListener();
+            stopShutdownListener = null;
+        }
+        scripts.stopCurrent('silent');
+        if (recordingActive) {
+            recorder.cancel();
+            easykm.invokeNative('stopRecording').catch(() => {});
+        }
+        easykm.shutdownNative();
+        // 退出时清空仍为临时的图片目录（被脚本引用并保存的图片已在脚本图片目录）。
+        customScripts.cleanupTempImages();
+        controlServer.stop().catch(() => {});
+        logServer.stop().catch(() => {});
+    }
 
     // 统一退出入口：托盘退出、其它实例请求退出、检测到安装程序时都走这里，
     // 触发 before-quit 完成脚本停止、按键释放与 native 关闭。
@@ -684,6 +728,29 @@ if (require('electron-squirrel-startup')) {
     }
 
     ipcMain.handle('app:restart-as-admin', async () => await restartAsAdmin());
+
+    // ── 应用内更新 ────────────────────────────────────────
+    function installUpdate() {
+        const st = updater.getState();
+        if (!st.supported) {
+            return { ok: false, error: '当前版本不支持应用内更新', state: st };
+        }
+        if (st.status !== 'downloaded') {
+            return { ok: false, error: '更新尚未下载完成', state: st };
+        }
+        if (scripts.isRunning()) {
+            return { ok: false, error: '脚本运行中，请先停止脚本再重启更新', state: st };
+        }
+        if (recordingActive || recordingPending) {
+            return { ok: false, error: '录制中，请先停止录制再重启更新', state: st };
+        }
+        return updater.install();
+    }
+
+    ipcMain.handle('update:getState', () => updater.getState());
+    ipcMain.handle('update:check', () => updater.check());
+    ipcMain.handle('update:install', () => installUpdate());
+    ipcMain.handle('update:openReleases', async () => await updater.openReleasesPage());
 
     // ── 录制流程 ──────────────────────────────────────────
     function broadcastRecordingCountdown(pending) {
@@ -1880,9 +1947,25 @@ if (require('electron-squirrel-startup')) {
         }
     }
 
+    function installUpdateFromTray() {
+        const result = installUpdate();
+        if (result && result.ok) return;
+        dialog.showMessageBox({
+            type: 'warning',
+            title: 'EasyKM',
+            message: (result && result.error) || '重启更新失败',
+            buttons: ['确定'],
+            noLink: true,
+        }).catch(() => {});
+    }
+
     function buildTrayMenu() {
         const running = scripts.isRunning();
         const selected = scripts.hasSelectedScript();
+        const updateState = updater.getState();
+        const updateLabel = updateState.releaseName
+            ? `重启并更新（${updateState.releaseName}）`
+            : '重启并更新';
         const scriptLabel = running
             ? `停止脚本(${hotkeys.stop})`
             : selected
@@ -1903,6 +1986,16 @@ if (require('electron-squirrel-startup')) {
                 click: toggleScriptFromTray,
             },
             { label: recordLabel, click: toggleRecordingFromTray },
+            ...(updateState.status === 'downloaded'
+                ? [
+                    { type: 'separator' },
+                    {
+                        label: updateLabel,
+                        enabled: !running && !recordingActive && !recordingPending,
+                        click: installUpdateFromTray,
+                    },
+                ]
+                : []),
             { type: 'separator' },
             {
                 label: '退出',
@@ -1982,6 +2075,7 @@ if (require('electron-squirrel-startup')) {
             updateHotkeysSetting,
             setSettingByKey,
             getSettingsPayload,
+            getUpdateState: () => updater.getState(),
             prepareRecordingFlow,
             stopRecordingFlow,
             startSelectedScript,
@@ -2064,6 +2158,8 @@ if (require('electron-squirrel-startup')) {
         } catch (err) {
             console.error('[control] 本机 CLI 控制接口启动失败:', err && err.message ? err.message : err);
         }
+        // 延迟检查更新；失败不弹窗，只在设置页状态里体现，也不影响继续使用。
+        updater.start();
     })
 
     app.on('window-all-closed', () => {
@@ -2072,25 +2168,7 @@ if (require('electron-squirrel-startup')) {
 
     // 主进程退出前先关闭 C++ 子进程（发 shutdown 让 C++ 端 closedevice()）
     app.on('before-quit', () => {
-        isQuitting = true; // 让 close 事件放行，窗口正常销毁
-        if (stopInstallerWatcher) {
-            stopInstallerWatcher();
-            stopInstallerWatcher = null;
-        }
-        if (stopShutdownListener) {
-            stopShutdownListener();
-            stopShutdownListener = null;
-        }
-        scripts.stopCurrent('silent');
-        if (recordingActive) {
-            recorder.cancel();
-            easykm.invokeNative('stopRecording').catch(() => {});
-        }
-        easykm.shutdownNative();
-        // 退出时清空仍为临时的图片目录（被脚本引用并保存的图片已在脚本图片目录）。
-        customScripts.cleanupTempImages();
-        controlServer.stop().catch(() => {});
-        logServer.stop().catch(() => {});
+        prepareForQuit();
     })
 
     app.on('will-quit', () => {
