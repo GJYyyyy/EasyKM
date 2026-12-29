@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { message } from 'ant-design-vue'
 import AppIcon from '../components/AppIcon.vue'
+import HotkeyHint from '../components/HotkeyHint.vue'
 import { hotkeys } from '../store'
 
 // 实时态：100ms 轮询光标坐标与该点颜色。
@@ -680,7 +681,7 @@ onUnmounted(() => {
     </div>
 
     <a-button block type="primary" class="capture-btn" @click="capture">
-      <AppIcon name="capture" />截屏（{{ toggleKey }}）
+      <AppIcon name="capture" />截屏（<HotkeyHint :hotkey="toggleKey" :fit-chars="12" />）
     </a-button>
     <div class="state" :class="{ locked: captured }">
       {{ captured ? `● 截屏取色中（按 ${toggleKey} 重新截屏）` : `● 实时取色中（按 ${toggleKey} 截屏）` }}

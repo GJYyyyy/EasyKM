@@ -74,6 +74,18 @@ contextBridge.exposeInMainWorld('easykm', {
         ipcRenderer.on('backend:switch-prompt', listener);
         return () => ipcRenderer.removeListener('backend:switch-prompt', listener);
     },
+    // 脚本以 gbil 运行中硬件被拔出：提示是否切到 Win32 继续
+    respondGbilLostPrompt: (accept) => ipcRenderer.invoke('backend:respondGbilLostPrompt', !!accept),
+    onGbilLostPrompt: (callback) => {
+        const listener = (_event, payload) => callback(payload);
+        ipcRenderer.on('backend:gbil-lost-prompt', listener);
+        return () => ipcRenderer.removeListener('backend:gbil-lost-prompt', listener);
+    },
+    onGbilLostCancelled: (callback) => {
+        const listener = () => callback();
+        ipcRenderer.on('backend:gbil-lost-cancelled', listener);
+        return () => ipcRenderer.removeListener('backend:gbil-lost-cancelled', listener);
+    },
     chooseInstallDir: () => ipcRenderer.invoke('install:chooseDir'),
     migrateInstallDir: (targetDir) => ipcRenderer.invoke('install:migrate', targetDir),
     setHideWindowOnRun: (value) => ipcRenderer.invoke('settings:setHideWindowOnRun', !!value),

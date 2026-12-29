@@ -2,6 +2,7 @@
 import { ref, watch, nextTick, onBeforeUnmount, onMounted } from 'vue'
 import { message } from 'ant-design-vue'
 import AppIcon from './AppIcon.vue'
+import HotkeyHint from './HotkeyHint.vue'
 import CountdownAlert from './CountdownAlert.vue'
 import { validateScriptName } from '../functions/scriptName'
 
@@ -148,10 +149,10 @@ onBeforeUnmount(() => {
       <a-form-item style="margin-top: 16px; margin-bottom: 0">
         <a-space>
           <a-button type="primary" :disabled="countdown > 0" @click="beginCountdown">
-            <AppIcon name="record" />开始录制（{{ startHotkey }}）
+            <AppIcon name="record" />开始录制（<HotkeyHint :hotkey="startHotkey" :fit-chars="12" />）
           </a-button>
           <a-button v-if="countdown > 0" danger @click="emit('stop')">
-            <AppIcon name="stop" />停止录制（{{ stopHotkey }}）
+            <AppIcon name="stop" />停止录制（<HotkeyHint :hotkey="stopHotkey" :fit-chars="12" />）
           </a-button>
           <a-button v-else @click="cancel"><AppIcon name="cancel" />取消</a-button>
         </a-space>

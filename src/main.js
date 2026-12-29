@@ -103,9 +103,10 @@ if (require('electron-squirrel-startup')) {
     let stopInstallerWatcher = null;
     let startupNoticeDelivered = false;
     easykm.onNativeEvent('record', (event) => recorder.push(event));
-    // gbil 硬件插拔事件：脚本运行中只记录不调整，结束后统一对账（见 backendPolicy）。
-    easykm.onNativeEvent('hardware', () => {
-        backendManager.handleHardwareEvent();
+    // gbil 硬件插拔事件：脚本运行中一般忽略（结束后统一对账），
+    // 例外是 gbil 后端运行中硬件被拔出时暂停脚本并询问是否切到 Win32 继续。
+    easykm.onNativeEvent('hardware', (event) => {
+        backendManager.handleHardwareEvent(event);
     });
 
     // 统一退出清理入口：正常退出、安装更新重启以及开始安装器检测退出时都会走这里。
@@ -320,6 +321,18 @@ if (require('electron-squirrel-startup')) {
             showMainWindow();
             broadcastToMainWindow('backend:switch-prompt', payload);
         },
+        // 脚本以 gbil 运行中硬件被拔出：暂停脚本并弹窗询问是否切到 Win32 继续。
+        promptGbilLost: (payload) => {
+            showMainWindow();
+            broadcastToMainWindow('backend:gbil-lost-prompt', payload);
+        },
+        cancelGbilLostPrompt: () => {
+            broadcastToMainWindow('backend:gbil-lost-cancelled');
+        },
+        pauseScript: () => scripts.pauseCurrent(),
+        resumeScript: () => scripts.resumeCurrent(),
+        stopScript: () => scripts.stopCurrent('stopped'),
+        stopScriptWithError: (error) => scripts.stopCurrent('error', error),
     });
 
     // 没有选中脚本时尝试启动：通知渲染层给出可见提示
@@ -1754,6 +1767,18 @@ if (require('electron-squirrel-startup')) {
     // 脚本结束后「是否切换到 gbil 硬件」提示框的用户选择回传。
     ipcMain.handle('backend:respondSwitchPrompt', async (_event, accept) => {
         return await backendManager.respondSwitchPrompt(!!accept);
+    });
+
+    // 脚本以 gbil 运行中硬件被拔出时的提示框回传：true=切换 Win32 并继续，false=停止脚本。
+    ipcMain.handle('backend:respondGbilLostPrompt', async (_event, accept) => {
+        const ret = await backendManager.respondGbilLostPrompt(!!accept);
+        // 继续运行后恢复「脚本运行时隐藏窗口」的设置。
+        if (ret && ret.ok && ret.resumed && settings.get().hideWindowOnRun) {
+            setTimeout(() => {
+                if (scripts.isRunning()) hideMainWindowForScript();
+            }, 250);
+        }
+        return ret;
     });
 
     // ── 安装位置展示与迁移 ──────────────────────────────

@@ -22,6 +22,8 @@ let unsubRejected = null
 let unsubSettingsChanged = null
 let unsubScriptFinished = null
 let unsubBackendPrompt = null
+let unsubGbilLostPrompt = null
+let unsubGbilLostCancelled = null
 let unsubNavigateRecord = null
 
 // 脚本结束提示同一时间只保留最新一条：连续执行短脚本时先关掉上一条，避免弹框叠加。
@@ -105,6 +107,61 @@ function showBackendSwitchPrompt(payload) {
     },
   })
   backendPromptModal = modal
+}
+
+// 脚本以 gbil 运行中硬件被拔出：脚本已暂停，询问切换到 Win32 继续还是停止脚本。
+let gbilLostModal = null
+function closeGbilLostPrompt() {
+  if (!gbilLostModal) return
+  const entry = gbilLostModal
+  gbilLostModal = null
+  entry.suppress = true
+  try { entry.modal && entry.modal.destroy() } catch (_) { /* 已关闭的实例忽略 */ }
+}
+function showGbilLostPrompt() {
+  closeGbilLostPrompt()
+  const entry = { modal: null, suppress: false }
+  let answered = false
+  let modal = null
+  modal = Modal.confirm({
+    title: 'gbil 硬件已断开',
+    content: '检测到 gbil 专用硬件已被拔出，脚本已暂停。是否切换到 Win32 模拟后端并继续运行当前脚本？',
+    okText: '切换到 Win32 并继续',
+    cancelText: '停止脚本',
+    centered: true,
+    width: 420,
+    maskClosable: false,
+    keyboard: false,
+    closable: false,
+    afterClose: () => {
+      if (gbilLostModal === entry) gbilLostModal = null
+    },
+    onOk: async () => {
+      if (entry.suppress) return
+      answered = true
+      let r = null
+      try {
+        r = await window.easykm.respondGbilLostPrompt(true)
+      } catch (err) {
+        r = { ok: false, error: err?.message || String(err) }
+      }
+      if (!r || !r.ok) {
+        message.error((r && r.error) || '切换到 Win32 后端失败')
+        return
+      }
+      if (r.resumed) message.success('已切换到 Win32 后端，脚本继续运行')
+    },
+    onCancel: () => {
+      if (entry.suppress || answered) return
+      answered = true
+      try {
+        const ret = window.easykm.respondGbilLostPrompt(false)
+        if (ret && typeof ret.catch === 'function') ret.catch(() => {})
+      } catch (_) { /* ignore */ }
+    },
+  })
+  entry.modal = modal
+  gbilLostModal = entry
 }
 
 const router = useRouter()
@@ -205,8 +262,18 @@ onMounted(() => {
   unsubBackendPrompt = window.easykm.onBackendSwitchPrompt((payload) => {
     handleBackendSwitchPrompt(payload)
   })
+  // 脚本以 gbil 运行中硬件被拔出：主进程暂停脚本并询问是否切到 Win32 继续
+  unsubGbilLostPrompt = window.easykm.onGbilLostPrompt(() => {
+    showGbilLostPrompt()
+  })
+  // 提示未回答时脚本已被停止（停止快捷键 / 超限等）：关闭提示框
+  unsubGbilLostCancelled = window.easykm.onGbilLostCancelled(() => {
+    closeGbilLostPrompt()
+  })
   // 脚本结束状态提示：成功绿色、失败红色、手动停止蓝色
   unsubScriptFinished = window.easykm.onScriptFinished((payload) => {
+    // 脚本已结束，可能残留的「硬件断开」提示先关掉，避免与结束提示叠在一起。
+    closeGbilLostPrompt()
     const content = payload?.message || ''
     if (payload?.status === 'success') {
       showScriptFinishedModal('success', { title: '脚本运行完毕', content })
@@ -227,6 +294,8 @@ onUnmounted(() => {
   if (unsubSettingsChanged) unsubSettingsChanged()
   if (unsubScriptFinished) unsubScriptFinished()
   if (unsubBackendPrompt) unsubBackendPrompt()
+  if (unsubGbilLostPrompt) unsubGbilLostPrompt()
+  if (unsubGbilLostCancelled) unsubGbilLostCancelled()
   if (unsubNavigateRecord) unsubNavigateRecord()
 })
 </script>

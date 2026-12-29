@@ -308,14 +308,20 @@ bool detectHardwarePresenceLocked() {
     return connected;
 }
 
-// 硬件存在性监控线程：每秒探测一次，状态变化时主动向 Electron 推送
+// 硬件存在性监控线程：约每秒探测一次，状态变化时主动向 Electron 推送
 // hardware 事件（不改变当前后端；是否切换由主进程结合脚本运行态决定）。
+// 每 100ms 尝试取一次命令锁：探测本身约每秒一次，但命令间隙变短时也能尽快
+// 拿到锁执行探测（例如脚本连续下发命令期间拔出硬件）。
 void hardwareMonitorLoop() {
+    ULONGLONG lastProbe = 0;
+    const ULONGLONG probeIntervalMs = 1000;
     while (!g_monitorStop.load()) {
-        for (int i = 0; i < 20 && !g_monitorStop.load(); ++i) {
+        for (int i = 0; i < 2 && !g_monitorStop.load(); ++i) {
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
         }
         if (g_monitorStop.load()) break;
+        const ULONGLONG nowTick = ::GetTickCount64();
+        if (lastProbe != 0 && nowTick - lastProbe < probeIntervalMs) continue;
 
         bool changed = false;
         bool now = false;
@@ -323,7 +329,8 @@ void hardwareMonitorLoop() {
         bool dllOk = false;
         {
             std::unique_lock<std::recursive_mutex> lock(g_backendMutex, std::try_to_lock);
-            if (!lock.owns_lock()) continue;  // 正在执行命令/切换后端，下个周期再探测
+            if (!lock.owns_lock()) continue;  // 正在执行命令/切换后端，稍后再试
+            lastProbe = ::GetTickCount64();
             now = detectHardwarePresenceLocked();
             if (now != g_hardwareDetected.load()) {
                 g_hardwareDetected.store(now);

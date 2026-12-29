@@ -460,12 +460,14 @@ const r = await window.easykm.startSelected()
 
 ### 运行后端与硬件热插拔
 
-`src/native/src/main.cpp` 在探针确认 `gbild64.dll` 可安全加载后启动硬件在位监控线程：每秒在命令执行的间隙探测一次（正在使用 gbil 时先查 `isconnected()`，断开时尝试关闭并重新打开以覆盖拔出后重插；未使用 gbil 时按探针方式短暂 `opendevice/closedevice` 只判断在位），状态变化主动推送 `{"event":"hardware","hardware":bool,"backend":...,"dllAvailable":...}`。`getbackendinfo` 读取时也会刷新一次在位状态。`src/main/backendPolicy.js` 结合脚本运行态做以下协调：
+`src/native/src/main.cpp` 在探针确认 `gbild64.dll` 可安全加载后启动硬件在位监控线程：约每秒在命令间隙探测一次（约每 100ms 尝试取一次命令锁，拿到锁且距上次探测满约 1 秒时执行探测；正在使用 gbil 时先查 `isconnected()`，断开时尝试关闭并重新打开以覆盖拔出后重插；未使用 gbil 时按探针方式短暂 `opendevice/closedevice` 只判断在位），状态变化主动推送 `{"event":"hardware","hardware":bool,"backend":...,"dllAvailable":...}`。`getbackendinfo` 读取时也会刷新一次在位状态。`src/main/backendPolicy.js` 结合脚本运行态做以下协调：
 
 - **没有脚本运行时**：
   - 硬件拔出：若当前是 gbil 立即降级 Win32，广播设置后设置页自动隐藏「运行后端」；`settings.backend` 保存的用户偏好不变。
   - 硬件插入：若用户偏好为专用硬件（`settings.backend === 'gbil'`）自动升回 gbil 并显示「运行后端」；若用户手动选择过 Win32 模拟（`settings.backend === 'win32'`）则保持 Win32，仅显示选项。
-- **有脚本运行时**：不实时调整后端，也不更新设置页的硬件显示；结束后延迟约 200ms 对账一次。
+- **有脚本运行时**：
+  - 一般的硬件插拔事件不实时调整后端，也不更新设置页的硬件显示；结束后延迟约 200ms 对账一次。
+  - 例外：脚本正跑在 gbil 后端时硬件被拔出，gbil 已无法继续驱动键鼠。主进程会立即暂停脚本（当前命令自然结束后不再下发后续命令，内置连点也会停住），并显示主窗口弹出确认框「gbil 硬件已断开……是否切换到 Win32 模拟后端并继续运行当前脚本？」，按钮为「切换到 Win32 并继续 / 停止脚本」。选择切换后立即切到 Win32（不改写 `settings.backend` 偏好）并广播设置页同步，脚本从下一条命令继续用 Win32 执行；选择停止脚本则按手动停止结束。确认框必须回答（不会超时自动处理）；等待期间若通过停止快捷键、超限等让脚本结束，会关闭提示框并由脚本结束对账降级 Win32。`native` 监控约每秒探测一次并在命令间隙约每 100ms 尝试取锁，尽可能缩短运行中拔出硬件的发现延迟。
 - **脚本结束后**：
   - 硬件不在位：自动降级 Win32（不提示）。
   - 硬件在位且当前已是 gbil：无需处理。

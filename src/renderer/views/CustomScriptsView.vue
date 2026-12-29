@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, Teleport, watch } from 'vue'
 import { message, Modal } from 'ant-design-vue'
 import AppIcon from '../components/AppIcon.vue'
+import HotkeyHint from '../components/HotkeyHint.vue'
 import CreateScriptModal from '../components/CreateScriptModal.vue'
 import CommandParamsModal from '../components/CommandParamsModal.vue'
 import CommandList from '../components/CommandList.vue'
@@ -1291,8 +1292,8 @@ onUnmounted(() => {
           <a-button danger block :disabled="editingDisabled || !selected" @click="removeSelected"><AppIcon name="delete" />删除脚本</a-button>
         </div>
         <div class="action-buttons">
-          <a-button type="primary" block :disabled="!canStart" @click="startScript"><AppIcon name="play" />启动({{ hotkeys.start }})</a-button>
-          <a-button block :disabled="!running" @click="stopScript"><AppIcon name="stop" />停止({{ hotkeys.stop }})</a-button>
+          <a-button type="primary" block class="hotkey-action-btn" :disabled="!canStart" @click="startScript"><AppIcon name="play" />启动(<HotkeyHint :hotkey="hotkeys.start" />)</a-button>
+          <a-button block class="hotkey-action-btn" :disabled="!running" @click="stopScript"><AppIcon name="stop" />停止(<HotkeyHint :hotkey="hotkeys.stop" />)</a-button>
         </div>
       </aside>
     </div>
@@ -1655,6 +1656,13 @@ onUnmounted(() => {
   flex-shrink: 0;
   padding-top: 12px;
   border-top: 1px solid #f0f0f0;
+}
+
+/* 窄侧栏按钮保持原有宽度，不因组合快捷键变长而撑宽或溢出 */
+.action-buttons :deep(.ant-btn.hotkey-action-btn) {
+  min-width: 0;
+  padding-inline: 8px;
+  overflow: hidden;
 }
 
 .script-scroll {

@@ -1,11 +1,10 @@
 // 运行后端（gbil 专用硬件 / win32 模拟）与 gbil 硬件插拔的动态协调。
 //
 // 规则：
-//   - 有脚本运行时不做任何实时调整：硬件事件忽略，等脚本结束后统一对账；
-//   - 没有脚本运行时：
-//       * 硬件拔出：若当前是 gbil 立即降级 win32 并提示界面隐藏「运行后端」；
-//       * 硬件插入：仅当用户偏好为专用硬件（settings.backend === 'gbil'）时自动升回 gbil；
-//         用户手动选过 Win32 模拟则保持 Win32，只显示「运行后端」选项。
+//   - 有脚本运行时：
+//       * 一般插拔事件忽略，等脚本结束后统一对账；
+//       * 例外：脚本正跑在 gbil 后端时硬件被拔出 → 立即暂停脚本并弹窗询问
+//         「切换到 Win32 并继续 / 停止脚本」，切换成功后从下一条命令继续执行；
 //   - 脚本结束后：
 //       * 硬件不在位：自动降级 win32；
 //       * 硬件在位、当前不是 gbil、偏好为专用硬件：弹确认框询问是否切换到 gbil；
@@ -24,6 +23,12 @@ function createBackendManager({
     clearTimeoutFn = clearTimeout,
     reconcileDelayMs = 200,
     promptTimeoutMs = 60000,
+    pauseScript = () => false,
+    resumeScript = () => false,
+    stopScript = () => false,
+    stopScriptWithError = () => false,
+    promptGbilLost = () => {},
+    cancelGbilLostPrompt = () => {},
 } = {}) {
     let declined = false;        // 本次连接已选择保持 Win32
     let promptPending = false;   // 已发出提示等待用户选择
@@ -32,6 +37,8 @@ function createBackendManager({
     let lastRunning = false;
     let disposed = false;
     let queue = Promise.resolve();
+    let midRunPromptPending = false;  // 运行中 gbil 掉线提示等待回答
+    let midRunPaused = false;         // 因掉线提示暂停了脚本
 
     function preferred() {
         return settings.get().backend === 'win32' ? 'win32' : 'gbil';
@@ -144,10 +151,97 @@ function createBackendManager({
         return { action: 'none', info };
     }
 
-    // 无脚本运行时的硬件插拔事件。脚本运行中直接忽略，结束后统一对账。
-    function handleHardwareEvent() {
-        if (isScriptRunning()) return Promise.resolve({ action: 'deferred' });
+    // 运行中 gbil 掉线：暂停脚本并在主窗口弹窗询问是否切换 Win32 继续。
+    // 与对账共用串行队列，避免与脚本结束后的对账交错执行。
+    function enqueueGbilLost() {
+        const task = queue.then(async () => {
+            if (disposed) return { action: 'disposed' };
+            if (!isScriptRunning()) return { action: 'deferred' };
+            if (midRunPromptPending) return { action: 'prompting' };
+            let info;
+            try {
+                info = await easykm.refreshBackendInfo();
+            } catch (err) {
+                return { action: 'error', error: (err && err.message) || String(err) };
+            }
+            // 刷新期间脚本可能已结束，交给脚本结束后的对账处理。
+            if (!isScriptRunning()) return { action: 'deferred', info };
+            // 硬件已插回或后端已不是 gbil，无需中断脚本。
+            if (info.backend !== 'gbil' || info.hardware) return { action: 'none', info };
+            if (!pauseScript()) return { action: 'deferred', info };
+            midRunPaused = true;
+            midRunPromptPending = true;
+            try {
+                promptGbilLost({ hardware: false, backend: 'gbil', paused: true });
+            } catch (err) {
+                try { logger.error('[backend] gbil lost prompt failed:', err); } catch (_) { /* ignore */ }
+            }
+            return { action: 'gbil-lost', info };
+        }).catch((err) => {
+            try { logger.error('[backend] gbil lost handling failed:', err); } catch (_) { /* ignore */ }
+            return { action: 'error', error: (err && err.message) || String(err) };
+        });
+        queue = task;
+        return task;
+    }
+
+    // 无脚本运行时的硬件插拔事件。脚本运行中仅处理「gbil 运行中硬件拔出」，
+    // 其它事件忽略，结束后统一对账。
+    function handleHardwareEvent(event) {
+        if (isScriptRunning()) {
+            if (midRunPromptPending) return Promise.resolve({ action: 'prompting' });
+            const ev = event || {};
+            const backend = ev.backend || (easykm.getBackendInfo && easykm.getBackendInfo().backend);
+            if (ev.hardware === false && backend === 'gbil') {
+                return enqueueGbilLost();
+            }
+            return Promise.resolve({ action: 'deferred' });
+        }
         return enqueueReconcile({ afterScript: false });
+    }
+
+    // 运行中掉线提示的用户选择：
+    //   accept=true：切到 Win32 后端并恢复脚本（从下一条命令继续）；
+    //   accept=false：停止脚本，随后由脚本结束对账把后端降级为 Win32。
+    async function respondGbilLostPrompt(accept) {
+        if (!midRunPromptPending) {
+            return { ok: false, error: '当前没有待处理的 gbil 硬件断开提示' };
+        }
+        midRunPromptPending = false;
+        if (accept) {
+            if (!isScriptRunning()) {
+                midRunPaused = false;
+                return { ok: true, switched: false, resumed: false };
+            }
+            let ret = null;
+            try {
+                ret = await easykm.setBackend('win32');
+            } catch (err) {
+                ret = { ok: false, reason: (err && err.message) || String(err) };
+            }
+            if (!ret || !ret.ok) {
+                const why = (ret && (ret.reason || ret.error)) || '切换到 Win32 后端失败';
+                midRunPaused = false;
+                try { stopScriptWithError(why); } catch (_) { /* ignore */ }
+                return { ok: false, error: why, stopped: true };
+            }
+            midRunPaused = false;
+            // 用户明确选择切换：广播设置同步界面（实际后端已是 Win32，偏好不变）。
+            try { broadcastSettingsChanged(); } catch (_) { /* ignore */ }
+            let resumed = false;
+            try { resumed = !!resumeScript(); } catch (err) {
+                try { logger.error('[backend] resume script failed:', err); } catch (_) { /* ignore */ }
+            }
+            return { ok: true, switched: true, resumed, backend: ret.info || easykm.getBackendInfo() };
+        }
+        midRunPaused = false;
+        let stopped = false;
+        if (isScriptRunning()) {
+            try { stopped = !!stopScript(); } catch (err) {
+                try { logger.error('[backend] stop script failed:', err); } catch (_) { /* ignore */ }
+            }
+        }
+        return { ok: true, switched: false, stopped };
     }
 
     // 脚本运行态变化：自然结束/手动停止/静默停止都会经过这里。
@@ -161,6 +255,13 @@ function createBackendManager({
                 runTimer = null;
             }
             return;
+        }
+        // 若掉线提示还挂着而脚本已停止（用户按停止键 / 超限停止等），
+        // 通知界面关闭提示框，稍后由脚本结束对账完成降级。
+        if (midRunPromptPending) {
+            midRunPromptPending = false;
+            midRunPaused = false;
+            try { cancelGbilLostPrompt(); } catch (_) { /* ignore */ }
         }
         const wasRunning = lastRunning;
         lastRunning = false;
@@ -213,6 +314,8 @@ function createBackendManager({
             promptPending,
             preferred: preferred(),
             lastRunning,
+            midRunPromptPending,
+            midRunPaused,
         };
     }
 
@@ -230,6 +333,7 @@ function createBackendManager({
         notifyRunningChanged,
         notifyUserSelected,
         respondSwitchPrompt,
+        respondGbilLostPrompt,
         reconcileNow,
         getState,
         dispose,

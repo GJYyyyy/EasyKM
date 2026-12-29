@@ -129,7 +129,7 @@ EKM settings set recordStartHotkey "Ctrl+Alt+F5"   # 组合快捷键，脚本运
 EKM settings set hotkeys '{"recordStart":"Ctrl+Alt+F5","recordStop":"Ctrl+Alt+F6","start":"Ctrl+Alt+F7","stop":"Ctrl+Alt+F8","pickerToggle":"Ctrl+Alt+F9"}'
 ```
 - `settings get` 额外返回 `installLocation:{currentDir,exeDir,versionDir,isPackaged,isSquirrel,canMigrate,reason}`，用于查看安装位置；迁移安装目录（仅 Setup 安装版）和脚本结束后的 gbil 切换确认框只能在设置页 / 主窗口 GUI 操作。
-- 运行后端会随 gbil 硬件插拔自动协调：无脚本运行时拔出自动降级 Win32、偏好为 `gbil` 时插入自动升回 gbil（手动选过 `win32` 则保持）；脚本运行期间不切换，结束后若硬件在位且当前为 Win32 会弹出主窗口确认框询问是否切换。`settings set backend` 设置的是用户偏好，自动切换不会改写它。
+- 运行后端会随 gbil 硬件插拔自动协调：无脚本运行时拔出自动降级 Win32、偏好为 `gbil` 时插入自动升回 gbil（手动选过 `win32` 则保持）；脚本运行期间一般不切换，但若正用 gbil 跑脚本时硬件被拔出，脚本会暂停并在主窗口弹窗询问「切换到 Win32 并继续 / 停止脚本」（切到 Win32 后从下一条命令继续，偏好不变，只能 GUI 回答）；脚本结束后若硬件在位且当前为 Win32 会弹出确认框询问是否切换到 gbil。`settings set backend` 设置的是用户偏好，自动切换不会改写它。
 值按 JSON 解析（数字、布尔、对象），解析失败按字符串。`settings set` 返回 `{ok:true, settings}`；快捷键语法：1–3 个修饰键（Ctrl/Alt/Shift）+ 主键（F1–F12、A–Z、0–9），也兼容单个 F1–F12。热键被占用/非法时返回 `ok:false` 并保留原快捷键（不回退默认）。
 
 ### F. 屏幕、像素、鼠标、窗口（只读感知能力）

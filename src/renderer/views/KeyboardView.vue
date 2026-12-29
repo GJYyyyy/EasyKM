@@ -1,6 +1,7 @@
 <script setup>
 import { onMounted, onUnmounted } from 'vue'
 import AppIcon from '../components/AppIcon.vue'
+import HotkeyHint from '../components/HotkeyHint.vue'
 import KeyCaptureField from '../components/KeyCaptureField.vue'
 import DurationField from '../components/DurationField.vue'
 import {
@@ -56,8 +57,8 @@ onUnmounted(() => {
 
       <a-form-item>
         <a-space>
-          <a-button type="primary" @click="startScript"><AppIcon name="play" />启动({{ hotkeys.start }})</a-button>
-          <a-button @click="stopScript"><AppIcon name="stop" />停止({{ hotkeys.stop }})</a-button>
+          <a-button type="primary" @click="startScript"><AppIcon name="play" />启动(<HotkeyHint :hotkey="hotkeys.start" />)</a-button>
+          <a-button @click="stopScript"><AppIcon name="stop" />停止(<HotkeyHint :hotkey="hotkeys.stop" />)</a-button>
         </a-space>
       </a-form-item>
     </a-form>

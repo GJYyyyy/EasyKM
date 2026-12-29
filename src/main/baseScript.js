@@ -110,7 +110,14 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
         if (current.countdownTimer) clearTimeout(current.countdownTimer);
         const resolveDelay = current.delayResolve;
         const controller = current.abortController;
+        const pauseState = current.pauseState;
         current = null;
+        // 暂停中的脚本被停止时唤醒等待中的暂停门，让执行栈尽快退出。
+        if (pauseState) {
+            pauseState.paused = false;
+            for (const waiter of [...pauseState.waiters]) waiter(false);
+            pauseState.waiters.clear();
+        }
         if (resolveDelay) resolveDelay(false);
         onCountdownChanged(null);
         onRunningChanged(false);
@@ -128,6 +135,49 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
 
     function isRunning() {
         return !!current;
+    }
+
+    // ── 暂停 / 继续（用于脚本运行中 gbil 硬件掉线时先暂停，等待用户选择后端）──
+    // 暂停门检查点放在命令边界（每条命令、while 每轮、默认参数前、内置连点每次触发前），
+    // 正在执行的那条命令自然结束，不再下发后续命令；继续时从下一条命令接着执行。
+    function createPauseState() {
+        return { paused: false, waiters: new Set() };
+    }
+
+    function waitIfPaused(signal) {
+        if (signal && signal.aborted) return Promise.resolve(false);
+        const state = current && current.pauseState;
+        if (!state || !state.paused) return Promise.resolve(true);
+        return new Promise((resolve) => {
+            const done = (resumed) => {
+                state.waiters.delete(done);
+                if (signal) signal.removeEventListener('abort', onAbort);
+                resolve(!!resumed && !(signal && signal.aborted));
+            };
+            const onAbort = () => done(false);
+            state.waiters.add(done);
+            if (signal) signal.addEventListener('abort', onAbort, { once: true });
+        });
+    }
+
+    function pauseCurrent() {
+        if (!current || !current.pauseState) return false;
+        current.pauseState.paused = true;
+        return true;
+    }
+
+    function resumeCurrent() {
+        if (!current || !current.pauseState) return false;
+        const state = current.pauseState;
+        if (!state.paused) return true;
+        state.paused = false;
+        for (const waiter of [...state.waiters]) waiter(true);
+        state.waiters.clear();
+        return true;
+    }
+
+    function isPaused() {
+        return !!(current && current.pauseState && current.pauseState.paused);
     }
 
     function hasSelectedScript() {
@@ -296,11 +346,14 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
             countdownTimer: null,
             delayResolve: null,
             abortController: null,
+            pauseState: createPauseState(),
         };
         onRunningChanged(true);
 
         const once = buildOnce(kind, config);
         const tick = async () => {
+            if (!current || current.token !== token) return;
+            if (!(await waitIfPaused(null))) return;
             if (!current || current.token !== token) return;
             try {
                 await once();
@@ -1839,6 +1892,7 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
         if (!Array.isArray(commands)) return { status: 'normal' };
         for (const command of commands) {
             if (signal.aborted) return { status: 'cancelled' };
+            if (!(await waitIfPaused(signal))) return { status: 'cancelled' };
             if (!command || typeof command !== 'object') {
                 return { status: 'error', error: '无效命令' };
             }
@@ -1890,6 +1944,7 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
                 const loopWait = resolveLoopWaitRange(command.params || {});
                 if (!loopWait.ok) return { status: 'error', error: loopWait.error };
                 while (!signal.aborted) {
+                    if (!(await waitIfPaused(signal))) return { status: 'cancelled' };
                     const condition = await evaluateCondition(command.params || {}, context, signal);
                     if (signal.aborted) return { status: 'cancelled' };
                     if (!condition.ok) return { status: 'error', error: condition.error };
@@ -1913,6 +1968,7 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
             if (!result.ok) return { status: 'error', error: result.error };
             // 按命令数触发的随机长等待：只累计鼠标/键盘操作类命令，达到条数后休息。
             if (context.longRest && context.longRest.triggerMode === 'commands') {
+                if (!(await waitIfPaused(signal))) return { status: 'cancelled' };
                 if (await maybeLongRest(context, signal, command.type)) return { status: 'cancelled' };
             }
         }
@@ -1922,6 +1978,7 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
     async function applyScriptDefaultParams(signal) {
         for (const item of SCRIPT_DEFAULT_NATIVE_PARAMS) {
             if (signal.aborted) return fail('脚本已停止');
+            if (!(await waitIfPaused(signal))) return fail('脚本已停止');
             const res = await callNative(item.method, item.params);
             if (!res.ok) return fail(`应用默认参数失败（${item.method}）：${res.error || ''}`);
         }
@@ -1973,7 +2030,7 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
         const token = {};
         const abortController = new AbortController();
         const kind = `custom:${record.id}`;
-        current = { kind, token, timer: null, durationTimer: null, runtimeTimer: null, countdownTimer: null, delayResolve: null, abortController };
+        current = { kind, token, timer: null, durationTimer: null, runtimeTimer: null, countdownTimer: null, delayResolve: null, abortController, pauseState: createPauseState() };
         onRunningChanged(true);
 
         runCustomScript(record, abortController.signal, token)
@@ -2022,6 +2079,9 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
         startSelected,
         isRunning,
         hasSelectedScript,
+        pauseCurrent,
+        resumeCurrent,
+        isPaused,
     };
 }
 

@@ -162,7 +162,7 @@
 | `logPort` | 1024–65535 整数 | 日志服务开启时重启绑定并保存实际端口（占用时自动 +1 顺延，返回 `{ok:true, port, requested, changed, urls, settings}`）；未开启时只保存端口不监听（返回 `ok:true, disabled:true, changed:false, urls:[]`） |
 | `commandViewMode` | `"compact"` 或 `"normal"` | 命令区视图（运行中也可改） |
 | `autoStart` | 布尔 | 跟随系统启动；仅打包版 |
-| `backend` | `"gbil"` 或 `"win32"` | 设置用户偏好的键鼠后端并立即切换；gbil 不可用时失败；运行中禁止。硬件插拔时主进程会自动协调实际后端（无脚本运行时拔出自动降级 Win32、偏好为 gbil 时插入自动升回；脚本结束后若硬件在位且当前为 Win32 会在主窗口提示切换），自动切换不会改写此偏好 |
+| `backend` | `"gbil"` 或 `"win32"` | 设置用户偏好的键鼠后端并立即切换；gbil 不可用时失败；运行中禁止。硬件插拔时主进程会自动协调实际后端（无脚本运行时拔出自动降级 Win32、偏好为 gbil 时插入自动升回；运行中 gbil 硬件被拔出会暂停脚本并在主窗口提示选择「切换到 Win32 继续 / 停止脚本」；脚本结束后若硬件在位且当前为 Win32 会在主窗口提示切换），自动切换不会改写此偏好 |
 | `ocrEngine` | `"windows"`（默认）或 `"tesseract"` | 文字识别引擎：Windows 内置 OCR / 随程序分发的 Tesseract 5；运行中禁止 |
 | `imageMatchEngine` | `"opencv"`（默认）或 `"native"` | 图片识别引擎（图片比较 + 搜索图片位置）：OpenCV / 自研 NCC 粗到精算法；运行中禁止 |
 | `scriptsDir` | 绝对路径字符串，或 `""`/`null` 恢复默认 | 迁移脚本存储目录（保留脚本 ID 与选中项）；运行中/录制中禁止 |
