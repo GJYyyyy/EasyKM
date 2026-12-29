@@ -20,6 +20,7 @@ endif()
 find_package(fmt CONFIG REQUIRED)
 find_package(nlohmann_json CONFIG REQUIRED)
 find_package(OpenCV CONFIG REQUIRED)
+find_package(Tesseract CONFIG REQUIRED)
 
 # ── 第三方键鼠 SDK DLL ────────────────────────────────────────
 # 只保留 DLL 文件（运行时 LoadLibrary 用），不再使用 .lib 静态链接。
@@ -40,7 +41,9 @@ add_executable(easymkm-native
   src/screenColor.cpp
   src/windowControl.cpp
   src/imageTools.cpp
+  src/nativeImageMatch.cpp
   src/ocrTools.cpp
+  src/tesseractOcr.cpp
 )
 
 # 源码按 UTF-8 编译（新的错误提示与注释含中文），避免系统代码页导致乱码。
@@ -59,14 +62,17 @@ target_link_libraries(easymkm-native
   PRIVATE opencv_core
   PRIVATE opencv_imgproc
   PRIVATE opencv_imgcodecs
+  PRIVATE Tesseract::libtesseract
   PRIVATE dwmapi
   # Windows 内置 OCR（C++/WinRT）
   PRIVATE windowsapp
 )
 
-# 构建后复制 DLL 到输出目录
+# 构建后复制 DLL 与 Tesseract 语言包到输出目录
 add_custom_command(TARGET easymkm-native POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E copy_if_different
     ${GBIL_DLL} $<TARGET_FILE_DIR:easymkm-native>
-  COMMENT "Copying gbil DLL to output directory"
+  COMMAND ${CMAKE_COMMAND} -E copy_directory
+    ${CMAKE_SOURCE_DIR}/tessdata $<TARGET_FILE_DIR:easymkm-native>/tessdata
+  COMMENT "Copying gbil DLL and tessdata to output directory"
 )

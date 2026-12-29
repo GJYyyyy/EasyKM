@@ -43,6 +43,8 @@ export const settingsInfo = reactive({
     maxRuntimeHours: 24,
     logEnabled: false,
     logPort: 4466,
+    ocrEngine: 'windows',
+    imageMatchEngine: 'opencv',
   },
   backend: {
     backend: null,

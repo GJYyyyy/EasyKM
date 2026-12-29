@@ -33,7 +33,14 @@ const DEFAULTS = {
     logEnabled: false,
     // 本地 HTTP 日志服务端口：启动时被占用会自动向上顺延到可用端口。
     logPort: DEFAULT_LOG_PORT,
+    // 文字识别引擎：windows = Windows 内置 OCR（默认）；tesseract = 随程序分发的 Tesseract 5。
+    ocrEngine: 'windows',
+    // 图片识别引擎：opencv = OpenCV 模板匹配（默认）；native = 自研 NCC 粗到精算法。
+    imageMatchEngine: 'opencv',
 };
+
+const OCR_ENGINES = ['windows', 'tesseract'];
+const IMAGE_MATCH_ENGINES = ['opencv', 'native'];
 
 // 老配置缺失或写入非法值时按默认值处理。
 function normalizeScriptsDir(value) {
@@ -78,6 +85,10 @@ function createSettings() {
                             ? port
                             : DEFAULTS.logPort;
                     })(),
+                    ocrEngine: OCR_ENGINES.includes(raw.ocrEngine) ? raw.ocrEngine : DEFAULTS.ocrEngine,
+                    imageMatchEngine: IMAGE_MATCH_ENGINES.includes(raw.imageMatchEngine)
+                        ? raw.imageMatchEngine
+                        : DEFAULTS.imageMatchEngine,
                 };
             }
         }
@@ -101,7 +112,7 @@ function createSettings() {
         return get();
     }
 
-    return { get, save, DEFAULTS, HOTKEY_MODIFIERS, HOTKEY_KEYS, HOTKEY_HELP };
+    return { get, save, DEFAULTS, HOTKEY_MODIFIERS, HOTKEY_KEYS, HOTKEY_HELP, OCR_ENGINES, IMAGE_MATCH_ENGINES };
 }
 
 module.exports = { createSettings };

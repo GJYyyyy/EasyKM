@@ -96,6 +96,13 @@ std::string requireString(const json& p, const char* key) {
     return p.at(key).get<std::string>();
 }
 
+// 可选字符串参数：缺省/非字符串时回退默认值（用于 OCR/识图引擎选择）。
+std::string optionalString(const json& p, const char* key, const std::string& fallback) {
+    if (!p.contains(key) || !p[key].is_string()) return fallback;
+    const std::string value = p[key].get<std::string>();
+    return value.empty() ? fallback : value;
+}
+
 // HWND 在 JSON 中按 64 位整数传递（JS Number 足以精确表示常见窗口句柄）。
 long long requireHwnd(const json& p) {
     const auto& value = p.at("hwnd");
@@ -408,7 +415,8 @@ bool dispatch(const std::string& method, const json& params, json& result) {
     }
     if (method == "imagecompare") {
         result = imageTools::compareImages(
-            requireString(params, "fileA"), requireString(params, "fileB"));
+            requireString(params, "fileA"), requireString(params, "fileB"),
+            optionalString(params, "engine", "opencv"));
         return true;
     }
     if (method == "findimagetemplate") {
@@ -416,23 +424,26 @@ bool dispatch(const std::string& method, const json& params, json& result) {
         result = imageTools::findTemplateInRegion(
             requireInt(params, "x1"), requireInt(params, "y1"),
             requireInt(params, "x2"), requireInt(params, "y2"),
-            requireString(params, "file"), threshold);
+            requireString(params, "file"), threshold,
+            optionalString(params, "engine", "opencv"));
         return true;
     }
     if (method == "ocrregion") {
         const int scale = params.contains("scale") ? params["scale"].get<int>() : 0;
         result = ocrTools::ocrRegion(
             requireInt(params, "x"), requireInt(params, "y"),
-            requireInt(params, "width"), requireInt(params, "height"), scale);
+            requireInt(params, "width"), requireInt(params, "height"), scale,
+            optionalString(params, "engine", "windows"));
         return true;
     }
     if (method == "ocrfile") {
         const int scale = params.contains("scale") ? params["scale"].get<int>() : 0;
-        result = ocrTools::ocrFile(requireString(params, "file"), scale);
+        result = ocrTools::ocrFile(requireString(params, "file"), scale,
+                                   optionalString(params, "engine", "windows"));
         return true;
     }
     if (method == "ocrlanguages") {
-        result = ocrTools::languages();
+        result = ocrTools::languages(optionalString(params, "engine", "windows"));
         return true;
     }
 

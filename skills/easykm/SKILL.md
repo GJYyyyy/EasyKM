@@ -33,7 +33,7 @@ EasyKM 是 Windows 上的键鼠自动化工具：用户在界面里编写「脚�
 - 可安全先做的：`script validate`、`script get`、`script list`、`schema`、`pixel`、`cursor`、`screen`、`windows list/info`、`logs`、`settings get` 等只读命令。
 - 不要读取、打印或传递 `%APPDATA%\EasyKM\control.json` 中的 `token`；控制接口只在本机 `127.0.0.1` 随机端口工作。不要自行拼接 HTTP 请求或伪造控制文件。
 - 录制（`record start`）会采集用户的真实键鼠操作，可能录入敏感输入；未得到用户明确指示不要开始录制。
-- CLI 本身只提供固定点取色（`pixel`）和窗口几何信息；按区域取图、文字识别（Windows 内置离线 OCR）、搜索图片位置（OpenCV 模板匹配）与图片比较只作为**脚本命令**在脚本运行时由 EasyKM 在本机执行（仅限用户指定区域，不注入其它进程、不读内存、不改封包），CLI 不直接提供图像识别 op。也不提供进程注入/内存读取/封包修改。
+- CLI 本身只提供固定点取色（`pixel`）和窗口几何信息；按区域取图、文字识别（默认 Windows 内置离线 OCR，可在设置页切换为 Tesseract 5）、搜索图片位置（默认 OpenCV 模板匹配，可切换为自研 NCC 粗到精算法）与图片比较（引擎同上）只作为**脚本命令**在脚本运行时由 EasyKM 在本机执行（仅限用户指定区域，不注入其它进程、不读内存、不改封包），CLI 不直接提供图像识别 op。也不提供进程注入/内存读取/封包修改。
 - 脚本运行中禁止编辑/删除/导入脚本和改动设置（返回 `ok:false` 说明运行中）。需要修改先 `script stop` 并等 `app status` 的 `scriptRunning` 为 `false`。
 - 不要自动 `app quit` 用户正在使用的 EasyKM；除非用户要求或会话上下文表明可以。测试脚本/设置时优先用隔离 profile：`--user-data-dir <临时目录>` + `app start --hidden`，用完后 `app quit --user-data-dir <临时目录>`。隔离 profile 只在自身目录内做单实例互斥，不会关闭正式实例。
 - 保持用户已有脚本与设置：不确定时先 `script get <id>` 并备份（`script export`）；修改只提交需要改动的字段或完整校验过的内容。
@@ -117,6 +117,8 @@ EKM settings set maxRuntimeHours 12
 EKM settings set hideWindowOnRun true
 EKM settings set commandViewMode compact
 EKM settings set backend win32            # 或 gbil；脚本运行中不可改
+EKM settings set ocrEngine tesseract      # 文字识别引擎：windows（默认）| tesseract；运行中不可改
+EKM settings set imageMatchEngine native  # 图片识别引擎：opencv（默认）| native；运行中不可改
 EKM settings set logEnabled true          # 开启本地 HTTP 日志服务（每次启动默认关闭）
 EKM settings set logEnabled false         # 立即关闭并释放端口
 EKM settings set logPort 4468             # 仅在日志开启时立即重绑端口（被占用自动顺延）；关闭时仅保存端口
@@ -153,9 +155,9 @@ EKM picker open               # 打开取点取色窗口（窗口内截屏/放�
 | 脚本离线校验/命令 schema | ✅ `validate` / `schema` | 不依赖运行实例 |
 | 启停并选中脚本、查询上次运行结果 | ✅ `script start/stop/run` + `app status` | 结果通过 `lastRun` 轮询；完成弹窗是 GUI 提示，不阻塞脚本 |
 | 录制开始/停止/状态 | ✅ `record start/stop/status` | 录制内容来自真实键鼠输入，需用户在桌面操作 |
-| 设置读取/修改（热键、后端、隐藏窗口、最长运行、启动日志、日志端口、视图、自启、脚本目录） | ✅ `settings get/set` | 自启仅打包版；日志每次启动默认关闭；脚本运行/录制中部分设置禁止修改 |
+| 设置读取/修改（热键、后端、隐藏窗口、最长运行、启动日志、日志端口、文字识别引擎、图片识别引擎、视图、自启、脚本目录） | ✅ `settings get/set` | 自启仅打包版；日志每次启动默认关闭；脚本运行/录制中部分设置禁止修改 |
 | 固定点取色、鼠标坐标、虚拟桌面尺寸 | ✅ `pixel` / `cursor` / `screen` | 仅单点颜色，不含图像识别 |
-| 按区域取图、文字识别（Windows 内置离线 OCR）、搜索图片位置、图片相等/相似比较 | ⚠️ 仅作为脚本命令 | 在脚本运行时由 GUI 进程调用 native 执行，限定在用户指定区域内；CLI 无对应 op。图片对象需由取点取色窗口「取区域取图片」生成或随 zip 导入；缺少图片或 OCR 语言包时命令报错并中止脚本 |
+| 按区域取图、文字识别（Windows 内置 OCR 或 Tesseract 5）、搜索图片位置（OpenCV 或自研算法）、图片相等/相似比较 | ⚠️ 仅作为脚本命令 | 在脚本运行时由 GUI 进程调用 native 执行，限定在用户指定区域内；CLI 无对应 op。图片对象需由取点取色窗口「取区域取图片」生成或随 zip 导入；缺少图片、语言包或所选引擎不可用时命令报错并中止脚本（不自动回退另一引擎） |
 | 窗口列表/详情/激活/移动/最小化/最大化/还原/关闭 | ✅ `windows ...` | 窗口几何来自原生窗口枚举 |
 | 打开取点取色窗口 | ✅ `picker open` | 仅打开窗口 |
 | 取色窗口内截屏快照、放大镜、整体视图点选、方向键微调准星、选择目标窗口、窗口控制面板按钮 | ❌ 只能 GUI 操作 | 这是界面专属交互；需要时请用户操作或用 Computer Use 辅助 |

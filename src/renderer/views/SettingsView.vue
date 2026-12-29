@@ -40,6 +40,8 @@ const form = reactive({
   maxRuntimeHours: 24,
   logEnabled: false,
   logPort: 4466,
+  ocrEngine: 'windows',
+  imageMatchEngine: 'opencv',
 })
 
 // 只有探针确认硬件存在时才显示后端切换项；脚本运行时整张表单只读。
@@ -50,6 +52,7 @@ const behaviorSaving = ref(false)
 const maxRuntimeSaving = ref(false)
 const logEnabledSaving = ref(false)
 const logPortSaving = ref(false)
+const engineSaving = ref(false)
 const scriptsDirInfo = computed(() => settingsInfo.scriptsDir || { currentDir: '', defaultDir: '', isCustom: false })
 
 // 应用内更新状态（由主进程维护并推送）。设置页只负责展示与触发检查/安装。
@@ -196,7 +199,49 @@ async function load() {
     form.maxRuntimeHours = Number(r.settings.maxRuntimeHours ?? 24)
     form.logEnabled = r.settings.logEnabled === true
     form.logPort = Number(r.settings.logPort ?? 4466)
+    form.ocrEngine = r.settings.ocrEngine === 'tesseract' ? 'tesseract' : 'windows'
+    form.imageMatchEngine = r.settings.imageMatchEngine === 'native' ? 'native' : 'opencv'
   }
+  fitSettingsWindow()
+}
+
+async function saveOcrEngine(value) {
+  if (disabled.value || engineSaving.value) return
+  engineSaving.value = true
+  try {
+    const r = await window.easykm.setOcrEngine(value)
+    if (!r || !r.ok) {
+      message.error((r && r.error) || '保存文字识别引擎失败')
+    } else {
+      message.success(value === 'tesseract' ? '文字识别引擎已切换为 Tesseract 5' : '文字识别引擎已切换为 Windows 内置 OCR')
+    }
+  } catch (err) {
+    message.error(err.message || String(err))
+  } finally {
+    engineSaving.value = false
+  }
+  await loadSettingsInfo()
+  form.ocrEngine = settingsInfo.settings.ocrEngine === 'tesseract' ? 'tesseract' : 'windows'
+  fitSettingsWindow()
+}
+
+async function saveImageMatchEngine(value) {
+  if (disabled.value || engineSaving.value) return
+  engineSaving.value = true
+  try {
+    const r = await window.easykm.setImageMatchEngine(value)
+    if (!r || !r.ok) {
+      message.error((r && r.error) || '保存图片识别引擎失败')
+    } else {
+      message.success(value === 'native' ? '图片识别引擎已切换为自研算法' : '图片识别引擎已切换为 OpenCV')
+    }
+  } catch (err) {
+    message.error(err.message || String(err))
+  } finally {
+    engineSaving.value = false
+  }
+  await loadSettingsInfo()
+  form.imageMatchEngine = settingsInfo.settings.imageMatchEngine === 'native' ? 'native' : 'opencv'
   fitSettingsWindow()
 }
 
@@ -630,6 +675,39 @@ onUnmounted(() => {
           <div class="log-url-label">当前访问地址：</div>
           <div v-for="url in settingsInfo.logUrls" :key="url" class="log-url">{{ url }}</div>
           <div class="setting-hint narrow-hint">局域网内其它设备也可通过上方对应地址访问；若系统防火墙弹窗请允许访问。</div>
+        </div>
+      </a-form-item>
+
+      <a-divider orientation="left" plain class="section-divider">图像识别</a-divider>
+      <a-form-item label="文字识别引擎">
+        <a-select
+          v-model:value="form.ocrEngine"
+          style="width: 240px"
+          :disabled="disabled || engineSaving"
+          @change="saveOcrEngine"
+        >
+          <a-select-option value="windows">Windows 内置 OCR（默认）</a-select-option>
+          <a-select-option value="tesseract">Tesseract 5（第三方）</a-select-option>
+        </a-select>
+        <div class="setting-hint narrow-hint">
+          默认 Windows 内置 OCR，可切换为随程序分发的 Tesseract 5（离线，含 chi_sim + eng 语言包），修改后立即保存。
+          所选引擎不可用时（如语言包缺失）会直接报错，不会自动改用另一引擎。
+        </div>
+      </a-form-item>
+
+      <a-form-item label="图片识别引擎">
+        <a-select
+          v-model:value="form.imageMatchEngine"
+          style="width: 240px"
+          :disabled="disabled || engineSaving"
+          @change="saveImageMatchEngine"
+        >
+          <a-select-option value="opencv">OpenCV（默认）</a-select-option>
+          <a-select-option value="native">自研算法（NCC 粗到精）</a-select-option>
+        </a-select>
+        <div class="setting-hint narrow-hint">
+          作用于「搜索图片位置」的模板匹配与条件中的图片相等 / 不等 / 相似 / 不似比较；「取区域图片」只是截图存 PNG，不受影响。
+          默认 OpenCV 全分辨率精确匹配；自研 NCC 算法采用降采样粗搜索 + 原分辨率精定位，全屏找图更快但少数场景结果可能略有差异。
         </div>
       </a-form-item>
 

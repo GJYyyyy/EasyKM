@@ -11,6 +11,10 @@
         "png",
         "thread"
       ]
+    },
+    {
+      "name": "tesseract",
+      "default-features": false
     }
   ]
 }

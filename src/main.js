@@ -265,6 +265,8 @@ if (require('electron-squirrel-startup')) {
             const hours = Number(settings.get().maxRuntimeHours);
             return Number.isFinite(hours) && hours > 0 ? Math.round(hours * 3600 * 1000) : 0;
         },
+        getOcrEngine: () => settings.get().ocrEngine,
+        getImageMatchEngine: () => settings.get().imageMatchEngine,
         requestDialog: commandDialog.request,
         cancelDialog: commandDialog.cancelAll,
         launchProgram,
@@ -1720,6 +1722,35 @@ if (require('electron-squirrel-startup')) {
 
     ipcMain.handle('settings:setBackend', async (_event, backend) => await setBackendSetting(backend));
 
+    // 文字识别 / 图片识别引擎切换：修改后立即保存，下一次 OCR / 图片匹配命令生效。
+    async function setOcrEngineSetting(engine) {
+        if (scripts.isRunning()) {
+            return { ok: false, error: '脚本运行中不能修改设置', settings: settings.get() };
+        }
+        if (!settings.OCR_ENGINES.includes(engine)) {
+            return { ok: false, error: '未知的 OCR 引擎', settings: settings.get() };
+        }
+        settings.save({ ocrEngine: engine });
+        broadcastSettingsChanged();
+        return { ok: true, settings: settings.get() };
+    }
+
+    ipcMain.handle('settings:setOcrEngine', async (_event, engine) => await setOcrEngineSetting(engine));
+
+    async function setImageMatchEngineSetting(engine) {
+        if (scripts.isRunning()) {
+            return { ok: false, error: '脚本运行中不能修改设置', settings: settings.get() };
+        }
+        if (!settings.IMAGE_MATCH_ENGINES.includes(engine)) {
+            return { ok: false, error: '未知的图片识别引擎', settings: settings.get() };
+        }
+        settings.save({ imageMatchEngine: engine });
+        broadcastSettingsChanged();
+        return { ok: true, settings: settings.get() };
+    }
+
+    ipcMain.handle('settings:setImageMatchEngine', async (_event, engine) => await setImageMatchEngineSetting(engine));
+
     // 本地控制接口：按设置键名写入单个设置（CLI / Agent 使用）。
     // 与设置页 IPC 复用同一批写入函数；目录类设置走 changeScriptsDir 迁移流程。
     async function setSettingByKey(key, value) {
@@ -1731,6 +1762,8 @@ if (require('electron-squirrel-startup')) {
             case 'commandViewMode': return await setCommandViewModeSetting(value);
             case 'autoStart': return await setAutoStartSetting(value);
             case 'backend': return await setBackendSetting(value);
+            case 'ocrEngine': return await setOcrEngineSetting(String(value));
+            case 'imageMatchEngine': return await setImageMatchEngineSetting(String(value));
             case 'scriptsDir': {
                 if (scripts.isRunning()) return { ok: false, error: '脚本运行中不能修改脚本存放目录' };
                 if (recordingActive || recordingPending) return { ok: false, error: '录制中不能修改脚本存放目录' };

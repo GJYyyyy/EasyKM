@@ -1,4 +1,5 @@
 #include "imageTools.h"
+#include "nativeImageMatch.h"
 #include "screenColor.h"
 
 #ifndef NOMINMAX
@@ -174,12 +175,31 @@ nlohmann::json captureRegionToPng(int x, int y, int width, int height, const std
     return saveCaptureAsPng(bgra, width, height, utf8Path);
 }
 
-nlohmann::json compareImages(const std::string& utf8PathA, const std::string& utf8PathB) {
+bool isKnownImageEngine(const std::string& engine) {
+    return engine == "opencv" || engine == "native";
+}
+
+nlohmann::json invalidImageEngine(const std::string& engine) {
+    return {
+        { "ok", false },
+        { "code", "invalid_engine" },
+        { "error", "未知的图片识别引擎：" + engine },
+    };
+}
+
+nlohmann::json compareImages(const std::string& utf8PathA, const std::string& utf8PathB,
+                             const std::string& engine) {
+    if (!isKnownImageEngine(engine)) return invalidImageEngine(engine);
     std::string error;
     cv::Mat a;
     cv::Mat b;
     if (!decodeImageBgr(utf8PathA, a, error)) return { { "ok", false }, { "error", error } };
     if (!decodeImageBgr(utf8PathB, b, error)) return { { "ok", false }, { "error", error } };
+    if (engine == "native") {
+        nlohmann::json result = nativeImageMatch::compareBgr(a, b);
+        result["engine"] = "native";
+        return result;
+    }
     const bool sameSize = a.cols == b.cols && a.rows == b.rows;
     if (!sameSize) {
         return {
@@ -191,6 +211,7 @@ nlohmann::json compareImages(const std::string& utf8PathA, const std::string& ut
             { "heightA", a.rows },
             { "widthB", b.cols },
             { "heightB", b.rows },
+            { "engine", "opencv" },
         };
     }
     bool equal = false;
@@ -220,11 +241,14 @@ nlohmann::json compareImages(const std::string& utf8PathA, const std::string& ut
         { "score", percentOf(unitScore) },
         { "width", a.cols },
         { "height", a.rows },
+        { "engine", "opencv" },
     };
 }
 
 nlohmann::json findTemplateInRegion(int x1, int y1, int x2, int y2,
-                                    const std::string& utf8TemplatePath, double thresholdPercent) {
+                                    const std::string& utf8TemplatePath, double thresholdPercent,
+                                    const std::string& engine) {
+    if (!isKnownImageEngine(engine)) return invalidImageEngine(engine);
     const int left = std::min(x1, x2);
     const int top = std::min(y1, y2);
     const int right = std::max(x1, x2);
@@ -259,6 +283,11 @@ nlohmann::json findTemplateInRegion(int x1, int y1, int x2, int y2,
 
     try {
         const cv::Mat region = bgraToBgr(bgra, width, height);
+        if (engine == "native") {
+            nlohmann::json result = nativeImageMatch::findTemplate(region, tmpl, thresholdPercent);
+            result["engine"] = "native";
+            return result;
+        }
         // 纯色模板（方差为 0）时相关系数无定义，改用平方差归一化匹配。
         cv::Scalar mean;
         cv::Scalar stddev;
@@ -291,6 +320,7 @@ nlohmann::json findTemplateInRegion(int x1, int y1, int x2, int y2,
                         { "score", percentOf(unit) },
                         { "width", tmpl.cols },
                         { "height", tmpl.rows },
+                        { "engine", "opencv" },
                     };
                 }
             }
@@ -301,6 +331,7 @@ nlohmann::json findTemplateInRegion(int x1, int y1, int x2, int y2,
             { "score", percentOf(maxScore) },
             { "width", tmpl.cols },
             { "height", tmpl.rows },
+            { "engine", "opencv" },
         };
     } catch (const std::exception& e) {
         return { { "ok", false }, { "error", std::string("图片匹配失败：") + e.what() } };

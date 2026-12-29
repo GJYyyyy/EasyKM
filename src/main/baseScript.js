@@ -54,6 +54,9 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
     const isProgramRunning = typeof options.isProgramRunning === 'function' ? options.isProgramRunning : null;
     // 最长脚本运行时间（毫秒，0 表示不限）；由主进程按设置页配置提供。
     const getMaxRuntimeMs = typeof options.getMaxRuntimeMs === 'function' ? options.getMaxRuntimeMs : (() => 0);
+    // OCR / 图片识别引擎选择（设置页）；每次调用时实时读取，未提供时使用默认引擎。
+    const getOcrEngine = typeof options.getOcrEngine === 'function' ? options.getOcrEngine : (() => 'windows');
+    const getImageMatchEngine = typeof options.getImageMatchEngine === 'function' ? options.getImageMatchEngine : (() => 'opencv');
     // 运行期调用函数脚本的最大嵌套深度，防止无限递归耗尽栈。
     const MAX_FUNCTION_CALL_DEPTH = 64;
     let current = null; // { kind, token, timer, durationTimer, runtimeTimer, countdownTimer, delayResolve, abortController }
@@ -1052,6 +1055,7 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
         const compared = await callNative('imagecompare', {
             fileA: leftFile.value.path,
             fileB: rightFile.value.path,
+            engine: getImageMatchEngine(),
         });
         if (!compared.ok) return fail(`图片比较失败：${compared.error || ''}`);
         const payload = compared.value && typeof compared.value === 'object' ? compared.value : {};
@@ -1596,6 +1600,7 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
                         y: region.y1,
                         width: region.x2 - region.x1 + 1,
                         height: region.y2 - region.y1 + 1,
+                        engine: getOcrEngine(),
                     });
                     if (!ret.ok) return fail(`文字识别失败：${ret.error || ''}`);
                     const payload = ret.value && typeof ret.value === 'object' ? ret.value : {};
@@ -1627,6 +1632,7 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
                         y2: screenRegion.y2,
                         file: image.value.path,
                         threshold: rawThreshold,
+                        engine: getImageMatchEngine(),
                     });
                     if (!ret.ok) return fail(`搜索图片失败：${ret.error || ''}`);
                     const payload = ret.value && typeof ret.value === 'object' ? ret.value : {};

@@ -74,6 +74,8 @@ contextBridge.exposeInMainWorld('easykm', {
     setLogPort: (port) => ipcRenderer.invoke('settings:setLogPort', port),
     setCommandViewMode: (mode) => ipcRenderer.invoke('settings:setCommandViewMode', mode),
     setAutoStart: (value) => ipcRenderer.invoke('settings:setAutoStart', !!value),
+    setOcrEngine: (engine) => ipcRenderer.invoke('settings:setOcrEngine', engine),
+    setImageMatchEngine: (engine) => ipcRenderer.invoke('settings:setImageMatchEngine', engine),
     chooseScriptsDir: () => ipcRenderer.invoke('scriptsDir:choose'),
     resetScriptsDir: () => ipcRenderer.invoke('scriptsDir:resetDefault'),
     onScriptsDirChanged: (callback) => {

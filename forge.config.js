@@ -10,6 +10,7 @@ module.exports = {
     extraResource: [
       './src/native/build/easymkm-native.exe',
       './src/native/build/gbild64.dll',
+      './src/native/tessdata', // Tesseract 语言包（运行时从 exe 同目录 tessdata 加载）
       './assets/icon.png', // 托盘图标：asar 里没有项目文件，必须走 extraResource
     ],
   },

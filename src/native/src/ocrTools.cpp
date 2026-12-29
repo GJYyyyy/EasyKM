@@ -1,6 +1,7 @@
 #include "ocrTools.h"
 #include "imageTools.h"
 #include "screenColor.h"
+#include "tesseractOcr.h"
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -148,6 +149,24 @@ std::string collapseCjkSpaces(const std::string& text) {
     return out;
 }
 
+nlohmann::json ensureEngine(nlohmann::json result, const std::string& engine) {
+    if (result.is_object() && !result.contains("engine")) result["engine"] = engine;
+    return result;
+}
+
+bool isKnownEngine(const std::string& engine) {
+    return engine == "windows" || engine == "tesseract";
+}
+
+nlohmann::json invalidEngine(const std::string& engine) {
+    return {
+        { "ok", false },
+        { "code", "invalid_engine" },
+        { "error", "未知的 OCR 引擎：" + engine },
+        { "engine", engine },
+    };
+}
+
 nlohmann::json ocrBgra(const std::vector<uint8_t>& bgra, int width, int height, int scale) {
     if (width <= 0 || height <= 0 || bgra.size() < static_cast<size_t>(width) * height * 4) {
         return { { "ok", false }, { "code", "invalid_region" }, { "error", "OCR 区域无效" } };
@@ -238,33 +257,39 @@ nlohmann::json ocrBgra(const std::vector<uint8_t>& bgra, int width, int height, 
 
 } // namespace
 
-nlohmann::json ocrRegion(int x, int y, int width, int height, int scale) {
+nlohmann::json ocrRegion(int x, int y, int width, int height, int scale, const std::string& engine) {
+    if (!isKnownEngine(engine)) return invalidEngine(engine);
     if (width <= 0 || height <= 0) {
-        return { { "ok", false }, { "code", "invalid_region" }, { "error", "OCR 区域宽高必须大于 0" } };
+        return ensureEngine({ { "ok", false }, { "code", "invalid_region" }, { "error", "OCR 区域宽高必须大于 0" } }, engine);
     }
     if (static_cast<long long>(width) * height > 120LL * 1024 * 1024) {
-        return { { "ok", false }, { "code", "region_too_large" }, { "error", "OCR 区域过大" } };
+        return ensureEngine({ { "ok", false }, { "code", "region_too_large" }, { "error", "OCR 区域过大" } }, engine);
     }
     std::vector<uint8_t> bgra;
     std::string error;
     if (!screenColor::captureScreenBgra(x, y, width, height, bgra, error)) {
-        return { { "ok", false }, { "code", "capture_failed" }, { "error", "OCR 截屏失败：" + error } };
+        return ensureEngine({ { "ok", false }, { "code", "capture_failed" }, { "error", "OCR 截屏失败：" + error } }, engine);
     }
-    return ocrBgra(bgra, width, height, scale);
+    if (engine == "tesseract") return tesseractOcr::ocrBgra(bgra, width, height, scale);
+    return ensureEngine(ocrBgra(bgra, width, height, scale), engine);
 }
 
-nlohmann::json ocrFile(const std::string& utf8Path, int scale) {
+nlohmann::json ocrFile(const std::string& utf8Path, int scale, const std::string& engine) {
+    if (!isKnownEngine(engine)) return invalidEngine(engine);
     std::vector<uint8_t> bgra;
     int width = 0;
     int height = 0;
     std::string error;
     if (!imageTools::decodeImageFileToBgra(utf8Path, bgra, width, height, error)) {
-        return { { "ok", false }, { "code", "invalid_image" }, { "error", error } };
+        return ensureEngine({ { "ok", false }, { "code", "invalid_image" }, { "error", error } }, engine);
     }
-    return ocrBgra(bgra, width, height, scale);
+    if (engine == "tesseract") return tesseractOcr::ocrBgra(bgra, width, height, scale);
+    return ensureEngine(ocrBgra(bgra, width, height, scale), engine);
 }
 
-nlohmann::json languages() {
+nlohmann::json languages(const std::string& engine) {
+    if (!isKnownEngine(engine)) return invalidEngine(engine);
+    if (engine == "tesseract") return tesseractOcr::languages();
     nlohmann::json out = nlohmann::json::array();
     try {
         if (ensureApartment()) {
@@ -274,13 +299,13 @@ nlohmann::json languages() {
                     { "displayName", winrt::to_string(lang.DisplayName()) },
                 });
             }
-            return { { "ok", true }, { "languages", out } };
+            return { { "ok", true }, { "engine", "windows" }, { "languages", out } };
         }
     } catch (const winrt::hresult_error& e) {
-        return { { "ok", false }, { "error", winrt::to_string(e.message()) } };
+        return { { "ok", false }, { "error", winrt::to_string(e.message()) }, { "engine", "windows" } };
     } catch (...) {
     }
-    return { { "ok", false }, { "error", "Windows OCR 不可用" } };
+    return { { "ok", false }, { "error", "Windows OCR 不可用" }, { "engine", "windows" } };
 }
 
 } // namespace ocrTools

@@ -21,16 +21,20 @@ nlohmann::json captureRegionToPng(int x, int y, int width, int height, const std
 //   equal   —— 尺寸相同且像素逐点完全一致；
 //   sameSize —— 尺寸相同；
 //   score   —— 相似度 0~100（同尺寸时归一化相关系数 ×100，不同尺寸为 0）。
+// engine: opencv（默认，OpenCV matchTemplate）/ native（自研 NCC 实现）。
 // 失败（读图失败等）返回 { ok:false, error }。
-nlohmann::json compareImages(const std::string& utf8PathA, const std::string& utf8PathB);
+nlohmann::json compareImages(const std::string& utf8PathA, const std::string& utf8PathB,
+                             const std::string& engine = "opencv");
 
 // 在屏幕闭区间 [x1, x2] × [y1, y2] 内查找模板图（PNG）：
-// 使用归一化相关匹配，返回按从上到下、从左到右顺序第一个得分 >= thresholdPercent 的位置；
+// 返回按从上到下、从左到右顺序第一个得分 >= thresholdPercent 的位置；
 // 返回 { ok:true, found, x, y, score, width, height }，其中 x/y 为相对区域左上角的偏移，
 // width/height 为模板尺寸，score 为命中位置（未命中时为区域最高分）的相似度 0~100。
+// engine: opencv（默认，OpenCV matchTemplate）/ native（自研 NCC 粗到精匹配）。
 // 模板大于区域等用法错误返回 { ok:false, code, error }。
 nlohmann::json findTemplateInRegion(int x1, int y1, int x2, int y2,
-                                    const std::string& utf8TemplatePath, double thresholdPercent);
+                                    const std::string& utf8TemplatePath, double thresholdPercent,
+                                    const std::string& engine = "opencv");
 
 // 把图片文件解码为 top-down BGRA 像素（供 OCR 使用）。
 bool decodeImageFileToBgra(const std::string& utf8Path,

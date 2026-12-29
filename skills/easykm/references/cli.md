@@ -163,6 +163,8 @@
 | `commandViewMode` | `"compact"` 或 `"normal"` | 命令区视图（运行中也可改） |
 | `autoStart` | 布尔 | 跟随系统启动；仅打包版 |
 | `backend` | `"gbil"` 或 `"win32"` | 切换键鼠后端；gbil 不可用时失败；运行中禁止 |
+| `ocrEngine` | `"windows"`（默认）或 `"tesseract"` | 文字识别引擎：Windows 内置 OCR / 随程序分发的 Tesseract 5；运行中禁止 |
+| `imageMatchEngine` | `"opencv"`（默认）或 `"native"` | 图片识别引擎（图片比较 + 搜索图片位置）：OpenCV / 自研 NCC 粗到精算法；运行中禁止 |
 | `scriptsDir` | 绝对路径字符串，或 `""`/`null` 恢复默认 | 迁移脚本存储目录（保留脚本 ID 与选中项）；运行中/录制中禁止 |
 
 成功：`{ok:true, settings, ...}`（部分键附带额外字段）；失败：`{ok:false, error, settings?}`。
