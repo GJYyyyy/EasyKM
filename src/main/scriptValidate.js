@@ -272,6 +272,13 @@ function validateCommand(command, path, errors, warnings) {
             }
         }
     }
+    if (type === 'randomNumber') {
+        const min = num('minValue');
+        const max = num('maxValue');
+        if (min !== null && max !== null && min > max) {
+            errors.push({ path: `${path}.params`, message: '随机数最小值不能大于最大值' });
+        }
+    }
     if (type === 'setMouseMovementDelay') {
         const min = num('mind');
         const max = num('maxd');

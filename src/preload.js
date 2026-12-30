@@ -13,6 +13,10 @@ contextBridge.exposeInMainWorld('easykm', {
     prepareRecording: (name, mode, delayMs) => ipcRenderer.invoke('recording:prepare', name, mode, delayMs),
     startRecording: (name, mode) => ipcRenderer.invoke('recording:start', name, mode),
     stopRecording: () => ipcRenderer.invoke('recording:stop'),
+    createRecordedScript: (payload) => ipcRenderer.invoke('recording:create-script', payload),
+
+    // 使用 AI：获取包含应用状态与 Skill 位置的提示词
+    getAiPrompt: () => ipcRenderer.invoke('app:ai-prompt'),
 
     // 自定义脚本
     listCustomScripts: () => ipcRenderer.invoke('customScripts:list'),

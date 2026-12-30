@@ -4,6 +4,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import KeyCaptureField from './KeyCaptureField.vue'
 import { extractImageName, makeImageObjectText } from '../functions/imageObject'
+import { classifyLiteralType } from '../functions/literalType'
 
 const props = defineProps({
   field: { type: Object, required: true },
@@ -310,7 +311,11 @@ onMounted(() => {
     v-else-if="field.type === 'text'"
     v-model:value="model[field.key]"
     :placeholder="field.placeholder || '请输入内容'"
-  />
+  >
+    <template v-if="field.showLiteralType" #suffix>
+      <span class="literal-type">{{ classifyLiteralType(model[field.key]) }}</span>
+    </template>
+  </a-input>
   <a-textarea
     v-else-if="field.type === 'textarea'"
     v-model:value="model[field.key]"
@@ -318,3 +323,12 @@ onMounted(() => {
     :placeholder="field.placeholder || '请输入内容'"
   />
 </template>
+
+<style scoped>
+.literal-type {
+  color: var(--ant-color-text-tertiary);
+  font-size: 12px;
+  user-select: none;
+  pointer-events: none;
+}
+</style>

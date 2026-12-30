@@ -6,31 +6,36 @@
 
 ## 1. 文件形态
 
-EasyKM 接受两种 JSON：
+EasyKM 接受两种 JSON，**生成与交付脚本一律用第 1 种（应用内保存格式）**：
 
-1. **导出文档**（`script export` 的产物，推荐用于草稿/交换）：
+1. **原生脚本记录**（`script list/get` 与脚本目录 `<脚本ID>.json` 的格式，推荐）：
+```json
+{
+  "id": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+  "name": "草稿名称",
+  "createdAt": 1798650000000,
+  "updatedAt": 1798650000000,
+  "settings": { "scriptType": "normal", "loopCount": 1, "delayMs": 3000, "intervalMs": 3000 },
+  "commands": []
+}
+```
+- `id` 只允许字母、数字、下划线、短横线（`^[A-Za-z0-9_-]+$`）；`createdAt`/`updatedAt` 是 Unix 毫秒时间戳数字。命令节点同样建议带 `id`（`cmd_<毫秒时间戳>_<6位随机字符>`）。
+- `script create --file` 会忽略草稿里的 `id` 并分配新 ID；`script update` 保留原 `id` 与 `createdAt`。直接把文件放进脚本目录时，文件名必须与 `id` 相同（`<id>.json`）。
+
+2. **导出文档**（旧版导出/导入兼容格式，仅用于读取历史文件，新生成脚本不要使用）：
 ```json
 {
   "format": "easykm-script",
   "version": 1,
   "script": {
-    "name": "草稿名称",
+    "name": "旧版导出名称",
     "settings": { "scriptType": "normal", "loopCount": 1, "delayMs": 1000, "intervalMs": 500 },
     "commands": []
   }
 }
 ```
-2. **原始脚本记录**：
-```json
-{
-  "id": "abc123",
-  "name": "草稿名称",
-  "settings": { "scriptType": "normal", "loopCount": 1 },
-  "commands": []
-}
-```
 
-草稿可省略 `id`（`validate` 仅告警）；`script create` 总是分配新 `id`，`script update` 保留原 `id` 与 `createdAt`。`exportedAt`、`createdAt`、`updatedAt`、`filePath` 由 EasyKM 维护，草稿写了也会被忽略/覆盖。`script export` 现在统一输出 `.zip` 备份（内含 `<脚本ID>.json` 与 `<脚本ID>/<图片名>.png`）；草稿/交换仍使用上面的 JSON 形态，`validate` 与 `script create/update --file` 接受 JSON 文件，旧版导出的单脚本 `.json` 也可导入。
+`validate` 与 `script create/update --file` 同时接受上述两种形态；`script export` 现统一输出 `.zip` 备份（内含 `<脚本ID>.json` 与 `<脚本ID>/<图片名>.png`），旧版导出的单脚本 `.json` 仍可导入。
 
 写入流程：写草稿文件 → `EasyKM.exe validate <文件>` 直到 `errors` 为空 → `script create <名称> --file <文件>` 或 `script update <ID> --file <文件>`。
 
@@ -53,7 +58,7 @@ EasyKM 接受两种 JSON：
 { "id": "可选-字母数字下划线短横线", "type": "命令类型", "params": { ... }, "disabled": false }
 ```
 - `id` 可省略：保存/写入时 EasyKM 会给缺失或非法的 `id` 生成 UUID，命令之间不按 `id` 互相引用。
-- `type` 必须是 `commands.md` 中列出的类型之一（`schema` 可查全部 58 种）。
+- `type` 必须是 `commands.md` 中列出的类型之一（`schema` 可查全部 59 种）。
 - `params` 只放该命令定义里的字段；未知字段不报错但会在 `warnings` 中提示，运行时被忽略。
 - `disabled`（可选布尔值）：`true` 表示该命令被禁用，运行时执行器直接跳过它（分支类命令连同其整棵子块一起跳过），不改变 `lastResult`、不计入随机长等待的命令数统计。省略或 `false` 表示正常执行（界面保存时清除禁用会直接删去该字段）。校验器只要求它是布尔值；界面中「操作 → 禁用 / 启用」就是设置/清除该字段。
 - **可见条件**：`commands.md` 的「可见条件」列或 schema 的 `visibleWhenAll` 决定某字段何时必填。例如 `moveMouseTo` 的 `x/y` 仅在 `coordSource=literal`（或省略，默认即 literal）时需要；`coordSource=variable` 时需要 `coordVariable`；`coordSource=object` 时需要 `coordObject`。校验器只检查当前可见的必填字段。
@@ -210,16 +215,15 @@ EasyKM 接受两种 JSON：
 
 ```json
 {
-  "format": "easykm-script",
-  "version": 1,
-  "script": {
-    "name": "示例函数-加一",
-    "settings": { "scriptType": "function", "loopCount": 1, "delayMs": 0, "intervalMs": 0 },
-    "commands": [
-      { "type": "setParam", "params": { "source": "literal", "name": "n", "literal": "0" } },
-      { "type": "return", "params": { "source": "variable", "variable": "n" } }
-    ]
-  }
+  "id": "c3d4e5f6-a7b8-4c9d-0e1f-2a3b4c5d6e7f",
+  "name": "示例函数-加一",
+  "createdAt": 1798650000000,
+  "updatedAt": 1798650000000,
+  "settings": { "scriptType": "function", "loopCount": 1, "delayMs": 0, "intervalMs": 0 },
+  "commands": [
+    { "id": "cmd_1798650000011_a1b2c3", "type": "setParam", "params": { "source": "literal", "name": "n", "literal": "0" } },
+    { "id": "cmd_1798650000012_d4e5f6", "type": "return", "params": { "source": "variable", "variable": "n" } }
+  ]
 }
 ```
 - `setParam` 在函数脚本开头声明参数及默认值（字段与 `setVariable` 相同：`name` + `source` 及对应字段）。调用方传入同名参数时忽略默认值；未传时使用默认值来源；函数被直接启动时也按默认值生效。
@@ -263,41 +267,58 @@ EasyKM 接受两种 JSON：
 ```
 按命令数触发用 `triggerMode:"commands"` + `commandMin`/`commandMax`（只统计鼠标/键盘操作类命令）。
 
+### 7.1.1 随机数（randomNumber）
+`randomNumber` 在 `[minValue, maxValue]` 闭区间内均匀随机生成数值并写入 `lastResult`，每次执行重新取值；`decimals` 为小数位数（0 整数，1–10 小数）。新建默认 `minValue: 0, maxValue: 10, decimals: 0`。按 `10^decimals` 整数刻度取样后除以倍率还原，返回的 `0.3` 与条件固定值 `"0.3"` 用 `==` / `===` 比较都相等；在该小数位数下范围内无可用值（如 `0.11~0.19` 且 `decimals: 1`）会报错中止。
+
+```json
+[
+  { "type": "randomNumber", "params": { "minValue": 0, "maxValue": 1, "decimals": 1 } },
+  { "type": "setVariable", "params": { "source": "lastResult", "name": "roll", "literal": "" } },
+  {
+    "type": "if",
+    "params": { "condition": { "logic": "and", "items": [
+      { "leftSource": "variable", "leftVariable": "roll", "operator": "==", "rightSource": "literal", "rightLiteral": "0.3" }
+    ] } },
+    "thenCommands": [ { "type": "comment", "params": { "text": "命中 0.3" } } ]
+  }
+]
+```
+紧挨着判断命令时也可把判断左值来源设为 `lastResult`（注意 `if` 求值后会改写 `lastResult`，需要多次比较时先用 `setVariable` 保存）。
+
 ### 7.2 状态判断 + 分支 + 操作（骨架示例）
 ```json
 {
-  "format": "easykm-script",
-  "version": 1,
-  "script": {
-    "name": "状态判断骨架",
-    "settings": { "scriptType": "normal", "loopCount": 1, "delayMs": 500, "intervalMs": 0 },
-    "commands": [
-      { "type": "setBaseCoord", "params": { "coordSource": "literal", "x": 100, "y": 50 } },
-      { "type": "ifElse",
-        "params": {
-          "condition": {
-            "logic": "and",
-            "items": [
-              {
-                "leftSource": "command", "leftCommand": "getRelativePixelColor",
-                "leftCoordSource": "literal", "leftCoordX": 320, "leftCoordY": 240,
-                "operator": "colorSimilar", "tolerance": 20,
-                "rightSource": "literal", "rightLiteral": "{\"r\":255,\"g\":0,\"b\":0,\"a\":255}"
-              }
-            ]
-          }
-        },
-        "thenCommands": [
-          { "type": "moveMouseRelativeToBase", "params": { "coordSource": "literal", "x": 320, "y": 240 } },
-          { "type": "wait", "params": { "minMs": 80, "maxMs": 220 } },
-          { "type": "mouseClick", "params": { "mbtn": 1 } }
-        ],
-        "elseCommands": [
-          { "type": "comment", "params": { "text": "条件不满足时什么也不做" } }
-        ]
-      }
-    ]
-  }
+  "id": "d4e5f6a7-b8c9-4d0e-1f2a-3b4c5d6e7f80",
+  "name": "状态判断骨架",
+  "createdAt": 1798650000000,
+  "updatedAt": 1798650000000,
+  "settings": { "scriptType": "normal", "loopCount": 1, "delayMs": 500, "intervalMs": 0 },
+  "commands": [
+    { "id": "cmd_1798650000021_a1b2c3", "type": "setBaseCoord", "params": { "coordSource": "literal", "x": 100, "y": 50 } },
+    { "id": "cmd_1798650000022_d4e5f6", "type": "ifElse",
+      "params": {
+        "condition": {
+          "logic": "and",
+          "items": [
+            {
+              "leftSource": "command", "leftCommand": "getRelativePixelColor",
+              "leftCoordSource": "literal", "leftCoordX": 320, "leftCoordY": 240,
+              "operator": "colorSimilar", "tolerance": 20,
+              "rightSource": "literal", "rightLiteral": "{\"r\":255,\"g\":0,\"b\":0,\"a\":255}"
+            }
+          ]
+        }
+      },
+      "thenCommands": [
+        { "id": "cmd_1798650000023_g7h8i9", "type": "moveMouseRelativeToBase", "params": { "coordSource": "literal", "x": 320, "y": 240 } },
+        { "id": "cmd_1798650000024_j0k1l2", "type": "wait", "params": { "minMs": 80, "maxMs": 220 } },
+        { "id": "cmd_1798650000025_m3n4o5", "type": "mouseClick", "params": { "mbtn": 1 } }
+      ],
+      "elseCommands": [
+        { "id": "cmd_1798650000026_p6q7r8", "type": "comment", "params": { "text": "条件不满足时什么也不做" } }
+      ]
+    }
+  ]
 }
 ```
 注意：`moveMouseRelativeToBase` 的坐标是**窗口内坐标**，`getRelativePixelColor` 的 `coordX/coordY` 也是窗口内坐标；如果先调用了 `setBaseCoord`，取色和移动都以同一个基点为原点。改基点前先确认坐标值已按新基点换算。

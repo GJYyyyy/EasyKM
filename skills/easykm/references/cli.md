@@ -50,7 +50,7 @@
 - `ok` 在离线环境检查全部通过时为 `true`（即使 `running:false`）。
 
 ### `validate <脚本文件>`（别名 `script validate`）
-读取 JSON 文件（导出文档或原始脚本对象），离线静态校验：
+读取 JSON 文件（原生脚本记录，或旧版导出文档），离线静态校验：
 ```json
 { "ok": true, "file": "C:\\...\\draft.json", "errors": [], "warnings": [], "summary": { "kind": "export", "name": "...", "id": "...", "settings": {...}, "commandCount": 5, "typeCounts": {...} } }
 ```
@@ -99,7 +99,7 @@
 ### `script create [名称] [--file <文件> | --data <JSON> | --stdin]`
 - 不带内容来源：只需 `名称`，创建空脚本。
 - 带内容来源：`名称` 可省略（用文件内 `script.name`）；内容先经完整校验，失败返回 `code:"VALIDATION"` 且不创建；成功后返回 `{ok:true, script, warnings, summary}`（`script.id` 为新分配 ID）。
-- 内容文件可以是导出文档（`{format:"easykm-script",version:1,script:{...}}`）或原始脚本对象 `{name,settings,commands}`；记录里的 `id` 不采用，由 EasyKM 分配。`settings` 缺省时按默认（normal / loopCount 1 / delayMs 3000 / intervalMs 3000）。
+- 内容文件推荐原生脚本记录 `{id,name,createdAt,updatedAt,settings,commands}`（与应用内保存格式一致），也兼容旧版导出文档 `{format:"easykm-script",version:1,script:{...}}`；`script create` 不采用文件里的 `id`，由 EasyKM 分配新 ID。`settings` 缺省时按默认（normal / loopCount 1 / delayMs 3000 / intervalMs 3000）。
 
 ### `script update <ID|名称> [--name <新名称>] [--file|--data|--stdin]`
 - 不带内容来源时必须给 `--name`：仅重命名。

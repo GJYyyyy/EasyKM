@@ -7,7 +7,7 @@ const { createBaseScripts } = require('./main/baseScript')
 const { createSettings } = require('./main/settings')
 const { parseHotkey, HOTKEY_HELP } = require('./main/hotkey')
 const { createCustomScripts } = require('./main/customScripts')
-const { createRecorder, RECORDING_MODES } = require('./main/recorder')
+const { createRecorder, RECORDING_MODES, filterClipboardCommands } = require('./main/recorder')
 const { createLogServer } = require('./main/logServer')
 const { createCommandDialog } = require('./main/commandDialog')
 const { createControlServer } = require('./main/controlServer')
@@ -844,6 +844,72 @@ if (require('electron-squirrel-startup')) {
     ipcMain.handle('update:install', () => installUpdate());
     ipcMain.handle('update:openReleases', async () => await updater.openReleasesPage());
 
+    // ── 「使用AI」：返回给 AI 的提示词（应用状态 + 随应用打包的 Skill 位置）──
+    function resolveSkillPaths() {
+        const candidates = [];
+        if (process.resourcesPath) {
+            // extraResource 打包目录名可能是 resources/skills/easykm 或 resources/easykm
+            candidates.push(path.join(process.resourcesPath, 'skills', 'easykm'));
+            candidates.push(path.join(process.resourcesPath, 'easykm'));
+        }
+        try { candidates.push(path.join(app.getAppPath(), 'skills', 'easykm')); } catch (_) { /* ignore */ }
+        const dir = candidates.find((p) => p && fs.existsSync(path.join(p, 'SKILL.md'))) || candidates[0] || '';
+        return {
+            dir,
+            agentEntry: path.join(dir, 'SKILL.md'),
+            agentReferencesDir: path.join(dir, 'references'),
+            singleFile: path.join(dir, 'SKILL-standalone.md'),
+        };
+    }
+
+    function buildAiPrompt() {
+        const skill = resolveSkillPaths();
+        const install = currentInstallInfo();
+        const dirInfo = customScripts.getDirInfo();
+        const selected = scripts.getSelectedScript();
+        let currentScript = '未选择脚本';
+        if (selected && typeof selected === 'object' && selected.type === 'custom' && selected.id) {
+            const rec = customScripts.get(selected.id);
+            const name = rec && !rec.broken ? rec.name : selected.id;
+            currentScript = `${name}（脚本 ID：${selected.id}，文件：${path.join(dirInfo.currentDir, `${selected.id}.json`)}）`;
+        }
+        const lines = [
+            '请帮我编写或修改 EasyKM 自动化脚本。开始前请先阅读 EasyKM 的 Skill 文档，严格按照其中的命令格式与约束生成脚本。',
+            '',
+            '【本应用状态】',
+            `- EasyKM 版本：${app.getVersion()}`,
+            `- 安装目录：${install.currentDir || path.dirname(process.execPath)}`,
+            `- 程序路径：${process.execPath}`,
+            `- 脚本目录：${dirInfo.currentDir}`,
+            `- 用户数据目录：${app.getPath('userData')}`,
+            `- 当前选中脚本：${currentScript}`,
+            '',
+            '【Skill 文档位置】',
+            `- 如果你是支持 Agent Skill、可以读取本地文件或执行命令的 Agent：入口文件为 ${skill.agentEntry}（按其中指引阅读 references 目录：${skill.agentReferencesDir}，包含 commands.md、script-json-generation.md、script-authoring.md、cli.md）。`,
+            `- 如果你是纯对话 AI（不能读取本地文件，只能接收上传内容）：请使用单文件版 ${skill.singleFile}（已合并全部参考内容，上传这一个文件即可）。`,
+            '',
+            '【生成要求】',
+            '- 脚本 JSON 必须使用应用原生脚本记录格式（根字段 id/name/createdAt/updatedAt/settings/commands，命令节点带 id），不要使用旧版 {format,version,script} 外壳。',
+            '- 命令类型、字段名、默认值与可见条件以 Skill 中的命令参考为准，不要臆造不存在的命令或字段。',
+            '- 涉及真实键鼠输入、启动程序或弹窗的命令，请先说明脚本将执行的动作，不要在我确认前直接运行。',
+        ];
+        return {
+            ok: true,
+            prompt: lines.join('\n'),
+            paths: {
+                skillDir: skill.dir,
+                agentEntry: skill.agentEntry,
+                agentReferencesDir: skill.agentReferencesDir,
+                singleFile: skill.singleFile,
+                installDir: install.currentDir || path.dirname(process.execPath),
+                scriptsDir: dirInfo.currentDir,
+                userDataDir: app.getPath('userData'),
+            },
+        };
+    }
+
+    ipcMain.handle('app:ai-prompt', () => buildAiPrompt());
+
     // ── 反馈与建议（应用内填表 → 系统默认浏览器打开预填 GitHub Issue）──
     ipcMain.handle('feedback:open', () => {
         openFeedbackDialog();
@@ -1005,7 +1071,32 @@ if (require('electron-squirrel-startup')) {
         return { ok: true, preparing: true };
     }
 
-    async function stopRecordingFlow() {
+    async function createRecordedScript(name, commands) {
+        try {
+            const created = customScripts.create(name);
+            const script = customScripts.update(created.id, {
+                name: created.name,
+                settings: created.settings,
+                commands,
+            });
+            scripts.setSelectedScript({ type: 'custom', id: script.id });
+            refreshTrayMenu();
+            broadcast('recording:finished', { created: true, script });
+            return { ok: true, script };
+        } catch (err) {
+            broadcast('recording:finished', { created: false, error: err.message });
+            return { ok: false, error: err.message };
+        }
+    }
+
+    ipcMain.handle('recording:create-script', async (_event, payload) => {
+        const name = payload?.name;
+        const commands = Array.isArray(payload?.commands) ? payload.commands : [];
+        if (!name || !commands.length) return { ok: false, error: '录制内容为空' };
+        return await createRecordedScript(name, commands);
+    });
+
+    async function stopRecordingFlow({ autoCreate = false } = {}) {
         if (recordingPending) {
             const pending = recordingPending;
             pending.cancelled = true;
@@ -1043,21 +1134,22 @@ if (require('electron-squirrel-startup')) {
             return { ok: true, stopped: true, created: false };
         }
 
-        try {
-            const created = customScripts.create(result.name);
-            const script = customScripts.update(created.id, {
-                name: created.name,
-                settings: created.settings,
-                commands: result.commands,
-            });
-            scripts.setSelectedScript({ type: 'custom', id: script.id });
-            refreshTrayMenu();
-            broadcast('recording:finished', { created: true, script });
-            return { ok: true, stopped: true, created: true, script };
-        } catch (err) {
-            broadcast('recording:finished', { created: false, error: err.message });
-            return { ok: false, error: err.message };
+        // 命令行/控制接口保持原行为直接生成脚本；界面录制则交由用户选择生成新脚本或保存到命令剪贴板。
+        if (autoCreate) {
+            const created = await createRecordedScript(result.name, result.commands);
+            return { ok: created.ok, stopped: true, created: !!created.script, script: created.script, error: created.error };
         }
+
+        const clipboardCommands = filterClipboardCommands(result.commands);
+        const choice = {
+            created: false,
+            needsChoice: true,
+            name: result.name,
+            commands: result.commands,
+            clipboardCommands,
+        };
+        broadcast('recording:finished', choice);
+        return { ok: true, stopped: true, ...choice };
     }
 
     ipcMain.handle('recording:setModalActive', async (_event, active) => {

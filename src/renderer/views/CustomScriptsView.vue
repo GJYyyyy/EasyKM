@@ -8,6 +8,8 @@ import CommandParamsModal from '../components/CommandParamsModal.vue'
 import CommandList from '../components/CommandList.vue'
 import ScriptSettingsModal from '../components/ScriptSettingsModal.vue'
 import RecordScriptModal from '../components/RecordScriptModal.vue'
+import RecordingChoiceModal from '../components/RecordingChoiceModal.vue'
+import AiPromptModal from '../components/AiPromptModal.vue'
 import { defaultParams, getCommandDefinition, setScriptNameLookup } from '../functions/commandCatalog'
 import { cloneCommandTreeWithNewIds, commandId, ensureNestedBlock, ensureSwitchBranches, replaceCommandInList } from '../functions/commandTree'
 import {
@@ -885,9 +887,20 @@ async function stopRecording() {
   }
 }
 
+const recordingChoice = ref({ open: false, name: '', commands: [], clipboardCommands: [] })
+
 async function handleRecordingFinished(payload) {
   recordOpen.value = false
   if (!payload) return
+  if (payload.needsChoice) {
+    recordingChoice.value = {
+      open: true,
+      name: payload.name || '',
+      commands: Array.isArray(payload.commands) ? payload.commands : [],
+      clipboardCommands: Array.isArray(payload.clipboardCommands) ? payload.clipboardCommands : [],
+    }
+    return
+  }
   if (payload.created && payload.script) {
     await loadRecords()
     selectedKey.value = recordKey(payload.script)
@@ -904,6 +917,52 @@ async function handleRecordingFinished(payload) {
     return
   }
   if (payload.error) message.error(payload.error)
+}
+
+async function handleRecordingCreate() {
+  const choice = recordingChoice.value
+  recordingChoice.value = { open: false, name: '', commands: [], clipboardCommands: [] }
+  if (!choice.commands.length) return
+  try {
+    // 录制命令保存在响应式 ref 中，直接经 IPC 传递会因 Vue Proxy 无法结构化克隆而报错，必须转为普通对象。
+    const commands = JSON.parse(JSON.stringify(choice.commands))
+    const ret = await window.easykm.createRecordedScript({ name: choice.name, commands })
+    if (ret?.ok) return
+    message.error(ret?.error || '生成录制脚本失败')
+  } catch (err) {
+    message.error(err.message || String(err))
+  }
+}
+
+function handleRecordingClipboard() {
+  const choice = recordingChoice.value
+  recordingChoice.value = { open: false, name: '', commands: [], clipboardCommands: [] }
+  const clones = choice.clipboardCommands.map((command) => cloneCommandTreeWithNewIds(command))
+  if (!clones.length) {
+    message.warning('没有可粘贴的鼠键操作命令')
+    return
+  }
+  copiedCommands.value = clones
+  message.success({
+    content: `已保存 ${clones.length} 条录制命令到命令剪贴板，可在任意脚本插入点粘贴（只含实际鼠键操作，不含全局设置）`,
+    key: 'recording-copied',
+    duration: 4,
+  })
+}
+
+// 「使用AI」提示词弹窗：由主进程生成当前应用状态与 Skill 路径说明。
+const aiPromptOpen = ref(false)
+const aiPromptText = ref('')
+
+async function openAiPrompt() {
+  try {
+    const ret = await window.easykm.getAiPrompt()
+    if (!ret?.ok) throw new Error(ret?.error || '获取提示词失败')
+    aiPromptText.value = ret.prompt || ''
+    aiPromptOpen.value = true
+  } catch (err) {
+    message.error(err.message || String(err))
+  }
 }
 
 // 删除确认弹框同一时间只保留一个：重复触发时先销毁旧弹框再打开新的。
@@ -1384,6 +1443,15 @@ onUnmounted(() => {
         <div class="action-title">工具</div>
         <div class="action-tools">
           <a-button block @click="openColorPicker"><AppIcon name="capture" />取点取色</a-button>
+          <div class="ai-tool-row">
+            <a-button block @click="openAiPrompt"><AppIcon name="code" />使用AI</a-button>
+            <a-tooltip
+              title="可以借助 AI 帮你编写或修改脚本：点击后会给出包含本应用状态与 Skill 文档位置的提示词，复制后连同 Skill 文档一起发给 AI 即可。"
+              placement="left"
+            >
+              <span class="ai-tool-help" tabindex="0" aria-label="使用AI说明"><AppIcon name="help" /></span>
+            </a-tooltip>
+          </div>
           <a-button-group class="script-io-group">
             <a-button
               title="导入脚本（.json 脚本或 .zip 备份）"
@@ -1419,6 +1487,20 @@ onUnmounted(() => {
       @close="recordOpen = false"
       @start="handleRecordStart"
       @stop="stopRecording"
+    />
+    <RecordingChoiceModal
+      :open="recordingChoice.open"
+      :name="recordingChoice.name"
+      :command-count="recordingChoice.commands.length"
+      :clipboard-count="recordingChoice.clipboardCommands.length"
+      @close="recordingChoice.open = false"
+      @create="handleRecordingCreate"
+      @clipboard="handleRecordingClipboard"
+    />
+    <AiPromptModal
+      :open="aiPromptOpen"
+      :prompt="aiPromptText"
+      @close="aiPromptOpen = false"
     />
     <CommandParamsModal
       :open="commandOpen"
@@ -1601,6 +1683,32 @@ onUnmounted(() => {
   flex-direction: column;
   gap: 8px;
   flex-shrink: 0;
+}
+
+.ai-tool-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+
+.ai-tool-row > .ant-btn {
+  flex: 1;
+  min-width: 0;
+}
+
+.ai-tool-help {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  color: #8c8c8c;
+  font-size: 15px;
+  cursor: help;
+}
+
+.ai-tool-help:hover,
+.ai-tool-help:focus-visible {
+  color: #1677ff;
 }
 
 .script-io-group {

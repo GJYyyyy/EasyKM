@@ -258,4 +258,22 @@ function createRecorder() {
     return { begin, push, finish, cancel, isActive };
 }
 
-module.exports = { createRecorder, RECORDING_MODES, filterExcludedHotkeyEvents };
+// 录制时头部的全局移动参数命令；复制到已有脚本时不应重复写入，避免覆盖目标脚本的全局设置。
+const RECORDING_GLOBAL_SETTING_TYPES = new Set([
+    'setMouseMovementDelay',
+    'setMouseMovementSpeed',
+    'setMouseMovementMode',
+]);
+
+// 供「保存到命令剪贴板」使用：只保留实际鼠键操作与必要的等待命令。
+function filterClipboardCommands(commands) {
+    return (Array.isArray(commands) ? commands : [])
+        .filter((command) => command && !RECORDING_GLOBAL_SETTING_TYPES.has(command.type));
+}
+
+module.exports = {
+    createRecorder,
+    RECORDING_MODES,
+    filterExcludedHotkeyEvents,
+    filterClipboardCommands,
+};

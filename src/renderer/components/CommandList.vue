@@ -14,6 +14,7 @@ import {
 import { commandIconName } from '../functions/iconCatalog'
 import { cloneCommandTreeWithNewIds, collectVariablesBefore, ensureNestedBlock } from '../functions/commandTree'
 import { blockKey, countCommandsTree } from '../functions/commandSelection'
+import { classifyLiteralType } from '../functions/literalType'
 
 defineOptions({ name: 'CommandList' })
 
@@ -82,35 +83,60 @@ function isCompactGroupStart(index) {
 }
 
 // 简洁块的组开头横线放在 draggable 外的覆盖层里，避免干扰拖拽排序。
+// 组开头块自身用 padding-top:14px 预留与插入条等高的空间（覆盖层横线对齐块的顶部），
+// 插入条因此紧贴命令块且不会因长注释换行、外部替换脚本或窗口缩放而错位/消失。
 const flowWrap = ref(null)
 const compactGroupStarts = reactive([])
 let resizeObserver = null
+let observedFlowWrap = null
+let observedItems = new Set()
+let measureRaf = 0
 
 function measureCompactGroupStarts() {
   compactGroupStarts.splice(0, compactGroupStarts.length)
   const wrap = flowWrap.value
   if (!isCompact.value || !wrap) return
+  // 必须只查当前列表的直接子块：分支/循环体内也有 data-command-index，
+  // 用 wrap.querySelector 会先命中嵌套块，导致外层组开头插入条位置算错或直接消失。
+  const flowEl = wrap.querySelector(':scope > .compact-flow')
+  if (!flowEl) return
+  const wrapTop = wrap.getBoundingClientRect().top
   props.commands.forEach((command, index) => {
     if (!isCompactGroupStart(index)) return
-    const el = wrap.querySelector(`.command-item[data-command-index="${index}"]`)
+    const el = flowEl.querySelector(`:scope > .command-item[data-command-index="${index}"]`)
     if (!el) return
-    compactGroupStarts.push({ index, top: Math.max(0, el.offsetTop - 14) })
+    compactGroupStarts.push({ index, top: el.getBoundingClientRect().top - wrapTop })
   })
+}
+
+function observeLayout() {
+  if (!resizeObserver || !flowWrap.value) return
+  const wrap = flowWrap.value
+  if (observedFlowWrap !== wrap) {
+    if (observedFlowWrap) resizeObserver.unobserve(observedFlowWrap)
+    observedFlowWrap = wrap
+    resizeObserver.observe(wrap)
+  }
+  const flowEl = wrap.querySelector(':scope > .compact-flow')
+  const items = new Set(flowEl ? flowEl.querySelectorAll(':scope > .command-item') : [])
+  for (const el of observedItems) {
+    if (!items.has(el)) resizeObserver.unobserve(el)
+  }
+  for (const el of items) {
+    if (!observedItems.has(el)) resizeObserver.observe(el)
+  }
+  observedItems = items
 }
 
 function scheduleMeasure() {
   nextTick(() => {
-    measureCompactGroupStarts()
-    ensureObserved()
+    if (measureRaf) cancelAnimationFrame(measureRaf)
+    measureRaf = requestAnimationFrame(() => {
+      measureRaf = 0
+      measureCompactGroupStarts()
+      observeLayout()
+    })
   })
-}
-
-let observedFlowWrap = null
-function ensureObserved() {
-  if (!resizeObserver || !flowWrap.value || observedFlowWrap === flowWrap.value) return
-  if (observedFlowWrap) resizeObserver.unobserve(observedFlowWrap)
-  observedFlowWrap = flowWrap.value
-  resizeObserver.observe(observedFlowWrap)
 }
 
 watch(() => [props.commands, props.viewMode, collapsed.value], scheduleMeasure, { deep: true, flush: 'post' })
@@ -120,8 +146,10 @@ onMounted(() => {
   window.addEventListener('resize', scheduleMeasure)
 })
 onBeforeUnmount(() => {
+  if (measureRaf) cancelAnimationFrame(measureRaf)
   resizeObserver?.disconnect()
   observedFlowWrap = null
+  observedItems = new Set()
   window.removeEventListener('resize', scheduleMeasure)
 })
 
@@ -371,16 +399,18 @@ onBeforeUnmount(() => {
             }]"
             @contextmenu="openContextMenu($event, element)"
           >
-            <span class="drag-handle row-handle" title="拖拽排序">⋮⋮</span>
-            <button
-              type="button"
-              class="command-index no-drag"
-              :class="{ selected: isSelected(element) }"
-              :title="'点击选中命令，再次点击取消；Ctrl 点击多选，Shift 点击连选'"
-              @click.stop="onSelectCommand(element, $event)"
-            >{{ index + 1 }}</button>
-            <span class="command-icon" :class="`tone-${commandTone(element.type)}`">
-              <AppIcon :name="commandIconName(element.type)" />
+            <span class="command-row-left">
+              <span class="drag-handle row-handle" title="拖拽排序">⋮⋮</span>
+              <button
+                type="button"
+                class="command-index no-drag"
+                :class="{ selected: isSelected(element) }"
+                :title="'点击选中命令，再次点击取消；Ctrl 点击多选，Shift 点击连选'"
+                @click.stop="onSelectCommand(element, $event)"
+              >{{ index + 1 }}</button>
+              <span class="command-icon" :class="`tone-${commandTone(element.type)}`">
+                <AppIcon :name="commandIconName(element.type)" />
+              </span>
             </span>
             <CommandSummary
               :segments="commandSummarySegments(element)"
@@ -388,10 +418,12 @@ onBeforeUnmount(() => {
               :script-id="scriptId"
               :disabled="element.disabled === true"
             />
-            <span v-if="element.disabled === true" class="disabled-tag no-drag" title="已禁用：运行时会跳过该命令">已禁用</span>
-            <a-button class="no-drag" type="link" size="small" :disabled="disabled" @click="requestEdit(element, index)">编辑</a-button>
-            <a-button class="no-drag" type="link" size="small" :disabled="disabled" @click="copyCommand(element)">复制</a-button>
-            <a-button class="no-drag" type="link" size="small" danger :disabled="disabled" @click="removeCommand(element)">删除</a-button>
+            <span class="command-row-right no-drag">
+              <span v-if="element.disabled === true" class="disabled-tag" title="已禁用：运行时会跳过该命令">已禁用</span>
+              <a-button type="link" size="small" :disabled="disabled" @click="requestEdit(element, index)">编辑</a-button>
+              <a-button type="link" size="small" :disabled="disabled" @click="copyCommand(element)">复制</a-button>
+              <a-button type="link" size="small" danger :disabled="disabled" @click="removeCommand(element)">删除</a-button>
+            </span>
           </div>
 
           <CommandList
@@ -484,7 +516,11 @@ onBeforeUnmount(() => {
                   placeholder="匹配值，如 1 / true / 文本"
                   :disabled="disabled"
                   @change="emit('change')"
-                />
+                >
+                  <template #suffix>
+                    <span class="literal-type">{{ classifyLiteralType(branch.value) }}</span>
+                  </template>
+                </a-input>
                 <a-button
                   class="no-drag"
                   type="link"
@@ -672,35 +708,36 @@ onBeforeUnmount(() => {
   position: relative;
 }
 
-/* 组开头横线会向行顶上方伸出 5px，顶部预留同样空间避免首行被裁切 */
-.compact-mode .compact-flow-wrap {
-  padding-top: 5px;
-}
-
 .compact-flow {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 3px;
+  align-items: flex-end;
+  gap: 0;
 }
 
-/* 所有简洁块同高；块组开头用 9px 上间距 + 2px 下间距保持总占位一致，同排垂直居中且底部间距不分行 */
+/* 简洁块统一高 42px、右/下各留 2px 间距；组开头块用 padding-top:14px 预留插入条空间，
+   align-items:flex-end 让同行块底部对齐，组开头块与组内块始终在同一水平线，且不会因
+   额外 margin-top 把组开头块压低（此前多次复发的根因）。 */
 .compact-flow .command-item.compact-item {
   display: inline-flex;
   align-items: center;
   flex: 0 0 auto;
-  margin-top: 7px;
+  height: 42px;
+  box-sizing: border-box;
+  margin: 0 2px 2px 0;
 }
 
 .compact-flow .command-item.compact-group-start {
-  margin-top: 9px;
-  margin-bottom: 2px;
+  height: 56px;
+  padding-top: 14px;
 }
 
+/* 整行命令与常规模式一致：自带顶部插入条，上下都紧贴相邻命令，不加任何额外边距 */
 .compact-flow .command-item.full-item {
   display: block;
   flex: 0 0 100%;
   width: 100%;
+  margin: 0;
 }
 
 .compact-insert-overlay {
@@ -714,6 +751,7 @@ onBeforeUnmount(() => {
   position: absolute;
   left: 0;
   right: 0;
+  height: 14px;
   width: auto;
   pointer-events: auto;
 }
@@ -770,12 +808,13 @@ onBeforeUnmount(() => {
   margin-bottom: 12px;
 }
 
-/* 紧凑块之间的插入点：细竖线，点击仍走原有级联框 */
+/* 紧凑块之间的插入点：细竖线，点击仍走原有级联框；高度与简洁块本体一致 */
 .insert-line.vertical-insert {
   display: inline-flex;
   flex: none;
+  box-sizing: border-box;
   width: 10px;
-  height: 46px;
+  height: 42px;
   align-items: center;
   justify-content: center;
 }
@@ -798,6 +837,8 @@ onBeforeUnmount(() => {
   border-left-width: 2px;
 }
 
+/* 命令行统一为左 / 中 / 右三栏，三栏垂直居中：
+   左栏放拖拽柄、序号与命令图标，中栏放摘要（宽度不足时按键值对换行），右栏放操作按钮。 */
 .command-row {
   display: flex;
   align-items: center;
@@ -808,6 +849,20 @@ onBeforeUnmount(() => {
   border-radius: 6px;
   background: #fff;
   cursor: grab;
+}
+
+.command-row-left {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.command-row-right {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
 }
 
 .drag-handle {
@@ -868,7 +923,8 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 42px;
+  height: 42px;
+  box-sizing: border-box;
   padding: 5px 10px 5px 7px;
   border: 1px solid #f0f0f0;
   border-radius: 8px;
@@ -966,6 +1022,7 @@ onBeforeUnmount(() => {
 
 .disabled-tag {
   flex: none;
+  margin-right: 6px;
   padding: 0 6px;
   border: 1px solid #e0e0e0;
   border-radius: 10px;
@@ -1021,6 +1078,13 @@ onBeforeUnmount(() => {
 .switch-case-value {
   max-width: 240px;
   flex: 1;
+}
+
+.literal-type {
+  color: var(--ant-color-text-tertiary);
+  font-size: 12px;
+  user-select: none;
+  pointer-events: none;
 }
 
 .switch-add-case {

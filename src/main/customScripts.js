@@ -58,7 +58,7 @@ const VALID_COMMAND_TYPES = new Set([
     'getCapsLock', 'getNumLock', 'getWindowBase', 'getPixelColor', 'getRelativePixelColor', 'isScriptExists',
     'launchProgram', 'isProgramRunning', 'setCaseSensitive', 'setKeyDelay',
     'setInputStringInterval', 'setMouseButtonDelay', 'setMouseMovementDelay', 'setMouseMovementSpeed', 'setMouseMovementMode', 'setMouseOvershoot',
-    'setBaseCoord', 'setMouseJitter', 'setRandomLongRest',
+    'setBaseCoord', 'setMouseJitter', 'setRandomLongRest', 'randomNumber',
     // 编程命令：变量、参数、函数调用、返回、注释、判断、循环、分支与输出弹窗
     'if', 'ifElse', 'switch', 'while', 'for', 'break', 'continue', 'return', 'comment',
     'setVariable', 'setParam', 'callScript', 'showInfo', 'showConfirm', 'showInput',

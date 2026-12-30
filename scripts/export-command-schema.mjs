@@ -75,11 +75,15 @@ try {
     }
     const defaults = {};
     for (const type of types) defaults[type] = JSON.parse(JSON.stringify(mod.defaultParams(type)));
+    verifyQueryCommands(mod, types);
     const schema = {
         format: 1,
         groups,
         commandTypes: types,
         defaults,
+        conditionQueryTypes: [...mod.QUERY_COMMAND_OPTIONS].map((o) => o.value),
+        valueOnlyQueryTypes: [...mod.VALUE_ONLY_QUERY_OPTIONS].map((o) => o.value),
+        queryCommandParamKeys: JSON.parse(JSON.stringify(mod.QUERY_COMMAND_PARAM_KEYS)),
         branchTypes: [...mod.BRANCH_COMMAND_TYPES],
         mouseMoveTypes: [...mod.MOUSE_MOVE_TYPES],
         pixelColorTypes: [...mod.PIXEL_COLOR_TYPES],
@@ -96,6 +100,41 @@ try {
     console.log(`[catalog] reference -> ${path.relative(root, outMd)}`);
 } finally {
     try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch (_) { /* ignore */ }
+}
+
+// 即时查询命令一致性校验：条件、设置变量/参数/返回、执行器白名单与参数转发、摘要必须同步。
+// 新增查询命令时漏登记任何一处都会在此报错，避免再次出现「某个查询命令在下拉里缺失」。
+function verifyQueryCommands(mod, types) {
+    const opts = mod.QUERY_COMMAND_OPTIONS || [];
+    const extras = mod.VALUE_ONLY_QUERY_OPTIONS || [];
+    const paramKeys = mod.QUERY_COMMAND_PARAM_KEYS || {};
+    const values = [...opts, ...extras].map((o) => o.value);
+    const dup = values.filter((v, i) => values.indexOf(v) !== i);
+    if (dup.length) throw new Error(`[catalog] 即时查询命令重复登记: ${dup.join(', ')}`);
+    const missingInCatalog = values.filter((v) => !types.includes(v));
+    if (missingInCatalog.length) throw new Error(`[catalog] 即时查询命令未在命令目录登记: ${missingInCatalog.join(', ')}`);
+    const missingParamKeys = values.filter((v) => !Object.prototype.hasOwnProperty.call(paramKeys, v));
+    if (missingParamKeys.length) throw new Error(`[catalog] QUERY_COMMAND_PARAM_KEYS 缺少: ${missingParamKeys.join(', ')}`);
+    const extraParamKeys = Object.keys(paramKeys).filter((v) => !values.includes(v));
+    if (extraParamKeys.length) throw new Error(`[catalog] QUERY_COMMAND_PARAM_KEYS 含未登记命令: ${extraParamKeys.join(', ')}`);
+    for (const opt of opts) {
+        const segs = mod.commandSummarySegments({ type: opt.value, params: {} });
+        if (!segs.length || segs[0].text === opt.value) {
+            throw new Error(`[catalog] 即时查询命令 ${opt.value} 缺少 queryCommandSegments 摘要分支`);
+        }
+    }
+    const fieldOptions = (def, key) => ((def?.fields || []).find((f) => f.key === key)?.options || []).map((o) => o.value);
+    const condVals = fieldOptions(mod.getCommandDefinition('if'), 'leftCommand');
+    const varVals = fieldOptions(mod.getCommandDefinition('setVariable'), 'command');
+    const expectedCond = opts.map((o) => o.value);
+    const expectedVar = [...expectedCond, ...extras.map((o) => o.value)];
+    if (JSON.stringify(condVals) !== JSON.stringify(expectedCond)) {
+        throw new Error('[catalog] 条件即时查询字段未与 QUERY_COMMAND_OPTIONS 同步');
+    }
+    if (JSON.stringify(varVals) !== JSON.stringify(expectedVar)) {
+        throw new Error('[catalog] 设置变量即时查询字段未与 QUERY_COMMAND_OPTIONS / VALUE_ONLY_QUERY_OPTIONS 同步');
+    }
+    console.log(`[catalog] query commands verified: ${expectedCond.length} condition + ${extras.length} value-only`);
 }
 
 function escapeCell(value) {

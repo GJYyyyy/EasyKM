@@ -62,7 +62,7 @@ EKM script import-commit <importId> --decision overwrite|keep-both|skip
 ```
 - 脚本可用 ID 或**精确名称**引用；重名时 `script get/select/update` 会报错并要求改用 ID，长期保存请使用 ID。
 - 新建脚本用 `script create <名称>`（空脚本），随后用 `script update <ID> --file <文件>` 写入命令；或直接 `script create <名称> --file <文件>` 一步创建带内容脚本。
-- `--file` 接受两种 JSON：完整导出文档 `{format:"easykm-script",version:1,script:{...}}` 或直接脚本对象 `{name,settings,commands}`（可无 `id`，由 EasyKM 分配/保留）。`--data '{"name":...}'` 传内联 JSON；`--stdin` 从标准输入读同样格式。
+- `--file` 接受原生脚本记录 `{id,name,createdAt,updatedAt,settings,commands}`（**推荐，与应用内保存格式一致**），也兼容旧版导出文档 `{format:"easykm-script",version:1,script:{...}}`。`script create` 会分配新 `id`，`script update` 保留原 `id/createdAt`。`--data '{"name":...}'` 传内联 JSON；`--stdin` 从标准输入读同样格式。
 - 更新会先取当前记录、合并 `settings/commands/name` 后做完整校验；校验失败返回 `code:"VALIDATION"` 且 `errors:[{path,message}]`，不会落盘。
 - 导入冲突：无 `--decision` 时返回 `ok:false, code:"NEEDS_DECISION", importId, conflicts`；带 `--decision` 重新 `script import` 或 `script import-commit <importId> --decision ...` 完成。
 - 手动编辑脚本目录下的 `<脚本ID>.json` 后应用界面会自动实时刷新（无需重启）；JSON 语法错误或结构非法（脚本 ID 与文件名不一致、`commands` 非数组、未知命令类型等）时，该脚本以损坏占位出现在 `script list`（`broken:true`、`brokenError`、`commands:[]`），`script get/update/export` 与启动报「脚本文件已损坏」，列表与编辑区禁用编辑/启动/导出（仍可删除）；修复文件后自动恢复。
@@ -70,8 +70,8 @@ EKM script import-commit <importId> --decision overwrite|keep-both|skip
 
 ### C. 编写 / 修改自动化脚本（核心）
 > **从用户对话生成 JSON 脚本时，必须先读 `references/script-json-generation.md`。** 该文件是 AI 生成脚本的强制规范：文件外壳、命令节点、分支子块位置、字段类型与 JSON 文本转义、从对话抽取需求的步骤、完整示例与交付前校验清单都在其中。不要凭记忆猜命令或字段名；本节的流程与它配合使用。
-1. 读 `references/script-json-generation.md`（**AI 生成脚本必读**）、`references/script-authoring.md`（格式、分支/循环写法、组合条件树 `params.condition`、`disabled` 禁用命令、函数脚本与调用、区域/图片对象、图像识别命令、可用变量、校验规则）和 `references/commands.md`（全部 58 种命令的字段、类型、必填与可见条件）。也可随时运行 `EKM schema <命令类型>` 取机器可读的字段定义（`if`/`ifElse`/`while` 的默认参数为条件树结构）。
-2. 把完整脚本写成 JSON 草稿文件（建议放临时目录，绝对路径）。文件必须是合法 JSON：无注释、无尾随逗号、UTF-8；分支子命令块放在命令节点顶层而不是 `params` 内；区域/颜色/坐标/图片对象写成 JSON 文本字符串。
+1. 读 `references/script-json-generation.md`（**AI 生成脚本必读**）、`references/script-authoring.md`（格式、分支/循环写法、组合条件树 `params.condition`、`disabled` 禁用命令、函数脚本与调用、区域/图片对象、图像识别命令、可用变量、校验规则）和 `references/commands.md`（全部 59 种命令的字段、类型、必填与可见条件）。也可随时运行 `EKM schema <命令类型>` 取机器可读的字段定义（`if`/`ifElse`/`while` 的默认参数为条件树结构）。
+2. 把完整脚本写成 JSON 草稿文件（建议放临时目录，绝对路径），采用与应用内保存一致的**原生脚本记录格式**（根字段 `id/name/createdAt/updatedAt/settings/commands`，不要 `format/version/script` 嵌套，详见 `references/script-json-generation.md`）。文件必须是合法 JSON：无注释、无尾随逗号、UTF-8；分支子命令块放在命令节点顶层而不是 `params` 内；区域/颜色/坐标/图片对象写成 JSON 文本字符串。
 3. 离线校验并迭代到通过：
    ```powershell
    EKM validate C:\abs\draft.json
@@ -192,7 +192,8 @@ EKM picker open               # 打开取点取色窗口（窗口内截屏/放�
 ## 5. 参考文件
 
 - `references/cli.md`：全部命令、子命令、选项、返回字段与示例。
-- `references/commands.md`：58 种脚本命令的字段表（由 `node scripts/export-command-schema.mjs` 自动生成，勿手改）。
+- `references/commands.md`：59 种脚本命令的字段表（由 `node scripts/export-command-schema.mjs` 自动生成，勿手改）。
 - `references/script-json-generation.md`：**从对话生成 JSON 脚本的 AI 必读规范**——文件外壳、命令节点与分支块位置、字段类型与 JSON 文本转义、需求抽取步骤、完整示例、校验与交付清单。
 - `references/script-authoring.md`：脚本 JSON 结构、嵌套块、条件表达式、坐标/颜色/区域/图片对象、图像识别命令、函数脚本与调用、常见写法与校验规则。
 - `scripts/check-install.mjs`：跨平台 Node 自检脚本（定位 `EasyKM.exe` 并调用 `doctor`）：`node scripts/check-install.mjs [--exe <路径>] [--user-data-dir <目录>]`。
+- `SKILL-standalone.md`：上述 5 份文档的**单文件合并版**（`node scripts/build-standalone.mjs` 生成），供只能手动上传单个文件、无法按需读取关联文件的聊天式 AI 使用；Agent 使用分层版即可。

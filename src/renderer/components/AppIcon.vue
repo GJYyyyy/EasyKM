@@ -83,7 +83,7 @@ const customNames = new Set([
   'coord-x', 'coord-y', 'caps-lock', 'num-lock', 'case-sensitive', 'variable',
   'if', 'sliders', 'import', 'export', 'comment', 'return',
   'wait', 'move-set', 'move-to', 'move-rel', 'move-base',
-  'batch', 'copy', 'disable', 'enable', 'eye',
+  'batch', 'copy', 'disable', 'enable', 'eye', 'random',
 ])
 const isCustom = computed(() => customNames.has(props.name))
 
@@ -213,6 +213,16 @@ const mouseHighlight = computed(() => {
       <circle cx="12" cy="12" r="8.2" />
       <path d="M12 6.8v5.6l3.2 2" />
       <path d="M12 2.6v1.4M12 20v1.4M2.6 12H4M20 12h1.4" />
+    </g>
+
+    <!-- 随机数：五点骰子 -->
+    <g v-else-if="name === 'random'">
+      <rect x="3.8" y="3.8" width="16.4" height="16.4" rx="3.6" />
+      <circle cx="8.4" cy="8.4" r="1.15" fill="currentColor" stroke="none" />
+      <circle cx="15.6" cy="8.4" r="1.15" fill="currentColor" stroke="none" />
+      <circle cx="12" cy="12" r="1.15" fill="currentColor" stroke="none" />
+      <circle cx="8.4" cy="15.6" r="1.15" fill="currentColor" stroke="none" />
+      <circle cx="15.6" cy="15.6" r="1.15" fill="currentColor" stroke="none" />
     </g>
 
     <!-- 移动类：全部以准星为基础，叠加最少标记区分四种模式 -->

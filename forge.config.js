@@ -12,6 +12,7 @@ module.exports = {
       './src/native/build/gbild64.dll',
       './src/native/tessdata', // Tesseract 语言包（运行时从 exe 同目录 tessdata 加载）
       './assets/icon.png', // 托盘图标：asar 里没有项目文件，必须走 extraResource
+      './skills/easykm', // 随应用分发的 Agent Skill（SKILL.md + references + SKILL-standalone.md）
     ],
   },
   rebuildConfig: {},

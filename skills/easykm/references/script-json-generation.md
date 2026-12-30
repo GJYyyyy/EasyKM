@@ -18,30 +18,31 @@
 - **不要擅自启动脚本**。生成、修改、校验完成即可；`script start` 会发送真实键鼠输入，必须先征得用户明确同意。
 - 需求缺少关键信息（坐标、按键、窗口标题、循环次数、图片对象等）时先向用户确认，不要编造坐标或图片文件名。用户允许时可以用 `comment` 命令留下待填写说明，并在回复中明确标出未完成项。
 
-## 1. 文件外壳
+## 1. 文件外壳（必须与应用内保存格式一致）
 
-推荐直接生成「导出文档」外壳，`validate`、`script create --file`、`script update --file` 都接受：
+**生成原生脚本记录 JSON**：根字段直接是 `id`、`name`、`createdAt`、`updatedAt`、`settings`、`commands`，不要包 `format`/`version`/`script`。这与 EasyKM 界面保存的 `<脚本ID>.json` 完全一致，`validate`、`script create --file`、`script update --file` 都直接接受。
 
 ```json
 {
-  "format": "easykm-script",
-  "version": 1,
-  "script": {
-    "name": "示例脚本",
-    "settings": {
-      "scriptType": "normal",
-      "loopCount": 1,
-      "delayMs": 3000,
-      "intervalMs": 3000
-    },
-    "commands": []
-  }
+  "id": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+  "name": "示例脚本",
+  "createdAt": 1798650000000,
+  "updatedAt": 1798650000000,
+  "settings": {
+    "scriptType": "normal",
+    "loopCount": 1,
+    "delayMs": 3000,
+    "intervalMs": 3000
+  },
+  "commands": []
 }
 ```
 
+- `id`：脚本 ID，只能包含字母、数字、下划线、短横线（`^[A-Za-z0-9_-]+$`）；生成一个新的 UUID（如 `a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d`）即可。注意：`script create --file` 会忽略草稿里的 `id` 并分配新 ID；若要把文件直接放进脚本目录，文件名必须与 `id` 相同（`<id>.json`）。修改已有脚本用 `script update <ID> --file`，并保留原 `id` 与 `createdAt`。
+- `createdAt` / `updatedAt`：Unix 毫秒时间戳**数字**（如 `1798650000000`，不要用字符串或 ISO 文本）；生成时取当前时间，两者可相同。
 - `name`：1–32 个字符，只允许中文、字母、数字、空格、`_`、`-`，不能使用 Windows 保留名（CON/PRN/AUX/NUL/COM1…/LPT1…）。
 - `settings.scriptType`：普通脚本用 `normal`，函数脚本用 `function`（函数脚本 `loopCount/delayMs/intervalMs` 运行期固定为 `1/0/0`）。
-- 草稿不要写 `id`（`validate` 只告警，`script create` 会自动分配）；修改已有脚本用 `script update <ID> --file` 并保留服务端原 `id`。
+- 不要生成 `format`、`version`、`script` 嵌套外壳；那是旧版导出/导入的兼容格式，不是应用内脚本文件格式。
 - 只接受合法 JSON：双引号、无注释、无尾随逗号；Windows 路径在 JSON 中写双反斜杠，例如 `"C:\\Windows\\System32\\notepad.exe"`。
 - 不存在「JSON 注释」语法；脚本内说明用 `comment` 命令：`{ "type": "comment", "params": { "text": "说明文字" } }`。
 
@@ -51,13 +52,14 @@
 
 ```json
 {
+  "id": "cmd_1798650000000_ab12cd",
   "type": "命令类型",
   "params": { "字段名": "值" },
   "disabled": false
 }
 ```
 
-- `id` 可省略（保存时自动生成）；`disabled` 可省略，写 `true` 表示跳过该命令（分支命令整棵子块跳过）。
+- `id` 建议按 `cmd_<毫秒时间戳>_<6位随机字母数字>` 为每条命令生成（只在 `^[A-Za-z0-9_-]+$` 内即合法），以与应用内保存的脚本完全一致；`disabled` 可省略，写 `true` 表示跳过该命令（分支命令整棵子块跳过）。
 - `params` 只放该命令的字段；未知字段会在 `warnings` 里提示并在运行时被忽略，所以字段名必须从 `commands.md`/`schema` 核对。
 - **分支命令的子命令块和 `params` 平级，不要塞进 `params`：**
 
@@ -145,50 +147,50 @@
 
 ```json
 {
-  "format": "easykm-script",
-  "version": 1,
-  "script": {
-    "name": "示例-条件点击",
-    "settings": {
-      "scriptType": "normal",
-      "loopCount": 1,
-      "delayMs": 3000,
-      "intervalMs": 3000
-    },
-    "commands": [
-      { "type": "setBaseCoord", "params": { "coordSource": "literal", "x": 100, "y": 50 } },
-      { "type": "wait", "params": { "minMs": 200, "maxMs": 400 } },
-      {
-        "type": "ifElse",
-        "params": {
-          "condition": {
-            "logic": "and",
-            "items": [
-              {
-                "leftSource": "command",
-                "leftCommand": "getRelativePixelColor",
-                "leftCoordSource": "literal",
-                "leftCoordX": 320,
-                "leftCoordY": 240,
-                "operator": "colorSimilar",
-                "tolerance": 20,
-                "rightSource": "literal",
-                "rightLiteral": "{\"r\":255,\"g\":0,\"b\":0,\"a\":255}"
-              }
-            ]
-          }
-        },
-        "thenCommands": [
-          { "type": "moveMouseRelativeToBase", "params": { "coordSource": "literal", "x": 320, "y": 240 } },
-          { "type": "mouseClick", "params": { "mbtn": 1 } }
-        ],
-        "elseCommands": [
-          { "type": "comment", "params": { "text": "颜色不匹配，跳过点击" } }
-        ]
+  "id": "b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e",
+  "name": "示例-条件点击",
+  "createdAt": 1798650000000,
+  "updatedAt": 1798650000000,
+  "settings": {
+    "scriptType": "normal",
+    "loopCount": 1,
+    "delayMs": 3000,
+    "intervalMs": 3000
+  },
+  "commands": [
+    { "id": "cmd_1798650000001_a1b2c3", "type": "setBaseCoord", "params": { "coordSource": "literal", "x": 100, "y": 50 } },
+    { "id": "cmd_1798650000002_d4e5f6", "type": "wait", "params": { "minMs": 200, "maxMs": 400 } },
+    {
+      "id": "cmd_1798650000003_g7h8i9",
+      "type": "ifElse",
+      "params": {
+        "condition": {
+          "logic": "and",
+          "items": [
+            {
+              "leftSource": "command",
+              "leftCommand": "getRelativePixelColor",
+              "leftCoordSource": "literal",
+              "leftCoordX": 320,
+              "leftCoordY": 240,
+              "operator": "colorSimilar",
+              "tolerance": 20,
+              "rightSource": "literal",
+              "rightLiteral": "{\"r\":255,\"g\":0,\"b\":0,\"a\":255}"
+            }
+          ]
+        }
       },
-      { "type": "wait", "params": { "minMs": 80, "maxMs": 220 } }
-    ]
-  }
+      "thenCommands": [
+        { "id": "cmd_1798650000004_j0k1l2", "type": "moveMouseRelativeToBase", "params": { "coordSource": "literal", "x": 320, "y": 240 } },
+        { "id": "cmd_1798650000005_m3n4o5", "type": "mouseClick", "params": { "mbtn": 1 } }
+      ],
+      "elseCommands": [
+        { "id": "cmd_1798650000006_p6q7r8", "type": "comment", "params": { "text": "颜色不匹配，跳过点击" } }
+      ]
+    },
+    { "id": "cmd_1798650000007_s9t0u1", "type": "wait", "params": { "minMs": 80, "maxMs": 220 } }
+  ]
 }
 ```
 
@@ -206,10 +208,11 @@
 
 提交前按顺序自查：
 
-1. `EKM validate <文件>` 返回 `ok:true`；`errors` 为空，`warnings` 中未知字段已处理。
-2. 所有分支块（`thenCommands/elseCommands/bodyCommands/cases[].commands/defaultCommands`）位于命令节点顶层，不在 `params` 内。
-3. 可见字段齐全且没有同时保留互斥来源字段；坐标是整数物理像素；颜色/区域/图片对象是合法 JSON 文本字符串。
-4. 循环有退出条件或固定次数；循环体/每轮等待避免无等待空转。
-5. 含取色/相对坐标的脚本已先设置窗口基点 `setBaseCoord`；相对命令使用窗口内坐标。
-6. 需要图片对象的命令已确认图片文件存在；需要 Tesseract/Windows OCR 或识图引擎的脚本不假设另一引擎会自动回退。
-7. 脚本含真实键鼠输入/启动程序/弹窗时，回复中说明将执行的动作；不要未经用户确认就运行脚本。
+1. 文件是原生脚本记录 JSON：根字段含 `id`、`name`、`createdAt`、`updatedAt`、`settings`、`commands`；无 `format`/`version`/`script` 嵌套；命令节点带 `id`。
+2. `EKM validate <文件>` 返回 `ok:true`；`errors` 为空，`warnings` 中未知字段已处理。
+3. 所有分支块（`thenCommands/elseCommands/bodyCommands/cases[].commands/defaultCommands`）位于命令节点顶层，不在 `params` 内。
+4. 可见字段齐全且没有同时保留互斥来源字段；坐标是整数物理像素；颜色/区域/图片对象是合法 JSON 文本字符串。
+5. 循环有退出条件或固定次数；循环体/每轮等待避免无等待空转。
+6. 含取色/相对坐标的脚本已先设置窗口基点 `setBaseCoord`；相对命令使用窗口内坐标。
+7. 需要图片对象的命令已确认图片文件存在；需要 Tesseract/Windows OCR 或识图引擎的脚本不假设另一引擎会自动回退。
+8. 脚本含真实键鼠输入/启动程序/弹窗时，回复中说明将执行的动作；不要未经用户确认就运行脚本。

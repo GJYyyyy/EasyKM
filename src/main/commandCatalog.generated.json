@@ -179,6 +179,7 @@
               "label": "坐标对象",
               "type": "text",
               "coordObject": true,
+              "showLiteralType": true,
               "placeholder": "{\"x\": 100, \"y\": 200}",
               "visibleWhenAll": [
                 {
@@ -265,6 +266,7 @@
               "label": "坐标对象",
               "type": "text",
               "coordObject": true,
+              "showLiteralType": true,
               "placeholder": "{\"x\": 100, \"y\": 200}",
               "visibleWhenAll": [
                 {
@@ -351,6 +353,7 @@
               "label": "坐标对象",
               "type": "text",
               "coordObject": true,
+              "showLiteralType": true,
               "placeholder": "{\"x\": 100, \"y\": 200}",
               "visibleWhenAll": [
                 {
@@ -537,6 +540,7 @@
               "label": "区域对象",
               "type": "text",
               "regionObject": true,
+              "showLiteralType": true,
               "placeholder": "{\"x1\": 100, \"y1\": 200, \"x2\": 299, \"y2\": 259}",
               "visibleWhenAll": [
                 {
@@ -649,6 +653,7 @@
               "label": "区域对象",
               "type": "text",
               "regionObject": true,
+              "showLiteralType": true,
               "placeholder": "{\"x1\": 100, \"y1\": 200, \"x2\": 299, \"y2\": 259}",
               "visibleWhenAll": [
                 {
@@ -761,6 +766,7 @@
               "label": "区域对象",
               "type": "text",
               "regionObject": true,
+              "showLiteralType": true,
               "placeholder": "{\"x1\": 100, \"y1\": 200, \"x2\": 299, \"y2\": 259}",
               "visibleWhenAll": [
                 {
@@ -873,6 +879,7 @@
               "label": "区域对象",
               "type": "text",
               "regionObject": true,
+              "showLiteralType": true,
               "placeholder": "{\"x1\": 100, \"y1\": 200, \"x2\": 299, \"y2\": 259}",
               "visibleWhenAll": [
                 {
@@ -1033,6 +1040,7 @@
               "label": "区域对象",
               "type": "text",
               "regionObject": true,
+              "showLiteralType": true,
               "placeholder": "{\"x1\": 100, \"y1\": 200, \"x2\": 299, \"y2\": 259}",
               "visibleWhenAll": [
                 {
@@ -1220,6 +1228,7 @@
               "label": "区域对象",
               "type": "text",
               "regionObject": true,
+              "showLiteralType": true,
               "placeholder": "{\"x1\": 100, \"y1\": 200, \"x2\": 299, \"y2\": 259}",
               "visibleWhenAll": [
                 {
@@ -1581,6 +1590,7 @@
               "label": "基点对象（可粘贴「窗口基点坐标对象」）",
               "type": "text",
               "coordObject": true,
+              "showLiteralType": true,
               "placeholder": "{\"x\": 100, \"y\": 200}",
               "visibleWhenAll": [
                 {
@@ -1967,6 +1977,10 @@
                   "label": "查询程序是否已启动"
                 },
                 {
+                  "value": "randomNumber",
+                  "label": "随机数"
+                },
+                {
                   "value": "getWindowBase",
                   "label": "获取窗口基点"
                 }
@@ -2158,6 +2172,7 @@
               "label": "区域对象",
               "type": "text",
               "regionObject": true,
+              "showLiteralType": true,
               "placeholder": "{\"x1\": 100, \"y1\": 200, \"x2\": 299, \"y2\": 259}",
               "visibleWhenAll": [
                 {
@@ -2505,6 +2520,57 @@
                 {
                   "key": "command",
                   "value": "isProgramRunning"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "minValue",
+              "label": "最小值（包含）",
+              "type": "number",
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "value": "randomNumber"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "maxValue",
+              "label": "最大值（包含）",
+              "type": "number",
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "value": "randomNumber"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "decimals",
+              "label": "小数位数（0 为整数，最多 10）",
+              "type": "number",
+              "min": 0,
+              "max": 10,
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "value": "randomNumber"
                 }
               ],
               "required": true
@@ -2649,6 +2715,10 @@
                   "label": "查询程序是否已启动"
                 },
                 {
+                  "value": "randomNumber",
+                  "label": "随机数"
+                },
+                {
                   "value": "getWindowBase",
                   "label": "获取窗口基点"
                 }
@@ -2840,6 +2910,7 @@
               "label": "区域对象",
               "type": "text",
               "regionObject": true,
+              "showLiteralType": true,
               "placeholder": "{\"x1\": 100, \"y1\": 200, \"x2\": 299, \"y2\": 259}",
               "visibleWhenAll": [
                 {
@@ -3190,6 +3261,85 @@
                 }
               ],
               "required": true
+            },
+            {
+              "key": "minValue",
+              "label": "最小值（包含）",
+              "type": "number",
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "value": "randomNumber"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "maxValue",
+              "label": "最大值（包含）",
+              "type": "number",
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "value": "randomNumber"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "decimals",
+              "label": "小数位数（0 为整数，最多 10）",
+              "type": "number",
+              "min": 0,
+              "max": 10,
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "value": "randomNumber"
+                }
+              ],
+              "required": true
+            }
+          ]
+        },
+        {
+          "type": "randomNumber",
+          "label": "随机数",
+          "hint": "在最小值与最大值之间（含两端）均匀随机生成一个数值，结果写入上一条命令结果，每次执行重新取值。小数位数 0 表示返回整数；大于 0 时按 10 的幂缩放成整数刻度后取随机整数再还原为小数，避免浮点误差（例如小数位数为 1 时返回的 0.3 与条件里输入的固定值 0.3 用 == 或 === 比较都相等）。可先用「设置变量」（来源选上一条命令结果）保存该值，再在判断 / switch 等分支命令里比较，实现随机分支；最小值必须不大于最大值，若指定小数位数后在范围内没有任何可用数值（例如 0.11~0.19 且小数位数为 1）会报错中止。",
+          "fields": [
+            {
+              "key": "minValue",
+              "label": "最小值（包含）",
+              "type": "number",
+              "required": true
+            },
+            {
+              "key": "maxValue",
+              "label": "最大值（包含）",
+              "type": "number",
+              "required": true
+            },
+            {
+              "key": "decimals",
+              "label": "小数位数（0 为整数，最多 10）",
+              "type": "number",
+              "min": 0,
+              "max": 10,
+              "precision": 0,
+              "required": true
             }
           ]
         },
@@ -3254,6 +3404,7 @@
               "key": "leftLiteral",
               "label": "左值",
               "type": "text",
+              "showLiteralType": true,
               "visibleWhenAll": [
                 {
                   "key": "leftSource",
@@ -3346,6 +3497,10 @@
                 {
                   "value": "isProgramRunning",
                   "label": "查询程序是否已启动"
+                },
+                {
+                  "value": "randomNumber",
+                  "label": "随机数"
                 }
               ],
               "visibleWhenAll": [
@@ -3543,6 +3698,7 @@
               "label": "区域对象",
               "type": "text",
               "regionObject": true,
+              "showLiteralType": true,
               "placeholder": "{\"x1\": 100, \"y1\": 200, \"x2\": 299, \"y2\": 259}",
               "visibleWhenAll": [
                 {
@@ -3892,6 +4048,60 @@
               "column": "left"
             },
             {
+              "key": "leftMinValue",
+              "label": "最小值（包含）",
+              "type": "number",
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "value": "randomNumber"
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftMaxValue",
+              "label": "最大值（包含）",
+              "type": "number",
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "value": "randomNumber"
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftDecimals",
+              "label": "小数位数（0 为整数，最多 10）",
+              "type": "number",
+              "min": 0,
+              "max": 10,
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "value": "randomNumber"
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
               "key": "operator",
               "label": "比较方式",
               "type": "select",
@@ -4057,6 +4267,7 @@
               "key": "rightLiteral",
               "label": "右值",
               "type": "text",
+              "showLiteralType": true,
               "visibleWhenAll": [
                 {
                   "key": "rightSource",
@@ -4163,6 +4374,10 @@
                 {
                   "value": "isProgramRunning",
                   "label": "查询程序是否已启动"
+                },
+                {
+                  "value": "randomNumber",
+                  "label": "随机数"
                 }
               ],
               "visibleWhenAll": [
@@ -4416,6 +4631,7 @@
               "label": "区域对象",
               "type": "text",
               "regionObject": true,
+              "showLiteralType": true,
               "placeholder": "{\"x1\": 100, \"y1\": 200, \"x2\": 299, \"y2\": 259}",
               "visibleWhenAll": [
                 {
@@ -4850,6 +5066,81 @@
                 {
                   "key": "rightCommand",
                   "value": "isProgramRunning"
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightMinValue",
+              "label": "最小值（包含）",
+              "type": "number",
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                },
+                {
+                  "key": "rightCommand",
+                  "value": "randomNumber"
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightMaxValue",
+              "label": "最大值（包含）",
+              "type": "number",
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                },
+                {
+                  "key": "rightCommand",
+                  "value": "randomNumber"
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightDecimals",
+              "label": "小数位数（0 为整数，最多 10）",
+              "type": "number",
+              "min": 0,
+              "max": 10,
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                },
+                {
+                  "key": "rightCommand",
+                  "value": "randomNumber"
                 }
               ],
               "required": true,
@@ -4891,6 +5182,7 @@
               "key": "leftLiteral",
               "label": "左值",
               "type": "text",
+              "showLiteralType": true,
               "visibleWhenAll": [
                 {
                   "key": "leftSource",
@@ -4983,6 +5275,10 @@
                 {
                   "value": "isProgramRunning",
                   "label": "查询程序是否已启动"
+                },
+                {
+                  "value": "randomNumber",
+                  "label": "随机数"
                 }
               ],
               "visibleWhenAll": [
@@ -5180,6 +5476,7 @@
               "label": "区域对象",
               "type": "text",
               "regionObject": true,
+              "showLiteralType": true,
               "placeholder": "{\"x1\": 100, \"y1\": 200, \"x2\": 299, \"y2\": 259}",
               "visibleWhenAll": [
                 {
@@ -5529,6 +5826,60 @@
               "column": "left"
             },
             {
+              "key": "leftMinValue",
+              "label": "最小值（包含）",
+              "type": "number",
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "value": "randomNumber"
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftMaxValue",
+              "label": "最大值（包含）",
+              "type": "number",
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "value": "randomNumber"
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftDecimals",
+              "label": "小数位数（0 为整数，最多 10）",
+              "type": "number",
+              "min": 0,
+              "max": 10,
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "value": "randomNumber"
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
               "key": "operator",
               "label": "比较方式",
               "type": "select",
@@ -5694,6 +6045,7 @@
               "key": "rightLiteral",
               "label": "右值",
               "type": "text",
+              "showLiteralType": true,
               "visibleWhenAll": [
                 {
                   "key": "rightSource",
@@ -5800,6 +6152,10 @@
                 {
                   "value": "isProgramRunning",
                   "label": "查询程序是否已启动"
+                },
+                {
+                  "value": "randomNumber",
+                  "label": "随机数"
                 }
               ],
               "visibleWhenAll": [
@@ -6053,6 +6409,7 @@
               "label": "区域对象",
               "type": "text",
               "regionObject": true,
+              "showLiteralType": true,
               "placeholder": "{\"x1\": 100, \"y1\": 200, \"x2\": 299, \"y2\": 259}",
               "visibleWhenAll": [
                 {
@@ -6491,6 +6848,81 @@
               ],
               "required": true,
               "column": "right"
+            },
+            {
+              "key": "rightMinValue",
+              "label": "最小值（包含）",
+              "type": "number",
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                },
+                {
+                  "key": "rightCommand",
+                  "value": "randomNumber"
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightMaxValue",
+              "label": "最大值（包含）",
+              "type": "number",
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                },
+                {
+                  "key": "rightCommand",
+                  "value": "randomNumber"
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightDecimals",
+              "label": "小数位数（0 为整数，最多 10）",
+              "type": "number",
+              "min": 0,
+              "max": 10,
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                },
+                {
+                  "key": "rightCommand",
+                  "value": "randomNumber"
+                }
+              ],
+              "required": true,
+              "column": "right"
             }
           ]
         },
@@ -6527,6 +6959,7 @@
               "key": "expressionLiteral",
               "label": "匹配值",
               "type": "text",
+              "showLiteralType": true,
               "visibleWhenAll": [
                 {
                   "key": "expressionSource",
@@ -6617,6 +7050,10 @@
                 {
                   "value": "isProgramRunning",
                   "label": "查询程序是否已启动"
+                },
+                {
+                  "value": "randomNumber",
+                  "label": "随机数"
                 }
               ],
               "visibleWhenAll": [
@@ -6806,6 +7243,7 @@
               "label": "区域对象",
               "type": "text",
               "regionObject": true,
+              "showLiteralType": true,
               "placeholder": "{\"x1\": 100, \"y1\": 200, \"x2\": 299, \"y2\": 259}",
               "visibleWhenAll": [
                 {
@@ -7140,6 +7578,57 @@
                 }
               ],
               "required": true
+            },
+            {
+              "key": "expressionMinValue",
+              "label": "最小值（包含）",
+              "type": "number",
+              "visibleWhenAll": [
+                {
+                  "key": "expressionSource",
+                  "value": "command"
+                },
+                {
+                  "key": "expressionCommand",
+                  "value": "randomNumber"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "expressionMaxValue",
+              "label": "最大值（包含）",
+              "type": "number",
+              "visibleWhenAll": [
+                {
+                  "key": "expressionSource",
+                  "value": "command"
+                },
+                {
+                  "key": "expressionCommand",
+                  "value": "randomNumber"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "expressionDecimals",
+              "label": "小数位数（0 为整数，最多 10）",
+              "type": "number",
+              "min": 0,
+              "max": 10,
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "expressionSource",
+                  "value": "command"
+                },
+                {
+                  "key": "expressionCommand",
+                  "value": "randomNumber"
+                }
+              ],
+              "required": true
             }
           ]
         },
@@ -7177,6 +7666,7 @@
               "key": "leftLiteral",
               "label": "左值",
               "type": "text",
+              "showLiteralType": true,
               "visibleWhenAll": [
                 {
                   "key": "leftSource",
@@ -7269,6 +7759,10 @@
                 {
                   "value": "isProgramRunning",
                   "label": "查询程序是否已启动"
+                },
+                {
+                  "value": "randomNumber",
+                  "label": "随机数"
                 }
               ],
               "visibleWhenAll": [
@@ -7466,6 +7960,7 @@
               "label": "区域对象",
               "type": "text",
               "regionObject": true,
+              "showLiteralType": true,
               "placeholder": "{\"x1\": 100, \"y1\": 200, \"x2\": 299, \"y2\": 259}",
               "visibleWhenAll": [
                 {
@@ -7815,6 +8310,60 @@
               "column": "left"
             },
             {
+              "key": "leftMinValue",
+              "label": "最小值（包含）",
+              "type": "number",
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "value": "randomNumber"
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftMaxValue",
+              "label": "最大值（包含）",
+              "type": "number",
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "value": "randomNumber"
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
+              "key": "leftDecimals",
+              "label": "小数位数（0 为整数，最多 10）",
+              "type": "number",
+              "min": 0,
+              "max": 10,
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "leftSource",
+                  "value": "command"
+                },
+                {
+                  "key": "leftCommand",
+                  "value": "randomNumber"
+                }
+              ],
+              "required": true,
+              "column": "left"
+            },
+            {
               "key": "operator",
               "label": "比较方式",
               "type": "select",
@@ -7980,6 +8529,7 @@
               "key": "rightLiteral",
               "label": "右值",
               "type": "text",
+              "showLiteralType": true,
               "visibleWhenAll": [
                 {
                   "key": "rightSource",
@@ -8086,6 +8636,10 @@
                 {
                   "value": "isProgramRunning",
                   "label": "查询程序是否已启动"
+                },
+                {
+                  "value": "randomNumber",
+                  "label": "随机数"
                 }
               ],
               "visibleWhenAll": [
@@ -8339,6 +8893,7 @@
               "label": "区域对象",
               "type": "text",
               "regionObject": true,
+              "showLiteralType": true,
               "placeholder": "{\"x1\": 100, \"y1\": 200, \"x2\": 299, \"y2\": 259}",
               "visibleWhenAll": [
                 {
@@ -8779,6 +9334,81 @@
               "column": "right"
             },
             {
+              "key": "rightMinValue",
+              "label": "最小值（包含）",
+              "type": "number",
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                },
+                {
+                  "key": "rightCommand",
+                  "value": "randomNumber"
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightMaxValue",
+              "label": "最大值（包含）",
+              "type": "number",
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                },
+                {
+                  "key": "rightCommand",
+                  "value": "randomNumber"
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
+              "key": "rightDecimals",
+              "label": "小数位数（0 为整数，最多 10）",
+              "type": "number",
+              "min": 0,
+              "max": 10,
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "rightSource",
+                  "value": "command"
+                },
+                {
+                  "key": "operator",
+                  "not": [
+                    "isTrue",
+                    "isFalse"
+                  ]
+                },
+                {
+                  "key": "rightCommand",
+                  "value": "randomNumber"
+                }
+              ],
+              "required": true,
+              "column": "right"
+            },
+            {
               "key": "loopLastResultWarning",
               "type": "warning",
               "label": "",
@@ -9008,6 +9638,10 @@
                   "label": "查询程序是否已启动"
                 },
                 {
+                  "value": "randomNumber",
+                  "label": "随机数"
+                },
+                {
                   "value": "getWindowBase",
                   "label": "获取窗口基点"
                 }
@@ -9199,6 +9833,7 @@
               "label": "区域对象",
               "type": "text",
               "regionObject": true,
+              "showLiteralType": true,
               "placeholder": "{\"x1\": 100, \"y1\": 200, \"x2\": 299, \"y2\": 259}",
               "visibleWhenAll": [
                 {
@@ -9549,6 +10184,57 @@
                 }
               ],
               "required": true
+            },
+            {
+              "key": "minValue",
+              "label": "最小值（包含）",
+              "type": "number",
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "value": "randomNumber"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "maxValue",
+              "label": "最大值（包含）",
+              "type": "number",
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "value": "randomNumber"
+                }
+              ],
+              "required": true
+            },
+            {
+              "key": "decimals",
+              "label": "小数位数（0 为整数，最多 10）",
+              "type": "number",
+              "min": 0,
+              "max": 10,
+              "precision": 0,
+              "visibleWhenAll": [
+                {
+                  "key": "source",
+                  "value": "command"
+                },
+                {
+                  "key": "command",
+                  "value": "randomNumber"
+                }
+              ],
+              "required": true
             }
           ]
         },
@@ -9665,6 +10351,7 @@
     "setRandomLongRest",
     "setVariable",
     "setParam",
+    "randomNumber",
     "isScriptExists",
     "callScript",
     "if",
@@ -9905,7 +10592,10 @@
       "position": "topLeft",
       "windowName": "",
       "scriptId": "",
-      "programPath": ""
+      "programPath": "",
+      "minValue": 0,
+      "maxValue": 10,
+      "decimals": 0
     },
     "setParam": {
       "source": "literal",
@@ -9933,7 +10623,15 @@
       "position": "topLeft",
       "windowName": "",
       "scriptId": "",
-      "programPath": ""
+      "programPath": "",
+      "minValue": 0,
+      "maxValue": 10,
+      "decimals": 0
+    },
+    "randomNumber": {
+      "minValue": 0,
+      "maxValue": 10,
+      "decimals": 0
     },
     "isScriptExists": {
       "scriptId": ""
@@ -9971,6 +10669,9 @@
             "leftPosition": "topLeft",
             "leftScriptId": "",
             "leftProgramPath": "",
+            "leftMinValue": 0,
+            "leftMaxValue": 10,
+            "leftDecimals": 0,
             "operator": "==",
             "tolerance": 10,
             "imageThreshold": 85,
@@ -9997,7 +10698,10 @@
             "rightThreshold": 85,
             "rightPosition": "topLeft",
             "rightScriptId": "",
-            "rightProgramPath": ""
+            "rightProgramPath": "",
+            "rightMinValue": 0,
+            "rightMaxValue": 10,
+            "rightDecimals": 0
           }
         ]
       }
@@ -10031,6 +10735,9 @@
             "leftPosition": "topLeft",
             "leftScriptId": "",
             "leftProgramPath": "",
+            "leftMinValue": 0,
+            "leftMaxValue": 10,
+            "leftDecimals": 0,
             "operator": "==",
             "tolerance": 10,
             "imageThreshold": 85,
@@ -10057,7 +10764,10 @@
             "rightThreshold": 85,
             "rightPosition": "topLeft",
             "rightScriptId": "",
-            "rightProgramPath": ""
+            "rightProgramPath": "",
+            "rightMinValue": 0,
+            "rightMaxValue": 10,
+            "rightDecimals": 0
           }
         ]
       }
@@ -10086,7 +10796,10 @@
       "expressionThreshold": 85,
       "expressionPosition": "topLeft",
       "expressionScriptId": "",
-      "expressionProgramPath": ""
+      "expressionProgramPath": "",
+      "expressionMinValue": 0,
+      "expressionMaxValue": 10,
+      "expressionDecimals": 0
     },
     "while": {
       "loopLastResultWarning": "",
@@ -10120,6 +10833,9 @@
             "leftPosition": "topLeft",
             "leftScriptId": "",
             "leftProgramPath": "",
+            "leftMinValue": 0,
+            "leftMaxValue": 10,
+            "leftDecimals": 0,
             "operator": "==",
             "tolerance": 10,
             "imageThreshold": 85,
@@ -10146,7 +10862,10 @@
             "rightThreshold": 85,
             "rightPosition": "topLeft",
             "rightScriptId": "",
-            "rightProgramPath": ""
+            "rightProgramPath": "",
+            "rightMinValue": 0,
+            "rightMaxValue": 10,
+            "rightDecimals": 0
           }
         ]
       }
@@ -10186,7 +10905,10 @@
       "position": "topLeft",
       "windowName": "",
       "scriptId": "",
-      "programPath": ""
+      "programPath": "",
+      "minValue": 0,
+      "maxValue": 10,
+      "decimals": 0
     },
     "comment": {
       "text": ""
@@ -10201,6 +10923,132 @@
       "message": "",
       "defaultValue": ""
     }
+  },
+  "conditionQueryTypes": [
+    "getMouseX",
+    "getMouseY",
+    "getCapsLock",
+    "getNumLock",
+    "isKeyPressed",
+    "isMouseButtonPressed",
+    "getPixelColor",
+    "getRelativePixelColor",
+    "getRegionImage",
+    "getRelativeRegionImage",
+    "ocrText",
+    "ocrRelativeText",
+    "findImageLocation",
+    "findRelativeImageLocation",
+    "isScriptExists",
+    "isProgramRunning",
+    "randomNumber"
+  ],
+  "valueOnlyQueryTypes": [
+    "getWindowBase"
+  ],
+  "queryCommandParamKeys": {
+    "getMouseX": [],
+    "getMouseY": [],
+    "getCapsLock": [],
+    "getNumLock": [],
+    "isKeyPressed": [
+      "key"
+    ],
+    "isMouseButtonPressed": [
+      "mbtn"
+    ],
+    "isScriptExists": [
+      "scriptId",
+      "scriptName"
+    ],
+    "isProgramRunning": [
+      "programPath"
+    ],
+    "getPixelColor": [
+      "coordSource",
+      "coordX",
+      "coordY",
+      "coordVariable"
+    ],
+    "getRelativePixelColor": [
+      "coordSource",
+      "coordX",
+      "coordY",
+      "coordVariable"
+    ],
+    "getRegionImage": [
+      "regionSource",
+      "regionObject",
+      "regionX1",
+      "regionY1",
+      "regionX2",
+      "regionY2",
+      "regionVariable"
+    ],
+    "getRelativeRegionImage": [
+      "regionSource",
+      "regionObject",
+      "regionX1",
+      "regionY1",
+      "regionX2",
+      "regionY2",
+      "regionVariable"
+    ],
+    "ocrText": [
+      "regionSource",
+      "regionObject",
+      "regionX1",
+      "regionY1",
+      "regionX2",
+      "regionY2",
+      "regionVariable"
+    ],
+    "ocrRelativeText": [
+      "regionSource",
+      "regionObject",
+      "regionX1",
+      "regionY1",
+      "regionX2",
+      "regionY2",
+      "regionVariable"
+    ],
+    "findImageLocation": [
+      "regionSource",
+      "regionObject",
+      "regionX1",
+      "regionY1",
+      "regionX2",
+      "regionY2",
+      "regionVariable",
+      "imageSource",
+      "image",
+      "imageVariable",
+      "threshold",
+      "position"
+    ],
+    "findRelativeImageLocation": [
+      "regionSource",
+      "regionObject",
+      "regionX1",
+      "regionY1",
+      "regionX2",
+      "regionY2",
+      "regionVariable",
+      "imageSource",
+      "image",
+      "imageVariable",
+      "threshold",
+      "position"
+    ],
+    "randomNumber": [
+      "minValue",
+      "maxValue",
+      "decimals"
+    ],
+    "getWindowBase": [
+      "windowName",
+      "windowProcess"
+    ]
   },
   "branchTypes": [
     "if",

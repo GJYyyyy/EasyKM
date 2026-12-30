@@ -1,7 +1,7 @@
 # EasyKM 命令参考（自动生成）
 
 > 此文件由 `node scripts/export-command-schema.mjs` 从 `src/renderer/functions/commandCatalog.js` 生成，请勿手改。
-> 共 58 种命令类型。字段只在满足「可见条件」时才需要填写；未列出的字段会被忽略或按默认值处理。
+> 共 59 种命令类型。字段只在满足「可见条件」时才需要填写；未列出的字段会被忽略或按默认值处理。
 
 ## 命令字段速查
 
@@ -424,7 +424,7 @@
 
 ### `setVariable` — 设置变量
 
-默认参数：`{"source":"literal","name":"","literal":"","variable":"","command":"getMouseX","key":65,"mbtn":1,"coordSource":"literal","coordX":"","coordY":"","coordVariable":"","regionSource":"region","regionObject":"","regionX1":"","regionY1":"","regionX2":"","regionY2":"","regionVariable":"","imageSource":"literal","image":"","imageVariable":"","threshold":85,"position":"topLeft","windowName":"","scriptId":"","programPath":""}`
+默认参数：`{"source":"literal","name":"","literal":"","variable":"","command":"getMouseX","key":65,"mbtn":1,"coordSource":"literal","coordX":"","coordY":"","coordVariable":"","regionSource":"region","regionObject":"","regionX1":"","regionY1":"","regionX2":"","regionY2":"","regionVariable":"","imageSource":"literal","image":"","imageVariable":"","threshold":85,"position":"topLeft","windowName":"","scriptId":"","programPath":"","minValue":0,"maxValue":10,"decimals":0}`
 
 | 字段 | 标签 | 类型 | 必填 | 可见条件 | 选项 / 说明 |
 | --- | --- | --- | --- | --- | --- |
@@ -432,7 +432,7 @@
 | `name` | 变量名 | variable | 是 |  | 占位：输入或选择变量名，例如 xPos；格式：^[A-Za-z_\u3400-\u4dbf\u4e00-\u9fff][A-Za-z0-9_\u3400-\u4dbf\u4e00-\u9fff]*$ |
 | `literal` | 固定值 | text | 是 | source = literal | 占位：支持 123、true、false 或普通文本 |
 | `variable` | 来源变量名 | variable | 是 | source = variable | 占位：搜索或选择变量名；格式：^[A-Za-z_\u3400-\u4dbf\u4e00-\u9fff][A-Za-z0-9_\u3400-\u4dbf\u4e00-\u9fff]*$ |
-| `command` | 即时查询命令 | select | 是 | source = command | getMouseX=获取鼠标 X 坐标; getMouseY=获取鼠标 Y 坐标; getCapsLock=查询 CapsLock 状态; getNumLock=查询 NumLock 状态; isKeyPressed=查询按键是否按下; isMouseButtonPressed=查询鼠标键是否按下; getPixelColor=取点颜色; getRelativePixelColor=相对取点颜色; getRegionImage=取区域图片; getRelativeRegionImage=相对取区域图片; ocrText=文字识别; ocrRelativeText=相对文字识别; …共 17 项 |
+| `command` | 即时查询命令 | select | 是 | source = command | getMouseX=获取鼠标 X 坐标; getMouseY=获取鼠标 Y 坐标; getCapsLock=查询 CapsLock 状态; getNumLock=查询 NumLock 状态; isKeyPressed=查询按键是否按下; isMouseButtonPressed=查询鼠标键是否按下; getPixelColor=取点颜色; getRelativePixelColor=相对取点颜色; getRegionImage=取区域图片; getRelativeRegionImage=相对取区域图片; ocrText=文字识别; ocrRelativeText=相对文字识别; …共 18 项 |
 | `key` | 查询按键 | key | 是 | source = command 且 command ∈ [isKeyPressed] |  |
 | `mbtn` | 查询鼠标键 | mouseButton | 是 | source = command 且 command ∈ [isMouseButtonPressed] |  |
 | `coordSource` | 取色坐标来源 | select | 是 | source = command 且 command ∈ [getPixelColor, getRelativePixelColor] | literal=固定坐标; variable=变量 |
@@ -454,12 +454,15 @@
 | `windowName` | 目标窗口 | windowSelect | 是 | source = command 且 command = getWindowBase |  |
 | `scriptId` | 要查询的脚本 | scriptSelect | 是 | source = command 且 command = isScriptExists |  |
 | `programPath` | 程序路径或进程名 | programSelect | 是 | source = command 且 command = isProgramRunning | 占位：选择当前打开的窗口程序，或输入程序路径 / 进程名 |
+| `minValue` | 最小值（包含） | number | 是 | source = command 且 command = randomNumber |  |
+| `maxValue` | 最大值（包含） | number | 是 | source = command 且 command = randomNumber |  |
+| `decimals` | 小数位数（0 为整数，最多 10） | number（≥0） | 是 | source = command 且 command = randomNumber |  |
 
 ### `setParam` — 设置参数
 
 在函数脚本中声明参数及未传入时的默认值：被其它脚本用「调用其它脚本」调用时，若调用方传入了同名参数则直接使用传入值并忽略这里的来源，未传入时按这里的来源得到默认值；函数脚本直接启动运行时按默认值生效，在普通脚本中执行等同于设置变量。
 
-默认参数：`{"source":"literal","name":"","literal":"","variable":"","command":"getMouseX","key":65,"mbtn":1,"coordSource":"literal","coordX":"","coordY":"","coordVariable":"","regionSource":"region","regionObject":"","regionX1":"","regionY1":"","regionX2":"","regionY2":"","regionVariable":"","imageSource":"literal","image":"","imageVariable":"","threshold":85,"position":"topLeft","windowName":"","scriptId":"","programPath":""}`
+默认参数：`{"source":"literal","name":"","literal":"","variable":"","command":"getMouseX","key":65,"mbtn":1,"coordSource":"literal","coordX":"","coordY":"","coordVariable":"","regionSource":"region","regionObject":"","regionX1":"","regionY1":"","regionX2":"","regionY2":"","regionVariable":"","imageSource":"literal","image":"","imageVariable":"","threshold":85,"position":"topLeft","windowName":"","scriptId":"","programPath":"","minValue":0,"maxValue":10,"decimals":0}`
 
 | 字段 | 标签 | 类型 | 必填 | 可见条件 | 选项 / 说明 |
 | --- | --- | --- | --- | --- | --- |
@@ -467,7 +470,7 @@
 | `name` | 参数名 | variable | 是 |  | 占位：输入或选择参数名，例如 count；格式：^[A-Za-z_\u3400-\u4dbf\u4e00-\u9fff][A-Za-z0-9_\u3400-\u4dbf\u4e00-\u9fff]*$ |
 | `literal` | 默认值（固定值） | text | 是 | source = literal | 占位：支持 123、true、false 或普通文本 |
 | `variable` | 默认值来源变量名 | variable | 是 | source = variable | 占位：搜索或选择变量名；格式：^[A-Za-z_\u3400-\u4dbf\u4e00-\u9fff][A-Za-z0-9_\u3400-\u4dbf\u4e00-\u9fff]*$ |
-| `command` | 默认值即时查询命令 | select | 是 | source = command | getMouseX=获取鼠标 X 坐标; getMouseY=获取鼠标 Y 坐标; getCapsLock=查询 CapsLock 状态; getNumLock=查询 NumLock 状态; isKeyPressed=查询按键是否按下; isMouseButtonPressed=查询鼠标键是否按下; getPixelColor=取点颜色; getRelativePixelColor=相对取点颜色; getRegionImage=取区域图片; getRelativeRegionImage=相对取区域图片; ocrText=文字识别; ocrRelativeText=相对文字识别; …共 17 项 |
+| `command` | 默认值即时查询命令 | select | 是 | source = command | getMouseX=获取鼠标 X 坐标; getMouseY=获取鼠标 Y 坐标; getCapsLock=查询 CapsLock 状态; getNumLock=查询 NumLock 状态; isKeyPressed=查询按键是否按下; isMouseButtonPressed=查询鼠标键是否按下; getPixelColor=取点颜色; getRelativePixelColor=相对取点颜色; getRegionImage=取区域图片; getRelativeRegionImage=相对取区域图片; ocrText=文字识别; ocrRelativeText=相对文字识别; …共 18 项 |
 | `key` | 查询按键 | key | 是 | source = command 且 command ∈ [isKeyPressed] |  |
 | `mbtn` | 查询鼠标键 | mouseButton | 是 | source = command 且 command ∈ [isMouseButtonPressed] |  |
 | `coordSource` | 取色坐标来源 | select | 是 | source = command 且 command ∈ [getPixelColor, getRelativePixelColor] | literal=固定坐标; variable=变量 |
@@ -489,6 +492,21 @@
 | `windowName` | 目标窗口 | windowSelect | 是 | source = command 且 command = getWindowBase |  |
 | `scriptId` | 要查询的脚本 | scriptSelect | 是 | source = command 且 command = isScriptExists |  |
 | `programPath` | 程序路径或进程名 | programSelect | 是 | source = command 且 command = isProgramRunning | 占位：选择当前打开的窗口程序，或输入程序路径 / 进程名 |
+| `minValue` | 最小值（包含） | number | 是 | source = command 且 command = randomNumber |  |
+| `maxValue` | 最大值（包含） | number | 是 | source = command 且 command = randomNumber |  |
+| `decimals` | 小数位数（0 为整数，最多 10） | number（≥0） | 是 | source = command 且 command = randomNumber |  |
+
+### `randomNumber` — 随机数
+
+在最小值与最大值之间（含两端）均匀随机生成一个数值，结果写入上一条命令结果，每次执行重新取值。小数位数 0 表示返回整数；大于 0 时按 10 的幂缩放成整数刻度后取随机整数再还原为小数，避免浮点误差（例如小数位数为 1 时返回的 0.3 与条件里输入的固定值 0.3 用 == 或 === 比较都相等）。可先用「设置变量」（来源选上一条命令结果）保存该值，再在判断 / switch 等分支命令里比较，实现随机分支；最小值必须不大于最大值，若指定小数位数后在范围内没有任何可用数值（例如 0.11~0.19 且小数位数为 1）会报错中止。
+
+默认参数：`{"minValue":0,"maxValue":10,"decimals":0}`
+
+| 字段 | 标签 | 类型 | 必填 | 可见条件 | 选项 / 说明 |
+| --- | --- | --- | --- | --- | --- |
+| `minValue` | 最小值（包含） | number | 是 |  |  |
+| `maxValue` | 最大值（包含） | number | 是 |  |  |
+| `decimals` | 小数位数（0 为整数，最多 10） | number（≥0） | 是 |  |  |
 
 ### `isScriptExists` — 查询脚本是否存在
 
@@ -514,14 +532,14 @@
 
 条件成立时执行“条件成立时命令块”。子命令块会显示在主界面的该命令下方，可继续嵌套。
 
-默认参数：`{"condition":{"logic":"and","items":[{"leftSource":"literal","leftLiteral":"","leftVariable":"","leftCommand":"getMouseX","leftKey":65,"leftMbtn":1,"leftCoordSource":"literal","leftCoordX":"","leftCoordY":"","leftCoordVariable":"","leftRegionSource":"region","leftRegionObject":"","leftRegionX1":"","leftRegionY1":"","leftRegionX2":"","leftRegionY2":"","leftRegionVariable":"","leftImageSource":"literal","leftImage":"","leftImageVariable":"","leftThreshold":85,"leftPosition":"topLeft","leftScriptId":"","leftProgramPath":"","operator":"==","tolerance":10,"imageThreshold":85,"rightSource":"literal","rightLiteral":"","rightVariable":"","rightCommand":"getMouseX","rightKey":65,"rightMbtn":1,"rightCoordSource":"literal","rightCoordX":"","rightCoordY":"","rightCoordVariable":"","rightRegionSource":"region","rightRegionObject":"","rightRegionX1":"","rightRegionY1":"","rightRegionX2":"","rightRegionY2":"","rightRegionVariable":"","rightImageSource":"literal","rightImage":"","rightImageVariable":"","rightThreshold":85,"rightPosition":"topLeft","rightScriptId":"","rightProgramPath":""}]}}`
+默认参数：`{"condition":{"logic":"and","items":[{"leftSource":"literal","leftLiteral":"","leftVariable":"","leftCommand":"getMouseX","leftKey":65,"leftMbtn":1,"leftCoordSource":"literal","leftCoordX":"","leftCoordY":"","leftCoordVariable":"","leftRegionSource":"region","leftRegionObject":"","leftRegionX1":"","leftRegionY1":"","leftRegionX2":"","leftRegionY2":"","leftRegionVariable":"","leftImageSource":"literal","leftImage":"","leftImageVariable":"","leftThreshold":85,"leftPosition":"topLeft","leftScriptId":"","leftProgramPath":"","leftMinValue":0,"leftMaxValue":10,"leftDecimals":0,"operator":"==","tolerance":10,"imageThreshold":85,"rightSource":"literal","rightLiteral":"","rightVariable":"","rightCommand":"getMouseX","rightKey":65,"rightMbtn":1,"rightCoordSource":"literal","rightCoordX":"","rightCoordY":"","rightCoordVariable":"","rightRegionSource":"region","rightRegionObject":"","rightRegionX1":"","rightRegionY1":"","rightRegionX2":"","rightRegionY2":"","rightRegionVariable":"","rightImageSource":"literal","rightImage":"","rightImageVariable":"","rightThreshold":85,"rightPosition":"topLeft","rightScriptId":"","rightProgramPath":"","rightMinValue":0,"rightMaxValue":10,"rightDecimals":0}]}}`
 
 | 字段 | 标签 | 类型 | 必填 | 可见条件 | 选项 / 说明 |
 | --- | --- | --- | --- | --- | --- |
 | `leftSource` | 左值来源 | select | 是 |  | literal=固定值; command=即时命令结果; variable=其它变量; lastResult=上一条命令结果 |
 | `leftLiteral` | 左值 | text | 是 | leftSource = literal |  |
 | `leftVariable` | 左值变量名 | variable | 是 | leftSource = variable | 格式：^[A-Za-z_\u3400-\u4dbf\u4e00-\u9fff][A-Za-z0-9_\u3400-\u4dbf\u4e00-\u9fff]*$ |
-| `leftCommand` | 左值查询命令 | select | 是 | leftSource = command | getMouseX=获取鼠标 X 坐标; getMouseY=获取鼠标 Y 坐标; getCapsLock=查询 CapsLock 状态; getNumLock=查询 NumLock 状态; isKeyPressed=查询按键是否按下; isMouseButtonPressed=查询鼠标键是否按下; getPixelColor=取点颜色; getRelativePixelColor=相对取点颜色; getRegionImage=取区域图片; getRelativeRegionImage=相对取区域图片; ocrText=文字识别; ocrRelativeText=相对文字识别; …共 16 项 |
+| `leftCommand` | 左值查询命令 | select | 是 | leftSource = command | getMouseX=获取鼠标 X 坐标; getMouseY=获取鼠标 Y 坐标; getCapsLock=查询 CapsLock 状态; getNumLock=查询 NumLock 状态; isKeyPressed=查询按键是否按下; isMouseButtonPressed=查询鼠标键是否按下; getPixelColor=取点颜色; getRelativePixelColor=相对取点颜色; getRegionImage=取区域图片; getRelativeRegionImage=相对取区域图片; ocrText=文字识别; ocrRelativeText=相对文字识别; …共 17 项 |
 | `leftKey` | 左值按键 | key | 是 | leftSource = command 且 leftCommand ∈ [isKeyPressed] |  |
 | `leftMbtn` | 左值鼠标键 | mouseButton | 是 | leftSource = command 且 leftCommand ∈ [isMouseButtonPressed] |  |
 | `leftCoordSource` | 取色坐标来源 | select | 是 | leftSource = command 且 leftCommand ∈ [getPixelColor, getRelativePixelColor] | literal=固定坐标; variable=变量 |
@@ -542,13 +560,16 @@
 | `leftPosition` | 返回位置 | select | 是 | leftSource = command 且 leftCommand ∈ [findImageLocation, findRelativeImageLocation] | topLeft=左上角坐标; center=中心坐标 |
 | `leftScriptId` | 要查询的脚本 | scriptSelect | 是 | leftSource = command 且 leftCommand = isScriptExists |  |
 | `leftProgramPath` | 程序路径或进程名 | programSelect | 是 | leftSource = command 且 leftCommand = isProgramRunning | 占位：选择当前打开的窗口程序，或输入程序路径 / 进程名 |
+| `leftMinValue` | 最小值（包含） | number | 是 | leftSource = command 且 leftCommand = randomNumber |  |
+| `leftMaxValue` | 最大值（包含） | number | 是 | leftSource = command 且 leftCommand = randomNumber |  |
+| `leftDecimals` | 小数位数（0 为整数，最多 10） | number（≥0） | 是 | leftSource = command 且 leftCommand = randomNumber |  |
 | `operator` | 比较方式 | select | 是 |  | ===等于(==); !==不等于(!=); ====等于(===); !===不等于(!==); colorEquals=颜色相等; colorNotEquals=颜色不等; colorSimilar=颜色相似; colorNotSimilar=颜色不似; imageEquals=图片相等; imageNotEquals=图片不等; imageSimilar=图片相似; imageNotSimilar=图片不似; …共 21 项 |
 | `tolerance` | 颜色容差 | number | 是 | operator ∈ [colorSimilar, colorNotSimilar] |  |
 | `imageThreshold` | 图片相似阈值（0-100） | number（≥0） | 是 | operator ∈ [imageSimilar, imageNotSimilar] |  |
 | `rightSource` | 右值来源 | select | 是 | operator ∉ [isTrue, isFalse] | literal=固定值; command=即时命令结果; variable=其它变量; lastResult=上一条命令结果 |
 | `rightLiteral` | 右值 | text | 是 | rightSource = literal 且 operator ∉ [isTrue, isFalse] |  |
 | `rightVariable` | 右值变量名 | variable | 是 | rightSource = variable 且 operator ∉ [isTrue, isFalse] | 格式：^[A-Za-z_\u3400-\u4dbf\u4e00-\u9fff][A-Za-z0-9_\u3400-\u4dbf\u4e00-\u9fff]*$ |
-| `rightCommand` | 右值查询命令 | select | 是 | rightSource = command 且 operator ∉ [isTrue, isFalse] | getMouseX=获取鼠标 X 坐标; getMouseY=获取鼠标 Y 坐标; getCapsLock=查询 CapsLock 状态; getNumLock=查询 NumLock 状态; isKeyPressed=查询按键是否按下; isMouseButtonPressed=查询鼠标键是否按下; getPixelColor=取点颜色; getRelativePixelColor=相对取点颜色; getRegionImage=取区域图片; getRelativeRegionImage=相对取区域图片; ocrText=文字识别; ocrRelativeText=相对文字识别; …共 16 项 |
+| `rightCommand` | 右值查询命令 | select | 是 | rightSource = command 且 operator ∉ [isTrue, isFalse] | getMouseX=获取鼠标 X 坐标; getMouseY=获取鼠标 Y 坐标; getCapsLock=查询 CapsLock 状态; getNumLock=查询 NumLock 状态; isKeyPressed=查询按键是否按下; isMouseButtonPressed=查询鼠标键是否按下; getPixelColor=取点颜色; getRelativePixelColor=相对取点颜色; getRegionImage=取区域图片; getRelativeRegionImage=相对取区域图片; ocrText=文字识别; ocrRelativeText=相对文字识别; …共 17 项 |
 | `rightKey` | 右值按键 | key | 是 | rightSource = command 且 rightCommand ∈ [isKeyPressed] 且 operator ∉ [isTrue, isFalse] |  |
 | `rightMbtn` | 右值鼠标键 | mouseButton | 是 | rightSource = command 且 rightCommand ∈ [isMouseButtonPressed] 且 operator ∉ [isTrue, isFalse] |  |
 | `rightCoordSource` | 取色坐标来源 | select | 是 | rightSource = command 且 rightCommand ∈ [getPixelColor, getRelativePixelColor] 且 operator ∉ [isTrue, isFalse] | literal=固定坐标; variable=变量 |
@@ -569,19 +590,22 @@
 | `rightPosition` | 返回位置 | select | 是 | rightSource = command 且 rightCommand ∈ [findImageLocation, findRelativeImageLocation] 且 operator ∉ [isTrue, isFalse] | topLeft=左上角坐标; center=中心坐标 |
 | `rightScriptId` | 要查询的脚本 | scriptSelect | 是 | rightSource = command 且 operator ∉ [isTrue, isFalse] 且 rightCommand = isScriptExists |  |
 | `rightProgramPath` | 程序路径或进程名 | programSelect | 是 | rightSource = command 且 operator ∉ [isTrue, isFalse] 且 rightCommand = isProgramRunning | 占位：选择当前打开的窗口程序，或输入程序路径 / 进程名 |
+| `rightMinValue` | 最小值（包含） | number | 是 | rightSource = command 且 operator ∉ [isTrue, isFalse] 且 rightCommand = randomNumber |  |
+| `rightMaxValue` | 最大值（包含） | number | 是 | rightSource = command 且 operator ∉ [isTrue, isFalse] 且 rightCommand = randomNumber |  |
+| `rightDecimals` | 小数位数（0 为整数，最多 10） | number（≥0） | 是 | rightSource = command 且 operator ∉ [isTrue, isFalse] 且 rightCommand = randomNumber |  |
 
 ### `ifElse` — if else
 
 条件成立时执行 thenCommands，否则执行 elseCommands。两个子命令块都显示在主界面该命令下方。
 
-默认参数：`{"condition":{"logic":"and","items":[{"leftSource":"literal","leftLiteral":"","leftVariable":"","leftCommand":"getMouseX","leftKey":65,"leftMbtn":1,"leftCoordSource":"literal","leftCoordX":"","leftCoordY":"","leftCoordVariable":"","leftRegionSource":"region","leftRegionObject":"","leftRegionX1":"","leftRegionY1":"","leftRegionX2":"","leftRegionY2":"","leftRegionVariable":"","leftImageSource":"literal","leftImage":"","leftImageVariable":"","leftThreshold":85,"leftPosition":"topLeft","leftScriptId":"","leftProgramPath":"","operator":"==","tolerance":10,"imageThreshold":85,"rightSource":"literal","rightLiteral":"","rightVariable":"","rightCommand":"getMouseX","rightKey":65,"rightMbtn":1,"rightCoordSource":"literal","rightCoordX":"","rightCoordY":"","rightCoordVariable":"","rightRegionSource":"region","rightRegionObject":"","rightRegionX1":"","rightRegionY1":"","rightRegionX2":"","rightRegionY2":"","rightRegionVariable":"","rightImageSource":"literal","rightImage":"","rightImageVariable":"","rightThreshold":85,"rightPosition":"topLeft","rightScriptId":"","rightProgramPath":""}]}}`
+默认参数：`{"condition":{"logic":"and","items":[{"leftSource":"literal","leftLiteral":"","leftVariable":"","leftCommand":"getMouseX","leftKey":65,"leftMbtn":1,"leftCoordSource":"literal","leftCoordX":"","leftCoordY":"","leftCoordVariable":"","leftRegionSource":"region","leftRegionObject":"","leftRegionX1":"","leftRegionY1":"","leftRegionX2":"","leftRegionY2":"","leftRegionVariable":"","leftImageSource":"literal","leftImage":"","leftImageVariable":"","leftThreshold":85,"leftPosition":"topLeft","leftScriptId":"","leftProgramPath":"","leftMinValue":0,"leftMaxValue":10,"leftDecimals":0,"operator":"==","tolerance":10,"imageThreshold":85,"rightSource":"literal","rightLiteral":"","rightVariable":"","rightCommand":"getMouseX","rightKey":65,"rightMbtn":1,"rightCoordSource":"literal","rightCoordX":"","rightCoordY":"","rightCoordVariable":"","rightRegionSource":"region","rightRegionObject":"","rightRegionX1":"","rightRegionY1":"","rightRegionX2":"","rightRegionY2":"","rightRegionVariable":"","rightImageSource":"literal","rightImage":"","rightImageVariable":"","rightThreshold":85,"rightPosition":"topLeft","rightScriptId":"","rightProgramPath":"","rightMinValue":0,"rightMaxValue":10,"rightDecimals":0}]}}`
 
 | 字段 | 标签 | 类型 | 必填 | 可见条件 | 选项 / 说明 |
 | --- | --- | --- | --- | --- | --- |
 | `leftSource` | 左值来源 | select | 是 |  | literal=固定值; command=即时命令结果; variable=其它变量; lastResult=上一条命令结果 |
 | `leftLiteral` | 左值 | text | 是 | leftSource = literal |  |
 | `leftVariable` | 左值变量名 | variable | 是 | leftSource = variable | 格式：^[A-Za-z_\u3400-\u4dbf\u4e00-\u9fff][A-Za-z0-9_\u3400-\u4dbf\u4e00-\u9fff]*$ |
-| `leftCommand` | 左值查询命令 | select | 是 | leftSource = command | getMouseX=获取鼠标 X 坐标; getMouseY=获取鼠标 Y 坐标; getCapsLock=查询 CapsLock 状态; getNumLock=查询 NumLock 状态; isKeyPressed=查询按键是否按下; isMouseButtonPressed=查询鼠标键是否按下; getPixelColor=取点颜色; getRelativePixelColor=相对取点颜色; getRegionImage=取区域图片; getRelativeRegionImage=相对取区域图片; ocrText=文字识别; ocrRelativeText=相对文字识别; …共 16 项 |
+| `leftCommand` | 左值查询命令 | select | 是 | leftSource = command | getMouseX=获取鼠标 X 坐标; getMouseY=获取鼠标 Y 坐标; getCapsLock=查询 CapsLock 状态; getNumLock=查询 NumLock 状态; isKeyPressed=查询按键是否按下; isMouseButtonPressed=查询鼠标键是否按下; getPixelColor=取点颜色; getRelativePixelColor=相对取点颜色; getRegionImage=取区域图片; getRelativeRegionImage=相对取区域图片; ocrText=文字识别; ocrRelativeText=相对文字识别; …共 17 项 |
 | `leftKey` | 左值按键 | key | 是 | leftSource = command 且 leftCommand ∈ [isKeyPressed] |  |
 | `leftMbtn` | 左值鼠标键 | mouseButton | 是 | leftSource = command 且 leftCommand ∈ [isMouseButtonPressed] |  |
 | `leftCoordSource` | 取色坐标来源 | select | 是 | leftSource = command 且 leftCommand ∈ [getPixelColor, getRelativePixelColor] | literal=固定坐标; variable=变量 |
@@ -602,13 +626,16 @@
 | `leftPosition` | 返回位置 | select | 是 | leftSource = command 且 leftCommand ∈ [findImageLocation, findRelativeImageLocation] | topLeft=左上角坐标; center=中心坐标 |
 | `leftScriptId` | 要查询的脚本 | scriptSelect | 是 | leftSource = command 且 leftCommand = isScriptExists |  |
 | `leftProgramPath` | 程序路径或进程名 | programSelect | 是 | leftSource = command 且 leftCommand = isProgramRunning | 占位：选择当前打开的窗口程序，或输入程序路径 / 进程名 |
+| `leftMinValue` | 最小值（包含） | number | 是 | leftSource = command 且 leftCommand = randomNumber |  |
+| `leftMaxValue` | 最大值（包含） | number | 是 | leftSource = command 且 leftCommand = randomNumber |  |
+| `leftDecimals` | 小数位数（0 为整数，最多 10） | number（≥0） | 是 | leftSource = command 且 leftCommand = randomNumber |  |
 | `operator` | 比较方式 | select | 是 |  | ===等于(==); !==不等于(!=); ====等于(===); !===不等于(!==); colorEquals=颜色相等; colorNotEquals=颜色不等; colorSimilar=颜色相似; colorNotSimilar=颜色不似; imageEquals=图片相等; imageNotEquals=图片不等; imageSimilar=图片相似; imageNotSimilar=图片不似; …共 21 项 |
 | `tolerance` | 颜色容差 | number | 是 | operator ∈ [colorSimilar, colorNotSimilar] |  |
 | `imageThreshold` | 图片相似阈值（0-100） | number（≥0） | 是 | operator ∈ [imageSimilar, imageNotSimilar] |  |
 | `rightSource` | 右值来源 | select | 是 | operator ∉ [isTrue, isFalse] | literal=固定值; command=即时命令结果; variable=其它变量; lastResult=上一条命令结果 |
 | `rightLiteral` | 右值 | text | 是 | rightSource = literal 且 operator ∉ [isTrue, isFalse] |  |
 | `rightVariable` | 右值变量名 | variable | 是 | rightSource = variable 且 operator ∉ [isTrue, isFalse] | 格式：^[A-Za-z_\u3400-\u4dbf\u4e00-\u9fff][A-Za-z0-9_\u3400-\u4dbf\u4e00-\u9fff]*$ |
-| `rightCommand` | 右值查询命令 | select | 是 | rightSource = command 且 operator ∉ [isTrue, isFalse] | getMouseX=获取鼠标 X 坐标; getMouseY=获取鼠标 Y 坐标; getCapsLock=查询 CapsLock 状态; getNumLock=查询 NumLock 状态; isKeyPressed=查询按键是否按下; isMouseButtonPressed=查询鼠标键是否按下; getPixelColor=取点颜色; getRelativePixelColor=相对取点颜色; getRegionImage=取区域图片; getRelativeRegionImage=相对取区域图片; ocrText=文字识别; ocrRelativeText=相对文字识别; …共 16 项 |
+| `rightCommand` | 右值查询命令 | select | 是 | rightSource = command 且 operator ∉ [isTrue, isFalse] | getMouseX=获取鼠标 X 坐标; getMouseY=获取鼠标 Y 坐标; getCapsLock=查询 CapsLock 状态; getNumLock=查询 NumLock 状态; isKeyPressed=查询按键是否按下; isMouseButtonPressed=查询鼠标键是否按下; getPixelColor=取点颜色; getRelativePixelColor=相对取点颜色; getRegionImage=取区域图片; getRelativeRegionImage=相对取区域图片; ocrText=文字识别; ocrRelativeText=相对文字识别; …共 17 项 |
 | `rightKey` | 右值按键 | key | 是 | rightSource = command 且 rightCommand ∈ [isKeyPressed] 且 operator ∉ [isTrue, isFalse] |  |
 | `rightMbtn` | 右值鼠标键 | mouseButton | 是 | rightSource = command 且 rightCommand ∈ [isMouseButtonPressed] 且 operator ∉ [isTrue, isFalse] |  |
 | `rightCoordSource` | 取色坐标来源 | select | 是 | rightSource = command 且 rightCommand ∈ [getPixelColor, getRelativePixelColor] 且 operator ∉ [isTrue, isFalse] | literal=固定坐标; variable=变量 |
@@ -629,19 +656,22 @@
 | `rightPosition` | 返回位置 | select | 是 | rightSource = command 且 rightCommand ∈ [findImageLocation, findRelativeImageLocation] 且 operator ∉ [isTrue, isFalse] | topLeft=左上角坐标; center=中心坐标 |
 | `rightScriptId` | 要查询的脚本 | scriptSelect | 是 | rightSource = command 且 operator ∉ [isTrue, isFalse] 且 rightCommand = isScriptExists |  |
 | `rightProgramPath` | 程序路径或进程名 | programSelect | 是 | rightSource = command 且 operator ∉ [isTrue, isFalse] 且 rightCommand = isProgramRunning | 占位：选择当前打开的窗口程序，或输入程序路径 / 进程名 |
+| `rightMinValue` | 最小值（包含） | number | 是 | rightSource = command 且 operator ∉ [isTrue, isFalse] 且 rightCommand = randomNumber |  |
+| `rightMaxValue` | 最大值（包含） | number | 是 | rightSource = command 且 operator ∉ [isTrue, isFalse] 且 rightCommand = randomNumber |  |
+| `rightDecimals` | 小数位数（0 为整数，最多 10） | number（≥0） | 是 | rightSource = command 且 operator ∉ [isTrue, isFalse] 且 rightCommand = randomNumber |  |
 
 ### `switch` — switch
 
 计算“匹配值”，从上到下按宽松相等匹配各分支，命中后执行该分支命令块并跳出 switch（不穿透）；都不匹配时执行默认分支。分支可增删，子命令块显示在主界面该命令下方，可继续嵌套。
 
-默认参数：`{"expressionSource":"literal","expressionLiteral":"","expressionVariable":"","expressionCommand":"getMouseX","expressionKey":65,"expressionMbtn":1,"expressionCoordSource":"literal","expressionCoordX":"","expressionCoordY":"","expressionCoordVariable":"","expressionRegionSource":"region","expressionRegionObject":"","expressionRegionX1":"","expressionRegionY1":"","expressionRegionX2":"","expressionRegionY2":"","expressionRegionVariable":"","expressionImageSource":"literal","expressionImage":"","expressionImageVariable":"","expressionThreshold":85,"expressionPosition":"topLeft","expressionScriptId":"","expressionProgramPath":""}`
+默认参数：`{"expressionSource":"literal","expressionLiteral":"","expressionVariable":"","expressionCommand":"getMouseX","expressionKey":65,"expressionMbtn":1,"expressionCoordSource":"literal","expressionCoordX":"","expressionCoordY":"","expressionCoordVariable":"","expressionRegionSource":"region","expressionRegionObject":"","expressionRegionX1":"","expressionRegionY1":"","expressionRegionX2":"","expressionRegionY2":"","expressionRegionVariable":"","expressionImageSource":"literal","expressionImage":"","expressionImageVariable":"","expressionThreshold":85,"expressionPosition":"topLeft","expressionScriptId":"","expressionProgramPath":"","expressionMinValue":0,"expressionMaxValue":10,"expressionDecimals":0}`
 
 | 字段 | 标签 | 类型 | 必填 | 可见条件 | 选项 / 说明 |
 | --- | --- | --- | --- | --- | --- |
 | `expressionSource` | 匹配值来源 | select | 是 |  | literal=固定值; command=即时命令结果; variable=其它变量; lastResult=上一条命令结果 |
 | `expressionLiteral` | 匹配值 | text | 是 | expressionSource = literal |  |
 | `expressionVariable` | 匹配值变量名 | variable | 是 | expressionSource = variable | 格式：^[A-Za-z_\u3400-\u4dbf\u4e00-\u9fff][A-Za-z0-9_\u3400-\u4dbf\u4e00-\u9fff]*$ |
-| `expressionCommand` | 匹配值查询命令 | select | 是 | expressionSource = command | getMouseX=获取鼠标 X 坐标; getMouseY=获取鼠标 Y 坐标; getCapsLock=查询 CapsLock 状态; getNumLock=查询 NumLock 状态; isKeyPressed=查询按键是否按下; isMouseButtonPressed=查询鼠标键是否按下; getPixelColor=取点颜色; getRelativePixelColor=相对取点颜色; getRegionImage=取区域图片; getRelativeRegionImage=相对取区域图片; ocrText=文字识别; ocrRelativeText=相对文字识别; …共 16 项 |
+| `expressionCommand` | 匹配值查询命令 | select | 是 | expressionSource = command | getMouseX=获取鼠标 X 坐标; getMouseY=获取鼠标 Y 坐标; getCapsLock=查询 CapsLock 状态; getNumLock=查询 NumLock 状态; isKeyPressed=查询按键是否按下; isMouseButtonPressed=查询鼠标键是否按下; getPixelColor=取点颜色; getRelativePixelColor=相对取点颜色; getRegionImage=取区域图片; getRelativeRegionImage=相对取区域图片; ocrText=文字识别; ocrRelativeText=相对文字识别; …共 17 项 |
 | `expressionKey` | 查询按键 | key | 是 | expressionSource = command 且 expressionCommand ∈ [isKeyPressed] |  |
 | `expressionMbtn` | 查询鼠标键 | mouseButton | 是 | expressionSource = command 且 expressionCommand ∈ [isMouseButtonPressed] |  |
 | `expressionCoordSource` | 取色坐标来源 | select | 是 | expressionSource = command 且 expressionCommand ∈ [getPixelColor, getRelativePixelColor] | literal=固定坐标; variable=变量 |
@@ -662,19 +692,22 @@
 | `expressionPosition` | 返回位置 | select | 是 | expressionSource = command 且 expressionCommand ∈ [findImageLocation, findRelativeImageLocation] | topLeft=左上角坐标; center=中心坐标 |
 | `expressionScriptId` | 要查询的脚本 | scriptSelect | 是 | expressionSource = command 且 expressionCommand = isScriptExists |  |
 | `expressionProgramPath` | 程序路径或进程名 | programSelect | 是 | expressionSource = command 且 expressionCommand = isProgramRunning | 占位：选择当前打开的窗口程序，或输入程序路径 / 进程名 |
+| `expressionMinValue` | 最小值（包含） | number | 是 | expressionSource = command 且 expressionCommand = randomNumber |  |
+| `expressionMaxValue` | 最大值（包含） | number | 是 | expressionSource = command 且 expressionCommand = randomNumber |  |
+| `expressionDecimals` | 小数位数（0 为整数，最多 10） | number（≥0） | 是 | expressionSource = command 且 expressionCommand = randomNumber |  |
 
 ### `while` — while
 
 每轮先判断条件，成立时执行“循环体”。需要实时查询请用“即时命令结果”；可用“跳出循环”和“继续下一轮”控制流程。每轮可设置“每次循环等待时间”（随机区间毫秒，默认 50~50，设为 0 不等待），用于防止忘记在循环体内添加等待命令导致空转阻塞；该等待在条件成立后、执行循环体前进行，不改变上一条命令结果，可被停止。
 
-默认参数：`{"loopLastResultWarning":"","loopWaitMinMs":50,"loopWaitMaxMs":50,"condition":{"logic":"and","items":[{"leftSource":"literal","leftLiteral":"","leftVariable":"","leftCommand":"getMouseX","leftKey":65,"leftMbtn":1,"leftCoordSource":"literal","leftCoordX":"","leftCoordY":"","leftCoordVariable":"","leftRegionSource":"region","leftRegionObject":"","leftRegionX1":"","leftRegionY1":"","leftRegionX2":"","leftRegionY2":"","leftRegionVariable":"","leftImageSource":"literal","leftImage":"","leftImageVariable":"","leftThreshold":85,"leftPosition":"topLeft","leftScriptId":"","leftProgramPath":"","operator":"==","tolerance":10,"imageThreshold":85,"rightSource":"literal","rightLiteral":"","rightVariable":"","rightCommand":"getMouseX","rightKey":65,"rightMbtn":1,"rightCoordSource":"literal","rightCoordX":"","rightCoordY":"","rightCoordVariable":"","rightRegionSource":"region","rightRegionObject":"","rightRegionX1":"","rightRegionY1":"","rightRegionX2":"","rightRegionY2":"","rightRegionVariable":"","rightImageSource":"literal","rightImage":"","rightImageVariable":"","rightThreshold":85,"rightPosition":"topLeft","rightScriptId":"","rightProgramPath":""}]}}`
+默认参数：`{"loopLastResultWarning":"","loopWaitMinMs":50,"loopWaitMaxMs":50,"condition":{"logic":"and","items":[{"leftSource":"literal","leftLiteral":"","leftVariable":"","leftCommand":"getMouseX","leftKey":65,"leftMbtn":1,"leftCoordSource":"literal","leftCoordX":"","leftCoordY":"","leftCoordVariable":"","leftRegionSource":"region","leftRegionObject":"","leftRegionX1":"","leftRegionY1":"","leftRegionX2":"","leftRegionY2":"","leftRegionVariable":"","leftImageSource":"literal","leftImage":"","leftImageVariable":"","leftThreshold":85,"leftPosition":"topLeft","leftScriptId":"","leftProgramPath":"","leftMinValue":0,"leftMaxValue":10,"leftDecimals":0,"operator":"==","tolerance":10,"imageThreshold":85,"rightSource":"literal","rightLiteral":"","rightVariable":"","rightCommand":"getMouseX","rightKey":65,"rightMbtn":1,"rightCoordSource":"literal","rightCoordX":"","rightCoordY":"","rightCoordVariable":"","rightRegionSource":"region","rightRegionObject":"","rightRegionX1":"","rightRegionY1":"","rightRegionX2":"","rightRegionY2":"","rightRegionVariable":"","rightImageSource":"literal","rightImage":"","rightImageVariable":"","rightThreshold":85,"rightPosition":"topLeft","rightScriptId":"","rightProgramPath":"","rightMinValue":0,"rightMaxValue":10,"rightDecimals":0}]}}`
 
 | 字段 | 标签 | 类型 | 必填 | 可见条件 | 选项 / 说明 |
 | --- | --- | --- | --- | --- | --- |
 | `leftSource` | 左值来源 | select | 是 |  | literal=固定值; command=即时命令结果; variable=其它变量; lastResult=上一条命令结果 |
 | `leftLiteral` | 左值 | text | 是 | leftSource = literal |  |
 | `leftVariable` | 左值变量名 | variable | 是 | leftSource = variable | 格式：^[A-Za-z_\u3400-\u4dbf\u4e00-\u9fff][A-Za-z0-9_\u3400-\u4dbf\u4e00-\u9fff]*$ |
-| `leftCommand` | 左值查询命令 | select | 是 | leftSource = command | getMouseX=获取鼠标 X 坐标; getMouseY=获取鼠标 Y 坐标; getCapsLock=查询 CapsLock 状态; getNumLock=查询 NumLock 状态; isKeyPressed=查询按键是否按下; isMouseButtonPressed=查询鼠标键是否按下; getPixelColor=取点颜色; getRelativePixelColor=相对取点颜色; getRegionImage=取区域图片; getRelativeRegionImage=相对取区域图片; ocrText=文字识别; ocrRelativeText=相对文字识别; …共 16 项 |
+| `leftCommand` | 左值查询命令 | select | 是 | leftSource = command | getMouseX=获取鼠标 X 坐标; getMouseY=获取鼠标 Y 坐标; getCapsLock=查询 CapsLock 状态; getNumLock=查询 NumLock 状态; isKeyPressed=查询按键是否按下; isMouseButtonPressed=查询鼠标键是否按下; getPixelColor=取点颜色; getRelativePixelColor=相对取点颜色; getRegionImage=取区域图片; getRelativeRegionImage=相对取区域图片; ocrText=文字识别; ocrRelativeText=相对文字识别; …共 17 项 |
 | `leftKey` | 左值按键 | key | 是 | leftSource = command 且 leftCommand ∈ [isKeyPressed] |  |
 | `leftMbtn` | 左值鼠标键 | mouseButton | 是 | leftSource = command 且 leftCommand ∈ [isMouseButtonPressed] |  |
 | `leftCoordSource` | 取色坐标来源 | select | 是 | leftSource = command 且 leftCommand ∈ [getPixelColor, getRelativePixelColor] | literal=固定坐标; variable=变量 |
@@ -695,13 +728,16 @@
 | `leftPosition` | 返回位置 | select | 是 | leftSource = command 且 leftCommand ∈ [findImageLocation, findRelativeImageLocation] | topLeft=左上角坐标; center=中心坐标 |
 | `leftScriptId` | 要查询的脚本 | scriptSelect | 是 | leftSource = command 且 leftCommand = isScriptExists |  |
 | `leftProgramPath` | 程序路径或进程名 | programSelect | 是 | leftSource = command 且 leftCommand = isProgramRunning | 占位：选择当前打开的窗口程序，或输入程序路径 / 进程名 |
+| `leftMinValue` | 最小值（包含） | number | 是 | leftSource = command 且 leftCommand = randomNumber |  |
+| `leftMaxValue` | 最大值（包含） | number | 是 | leftSource = command 且 leftCommand = randomNumber |  |
+| `leftDecimals` | 小数位数（0 为整数，最多 10） | number（≥0） | 是 | leftSource = command 且 leftCommand = randomNumber |  |
 | `operator` | 比较方式 | select | 是 |  | ===等于(==); !==不等于(!=); ====等于(===); !===不等于(!==); colorEquals=颜色相等; colorNotEquals=颜色不等; colorSimilar=颜色相似; colorNotSimilar=颜色不似; imageEquals=图片相等; imageNotEquals=图片不等; imageSimilar=图片相似; imageNotSimilar=图片不似; …共 21 项 |
 | `tolerance` | 颜色容差 | number | 是 | operator ∈ [colorSimilar, colorNotSimilar] |  |
 | `imageThreshold` | 图片相似阈值（0-100） | number（≥0） | 是 | operator ∈ [imageSimilar, imageNotSimilar] |  |
 | `rightSource` | 右值来源 | select | 是 | operator ∉ [isTrue, isFalse] | literal=固定值; command=即时命令结果; variable=其它变量; lastResult=上一条命令结果 |
 | `rightLiteral` | 右值 | text | 是 | rightSource = literal 且 operator ∉ [isTrue, isFalse] |  |
 | `rightVariable` | 右值变量名 | variable | 是 | rightSource = variable 且 operator ∉ [isTrue, isFalse] | 格式：^[A-Za-z_\u3400-\u4dbf\u4e00-\u9fff][A-Za-z0-9_\u3400-\u4dbf\u4e00-\u9fff]*$ |
-| `rightCommand` | 右值查询命令 | select | 是 | rightSource = command 且 operator ∉ [isTrue, isFalse] | getMouseX=获取鼠标 X 坐标; getMouseY=获取鼠标 Y 坐标; getCapsLock=查询 CapsLock 状态; getNumLock=查询 NumLock 状态; isKeyPressed=查询按键是否按下; isMouseButtonPressed=查询鼠标键是否按下; getPixelColor=取点颜色; getRelativePixelColor=相对取点颜色; getRegionImage=取区域图片; getRelativeRegionImage=相对取区域图片; ocrText=文字识别; ocrRelativeText=相对文字识别; …共 16 项 |
+| `rightCommand` | 右值查询命令 | select | 是 | rightSource = command 且 operator ∉ [isTrue, isFalse] | getMouseX=获取鼠标 X 坐标; getMouseY=获取鼠标 Y 坐标; getCapsLock=查询 CapsLock 状态; getNumLock=查询 NumLock 状态; isKeyPressed=查询按键是否按下; isMouseButtonPressed=查询鼠标键是否按下; getPixelColor=取点颜色; getRelativePixelColor=相对取点颜色; getRegionImage=取区域图片; getRelativeRegionImage=相对取区域图片; ocrText=文字识别; ocrRelativeText=相对文字识别; …共 17 项 |
 | `rightKey` | 右值按键 | key | 是 | rightSource = command 且 rightCommand ∈ [isKeyPressed] 且 operator ∉ [isTrue, isFalse] |  |
 | `rightMbtn` | 右值鼠标键 | mouseButton | 是 | rightSource = command 且 rightCommand ∈ [isMouseButtonPressed] 且 operator ∉ [isTrue, isFalse] |  |
 | `rightCoordSource` | 取色坐标来源 | select | 是 | rightSource = command 且 rightCommand ∈ [getPixelColor, getRelativePixelColor] 且 operator ∉ [isTrue, isFalse] | literal=固定坐标; variable=变量 |
@@ -722,6 +758,9 @@
 | `rightPosition` | 返回位置 | select | 是 | rightSource = command 且 rightCommand ∈ [findImageLocation, findRelativeImageLocation] 且 operator ∉ [isTrue, isFalse] | topLeft=左上角坐标; center=中心坐标 |
 | `rightScriptId` | 要查询的脚本 | scriptSelect | 是 | rightSource = command 且 operator ∉ [isTrue, isFalse] 且 rightCommand = isScriptExists |  |
 | `rightProgramPath` | 程序路径或进程名 | programSelect | 是 | rightSource = command 且 operator ∉ [isTrue, isFalse] 且 rightCommand = isProgramRunning | 占位：选择当前打开的窗口程序，或输入程序路径 / 进程名 |
+| `rightMinValue` | 最小值（包含） | number | 是 | rightSource = command 且 operator ∉ [isTrue, isFalse] 且 rightCommand = randomNumber |  |
+| `rightMaxValue` | 最大值（包含） | number | 是 | rightSource = command 且 operator ∉ [isTrue, isFalse] 且 rightCommand = randomNumber |  |
+| `rightDecimals` | 小数位数（0 为整数，最多 10） | number（≥0） | 是 | rightSource = command 且 operator ∉ [isTrue, isFalse] 且 rightCommand = randomNumber |  |
 | `loopLastResultWarning` |  | warning |  |  |  |
 | `loopWaitMinMs` | 每次循环等待最短时间（毫秒） | number（≥0） | 是 |  |  |
 | `loopWaitMaxMs` | 每次循环等待最长时间（毫秒） | number（≥0） | 是 |  |  |
@@ -753,14 +792,14 @@
 
 return：普通脚本立即结束整个脚本，跳过剩余命令与剩余循环；函数脚本结束本次调用并把返回值交给调用方（调用命令的结果即该值，写入调用方的上一条命令结果）；不选择返回值时返回空值。函数脚本被直接启动测试时等同于普通脚本立即结束。
 
-默认参数：`{"source":"none","literal":"","variable":"","command":"getMouseX","key":65,"mbtn":1,"coordSource":"literal","coordX":"","coordY":"","coordVariable":"","regionSource":"region","regionObject":"","regionX1":"","regionY1":"","regionX2":"","regionY2":"","regionVariable":"","imageSource":"literal","image":"","imageVariable":"","threshold":85,"position":"topLeft","windowName":"","scriptId":"","programPath":""}`
+默认参数：`{"source":"none","literal":"","variable":"","command":"getMouseX","key":65,"mbtn":1,"coordSource":"literal","coordX":"","coordY":"","coordVariable":"","regionSource":"region","regionObject":"","regionX1":"","regionY1":"","regionX2":"","regionY2":"","regionVariable":"","imageSource":"literal","image":"","imageVariable":"","threshold":85,"position":"topLeft","windowName":"","scriptId":"","programPath":"","minValue":0,"maxValue":10,"decimals":0}`
 
 | 字段 | 标签 | 类型 | 必填 | 可见条件 | 选项 / 说明 |
 | --- | --- | --- | --- | --- | --- |
 | `source` | 返回值来源 | select | 是 |  | none=不返回（空值）; literal=固定值; command=即时命令结果; variable=其它变量; lastResult=上一条命令结果 |
 | `literal` | 返回值 | text | 是 | source = literal | 占位：支持 123、true、false 或普通文本 |
 | `variable` | 返回值变量名 | variable | 是 | source = variable | 占位：搜索或选择变量名；格式：^[A-Za-z_\u3400-\u4dbf\u4e00-\u9fff][A-Za-z0-9_\u3400-\u4dbf\u4e00-\u9fff]*$ |
-| `command` | 返回值即时查询命令 | select | 是 | source = command | getMouseX=获取鼠标 X 坐标; getMouseY=获取鼠标 Y 坐标; getCapsLock=查询 CapsLock 状态; getNumLock=查询 NumLock 状态; isKeyPressed=查询按键是否按下; isMouseButtonPressed=查询鼠标键是否按下; getPixelColor=取点颜色; getRelativePixelColor=相对取点颜色; getRegionImage=取区域图片; getRelativeRegionImage=相对取区域图片; ocrText=文字识别; ocrRelativeText=相对文字识别; …共 17 项 |
+| `command` | 返回值即时查询命令 | select | 是 | source = command | getMouseX=获取鼠标 X 坐标; getMouseY=获取鼠标 Y 坐标; getCapsLock=查询 CapsLock 状态; getNumLock=查询 NumLock 状态; isKeyPressed=查询按键是否按下; isMouseButtonPressed=查询鼠标键是否按下; getPixelColor=取点颜色; getRelativePixelColor=相对取点颜色; getRegionImage=取区域图片; getRelativeRegionImage=相对取区域图片; ocrText=文字识别; ocrRelativeText=相对文字识别; …共 18 项 |
 | `key` | 查询按键 | key | 是 | source = command 且 command ∈ [isKeyPressed] |  |
 | `mbtn` | 查询鼠标键 | mouseButton | 是 | source = command 且 command ∈ [isMouseButtonPressed] |  |
 | `coordSource` | 取色坐标来源 | select | 是 | source = command 且 command ∈ [getPixelColor, getRelativePixelColor] | literal=固定坐标; variable=变量 |
@@ -782,6 +821,9 @@ return：普通脚本立即结束整个脚本，跳过剩余命令与剩余循�
 | `windowName` | 目标窗口 | windowSelect | 是 | source = command 且 command = getWindowBase |  |
 | `scriptId` | 要查询的脚本 | scriptSelect | 是 | source = command 且 command = isScriptExists |  |
 | `programPath` | 程序路径或进程名 | programSelect | 是 | source = command 且 command = isProgramRunning | 占位：选择当前打开的窗口程序，或输入程序路径 / 进程名 |
+| `minValue` | 最小值（包含） | number | 是 | source = command 且 command = randomNumber |  |
+| `maxValue` | 最大值（包含） | number | 是 | source = command 且 command = randomNumber |  |
+| `decimals` | 小数位数（0 为整数，最多 10） | number（≥0） | 是 | source = command 且 command = randomNumber |  |
 
 ### `comment` — 注释
 

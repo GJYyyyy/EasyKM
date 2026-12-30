@@ -34,6 +34,7 @@ const COMMAND_ICONS = {
   mouseWheel: 'mouse-wheel',
 
   wait: 'wait',
+  randomNumber: 'random',
   isKeyPressed: 'search',
   isMouseButtonPressed: 'search',
   getMouseX: 'search',

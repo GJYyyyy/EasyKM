@@ -75,6 +75,15 @@ export function applyConditionDefaults(node) {
       node.imageThreshold = 85
     }
   }
+  // 随机数作为即时查询时补齐默认范围 0~10、整数（0 位小数），兼容未保存这些字段的旧条件。
+  for (const side of ['left', 'right', 'expression']) {
+    if (node[`${side}Command`] !== 'randomNumber') continue
+    const defaults = { MinValue: 0, MaxValue: 10, Decimals: 0 }
+    for (const [suffix, value] of Object.entries(defaults)) {
+      const key = `${side}${suffix}`
+      if (node[key] === undefined || node[key] === null || node[key] === '') node[key] = value
+    }
+  }
 }
 
 // 将脚本参数转换为可编辑的条件树（兼容旧版扁平字段）；返回新对象，不修改原始参数。

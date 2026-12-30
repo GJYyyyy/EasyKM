@@ -32,6 +32,8 @@ const SCRIPT_DEFAULT_NATIVE_PARAMS = [
 const VALID_SCRIPTS = new Set(['spamMouseClick', 'spamKeyPress']);
 const crypto = require('node:crypto');
 const { isImageObject, parseImageValue } = require('./imageObject');
+const { generateRandomNumber } = require('./randomNumber');
+const commandCatalog = require('./commandCatalog.generated.json');
 const IMAGE_CONDITION_OPERATORS = new Set(['imageEquals', 'imageNotEquals', 'imageSimilar', 'imageNotSimilar']);
 
 // [min, max] 闭区间随机整数（加密强随机源）。
@@ -967,54 +969,17 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
     }
 
     // condition 里允许直接运行的命令必须无副作用，否则判断会弹窗、移动鼠标或写入状态。
+    // 白名单与参数转发均来自命令目录生成的 schema，避免新增查询命令时多处手抄遗漏。
     const CONDITION_QUERY_TYPES = new Set([
-        'getMouseX', 'getMouseY', 'getCapsLock', 'getNumLock',
-        'isKeyPressed', 'isMouseButtonPressed', 'getPixelColor', 'getRelativePixelColor',
-        'getRegionImage', 'getRelativeRegionImage', 'ocrText', 'ocrRelativeText',
-        'findImageLocation', 'findRelativeImageLocation',
-        // getWindowBase 只用于「设置变量」的即时查询命令（会按需还原最小化窗口）。
-        'getWindowBase',
-        'isScriptExists',
-        'isProgramRunning',
+        ...(commandCatalog.conditionQueryTypes || []),
+        ...(commandCatalog.valueOnlyQueryTypes || []),
     ]);
 
     async function executeQueryCommand(type, params, signal, context) {
         if (!CONDITION_QUERY_TYPES.has(type)) return fail(`条件查询命令不合法: ${type || '空'}`);
         const queryParams = {};
-        if (type === 'isKeyPressed') queryParams.key = params.key;
-        if (type === 'isMouseButtonPressed') queryParams.mbtn = params.mbtn;
-        if (type === 'isScriptExists') {
-            queryParams.scriptId = params.scriptId;
-            queryParams.scriptName = params.scriptName;
-        }
-        if (type === 'isProgramRunning') queryParams.programPath = params.programPath;
-        if (type === 'getPixelColor' || type === 'getRelativePixelColor') {
-            queryParams.coordSource = params.coordSource;
-            queryParams.coordX = params.coordX;
-            queryParams.coordY = params.coordY;
-            queryParams.coordVariable = params.coordVariable;
-        }
-        if (type === 'getRegionImage' || type === 'getRelativeRegionImage'
-            || type === 'ocrText' || type === 'ocrRelativeText'
-            || type === 'findImageLocation' || type === 'findRelativeImageLocation') {
-            queryParams.regionSource = params.regionSource;
-            queryParams.regionObject = params.regionObject;
-            queryParams.regionX1 = params.regionX1;
-            queryParams.regionY1 = params.regionY1;
-            queryParams.regionX2 = params.regionX2;
-            queryParams.regionY2 = params.regionY2;
-            queryParams.regionVariable = params.regionVariable;
-        }
-        if (type === 'findImageLocation' || type === 'findRelativeImageLocation') {
-            queryParams.imageSource = params.imageSource;
-            queryParams.image = params.image;
-            queryParams.imageVariable = params.imageVariable;
-            queryParams.threshold = params.threshold;
-            queryParams.position = params.position;
-        }
-        if (type === 'getWindowBase') {
-            queryParams.windowName = params.windowName;
-            queryParams.windowProcess = params.windowProcess;
+        for (const key of (commandCatalog.queryCommandParamKeys?.[type] || [])) {
+            queryParams[key] = params[key];
         }
         // 直接调用 executeCommand，不写 lastResult，保持查询为纯读取。
         return await executeCommand({ type, params: queryParams }, signal, context);
@@ -1057,6 +1022,9 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
                 scriptId: params[`${prefix}ScriptId`],
                 scriptName: params[`${prefix}ScriptName`],
                 programPath: params[`${prefix}ProgramPath`],
+                minValue: params[`${prefix}MinValue`],
+                maxValue: params[`${prefix}MaxValue`],
+                decimals: params[`${prefix}Decimals`],
             }, signal, context);
         }
         return fail(`未知${label}来源: ${source}`);
@@ -1592,6 +1560,11 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
                     if (!range.ok) return fail(range.error);
                     await waitMs(randomIntInclusive(range.minMs, range.maxMs), signal);
                     return ok(null);
+                }
+                case 'randomNumber': {
+                    const result = generateRandomNumber(p);
+                    if (!result.ok) return fail(result.error);
+                    return ok(result.value);
                 }
                 case 'isKeyPressed': {
                     const key = keyParams(p);

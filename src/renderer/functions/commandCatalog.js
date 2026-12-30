@@ -70,6 +70,7 @@ const moveCoordFields = [
     label: '坐标对象',
     type: 'text',
     coordObject: true,
+    showLiteralType: true,
     placeholder: '{"x": 100, "y": 200}',
     visibleWhenAll: [{ key: 'coordSource', value: 'object' }],
     required: true,
@@ -155,6 +156,7 @@ function regionFields(prefix, gate) {
       label: '区域对象',
       type: 'text',
       regionObject: true,
+      showLiteralType: true,
       placeholder: '{"x1": 100, "y1": 200, "x2": 299, "y2": 259}',
       visibleWhenAll: [...gate, { key: sourceKey, in: ['region', undefined] }],
       required: true,
@@ -270,8 +272,11 @@ function imageQueryFields(prefix, gate) {
   return [...imageChoiceFields(prefix, gate), ...imageThresholdFields(prefix, gate)]
 }
 
-// condition 只允许调用无副作用查询命令，避免判断时弹窗或移动鼠标。
-const conditionQueryOptions = [
+// ── 即时查询命令的唯一数据源 ─────────────────────────────
+// 条件左/右/表达式的「即时命令结果」、设置变量/参数/返回的「即时命令结果」、
+// 执行器白名单与参数转发、摘要标签，全部由这里派生并由 export-command-schema.mjs 强制校验。
+// 新增可用于条件判断的查询命令时，只需在这里登记并补齐 QUERY_COMMAND_PARAM_KEYS 与摘要分支。
+export const QUERY_COMMAND_OPTIONS = [
   { value: 'getMouseX', label: '获取鼠标 X 坐标' },
   { value: 'getMouseY', label: '获取鼠标 Y 坐标' },
   { value: 'getCapsLock', label: '查询 CapsLock 状态' },
@@ -288,12 +293,36 @@ const conditionQueryOptions = [
   { value: 'findRelativeImageLocation', label: '相对搜索图片位置' },
   { value: 'isScriptExists', label: '查询脚本是否存在' },
   { value: 'isProgramRunning', label: '查询程序是否已启动' },
+  { value: 'randomNumber', label: '随机数' },
 ]
-// 设置变量的「即时查询命令」额外允许获取窗口基点（会按需还原最小化窗口，不放进条件纯查询列表）。
-const valueCommandOptions = [
-  ...conditionQueryOptions,
+// 仅「设置变量/参数/返回」允许的即时查询：会按需还原最小化窗口，不放进条件纯查询列表。
+export const VALUE_ONLY_QUERY_OPTIONS = [
   { value: 'getWindowBase', label: '获取窗口基点' },
 ]
+const conditionQueryOptions = QUERY_COMMAND_OPTIONS
+const valueCommandOptions = [...QUERY_COMMAND_OPTIONS, ...VALUE_ONLY_QUERY_OPTIONS]
+
+// 即时查询执行时从外层参数中提取并透传给命令执行的字段；执行器直接按此表转发，不再手写分支。
+export const QUERY_COMMAND_PARAM_KEYS = {
+  getMouseX: [],
+  getMouseY: [],
+  getCapsLock: [],
+  getNumLock: [],
+  isKeyPressed: ['key'],
+  isMouseButtonPressed: ['mbtn'],
+  isScriptExists: ['scriptId', 'scriptName'],
+  isProgramRunning: ['programPath'],
+  getPixelColor: ['coordSource', 'coordX', 'coordY', 'coordVariable'],
+  getRelativePixelColor: ['coordSource', 'coordX', 'coordY', 'coordVariable'],
+  getRegionImage: ['regionSource', 'regionObject', 'regionX1', 'regionY1', 'regionX2', 'regionY2', 'regionVariable'],
+  getRelativeRegionImage: ['regionSource', 'regionObject', 'regionX1', 'regionY1', 'regionX2', 'regionY2', 'regionVariable'],
+  ocrText: ['regionSource', 'regionObject', 'regionX1', 'regionY1', 'regionX2', 'regionY2', 'regionVariable'],
+  ocrRelativeText: ['regionSource', 'regionObject', 'regionX1', 'regionY1', 'regionX2', 'regionY2', 'regionVariable'],
+  findImageLocation: ['regionSource', 'regionObject', 'regionX1', 'regionY1', 'regionX2', 'regionY2', 'regionVariable', 'imageSource', 'image', 'imageVariable', 'threshold', 'position'],
+  findRelativeImageLocation: ['regionSource', 'regionObject', 'regionX1', 'regionY1', 'regionX2', 'regionY2', 'regionVariable', 'imageSource', 'image', 'imageVariable', 'threshold', 'position'],
+  randomNumber: ['minValue', 'maxValue', 'decimals'],
+  getWindowBase: ['windowName', 'windowProcess'],
+}
 
 // 「查询脚本是否存在」的脚本选择字段：无 prefix => scriptId；left/right/expression => leftScriptId 等。
 // 弹窗保存时会同步写入同级 scriptName（仅用于摘要与报错文案），运行时以 scriptId 为准。
@@ -322,6 +351,19 @@ function programQueryFields(prefix, gate) {
       visibleWhenAll: [...gate, { key: k('Command'), value: 'isProgramRunning' }],
       required: true,
     },
+  ]
+}
+
+// 随机数作为即时查询时的范围/小数位字段；prefix 为空用于设置变量/参数/返回，
+// left/right/expression 用于条件与 switch，字段名带前缀以与执行器 operandValue 映射一致。
+function randomNumberQueryFields(prefix, gate) {
+  const pf = (name) => prefix ? `${prefix}${name.charAt(0).toUpperCase()}${name.slice(1)}` : name
+  const commandKey = prefix ? `${prefix}Command` : 'command'
+  const visibleWhenAll = [...gate, { key: commandKey, value: 'randomNumber' }]
+  return [
+    { key: pf('minValue'), label: '最小值（包含）', type: 'number', visibleWhenAll, required: true },
+    { key: pf('maxValue'), label: '最大值（包含）', type: 'number', visibleWhenAll, required: true },
+    { key: pf('decimals'), label: '小数位数（0 为整数，最多 10）', type: 'number', min: 0, max: 10, precision: 0, visibleWhenAll, required: true },
   ]
 }
 
@@ -385,6 +427,7 @@ function valueSourceFields({
     { ...windowSelectField, visibleWhenAll: [{ key: 'source', value: 'command' }, { key: 'command', value: 'getWindowBase' }] },
     ...scriptQueryFields('', [{ key: 'source', value: 'command' }]),
     ...programQueryFields('', [{ key: 'source', value: 'command' }]),
+    ...randomNumberQueryFields('', [{ key: 'source', value: 'command' }]),
   ]
 }
 const conditionOperatorOptions = [
@@ -417,7 +460,7 @@ function buildConditionFields(isLoop) {
   const tagColumn = (fields, column) => fields.map((field) => ({ ...field, column }))
   const baseLeftFields = [
     { key: 'leftSource', label: '左值来源', type: 'select', options: valueSourceOptions, required: true },
-    { key: 'leftLiteral', label: '左值', type: 'text', visibleWhenAll: [{ key: 'leftSource', value: 'literal' }], required: true },
+    { key: 'leftLiteral', label: '左值', type: 'text', showLiteralType: true, visibleWhenAll: [{ key: 'leftSource', value: 'literal' }], required: true },
     {
       key: 'leftVariable',
       label: '左值变量名',
@@ -454,6 +497,7 @@ function buildConditionFields(isLoop) {
     ...imageQueryFields('left', [{ key: 'leftSource', value: 'command' }, { key: 'leftCommand', in: FIND_IMAGE_QUERY_COMMAND_VALUES }]),
     ...scriptQueryFields('left', [{ key: 'leftSource', value: 'command' }]),
     ...programQueryFields('left', [{ key: 'leftSource', value: 'command' }]),
+    ...randomNumberQueryFields('left', [{ key: 'leftSource', value: 'command' }]),
   ]
   const leftFields = baseLeftFields
   const operatorFields = [
@@ -482,6 +526,7 @@ function buildConditionFields(isLoop) {
       key: 'rightLiteral',
       label: '右值',
       type: 'text',
+      showLiteralType: true,
       visibleWhenAll: [{ key: 'rightSource', value: 'literal' }, noUnaryOperator],
       required: true,
     },
@@ -521,6 +566,7 @@ function buildConditionFields(isLoop) {
     ...imageQueryFields('right', [{ key: 'rightSource', value: 'command' }, { key: 'rightCommand', in: FIND_IMAGE_QUERY_COMMAND_VALUES }, noUnaryOperator]),
     ...scriptQueryFields('right', [{ key: 'rightSource', value: 'command' }, noUnaryOperator]),
     ...programQueryFields('right', [{ key: 'rightSource', value: 'command' }, noUnaryOperator]),
+    ...randomNumberQueryFields('right', [{ key: 'rightSource', value: 'command' }, noUnaryOperator]),
   ]
   const rightFields = baseRightFields
   return [
@@ -553,7 +599,7 @@ const loopWaitFields = [
 // 字段名统一用 expression 前缀，与执行器 operandValue(p, 'expression', ...) 对应。
 const expressionFields = [
   { key: 'expressionSource', label: '匹配值来源', type: 'select', options: valueSourceOptions, required: true },
-  { key: 'expressionLiteral', label: '匹配值', type: 'text', visibleWhenAll: [{ key: 'expressionSource', value: 'literal' }], required: true },
+  { key: 'expressionLiteral', label: '匹配值', type: 'text', showLiteralType: true, visibleWhenAll: [{ key: 'expressionSource', value: 'literal' }], required: true },
   {
     key: 'expressionVariable',
     label: '匹配值变量名',
@@ -590,6 +636,7 @@ const expressionFields = [
   ...imageQueryFields('expression', [{ key: 'expressionSource', value: 'command' }, { key: 'expressionCommand', in: FIND_IMAGE_QUERY_COMMAND_VALUES }]),
   ...scriptQueryFields('expression', [{ key: 'expressionSource', value: 'command' }]),
   ...programQueryFields('expression', [{ key: 'expressionSource', value: 'command' }]),
+  ...randomNumberQueryFields('expression', [{ key: 'expressionSource', value: 'command' }]),
 ]
 
 // 三个移动命令共用一个插入入口和参数弹窗，但保存时仍使用各自的 AST 类型。
@@ -911,6 +958,16 @@ export const COMMAND_GROUPS = [
         }),
       },
       {
+        type: 'randomNumber',
+        label: '随机数',
+        hint: '在最小值与最大值之间（含两端）均匀随机生成一个数值，结果写入上一条命令结果，每次执行重新取值。小数位数 0 表示返回整数；大于 0 时按 10 的幂缩放成整数刻度后取随机整数再还原为小数，避免浮点误差（例如小数位数为 1 时返回的 0.3 与条件里输入的固定值 0.3 用 == 或 === 比较都相等）。可先用「设置变量」（来源选上一条命令结果）保存该值，再在判断 / switch 等分支命令里比较，实现随机分支；最小值必须不大于最大值，若指定小数位数后在范围内没有任何可用数值（例如 0.11~0.19 且小数位数为 1）会报错中止。',
+        fields: [
+          { key: 'minValue', label: '最小值（包含）', type: 'number', required: true },
+          { key: 'maxValue', label: '最大值（包含）', type: 'number', required: true },
+          { key: 'decimals', label: '小数位数（0 为整数，最多 10）', type: 'number', min: 0, max: 10, precision: 0, required: true },
+        ],
+      },
+      {
         type: 'isScriptExists',
         label: '查询脚本是否存在',
         hint: '按所选脚本查询它当前是否仍存在于脚本列表中（结果为 true / false）。脚本按 ID 匹配：脚本被删除后返回 false，改名不影响结果。可在条件、switch 匹配值以及「设置变量 / 返回」的即时查询命令中使用。',
@@ -1041,6 +1098,11 @@ export function getCommandDefinition(type) {
 // 普通数字/文本字段默认留空，避免新打开的参数弹窗出现“回填数据”（需要默认值的命令在 defaultParams 中显式设置）。
 export function defaultFieldValue(field) {
   if (!field) return undefined
+  // 随机数命令及条件/变量即时查询里的随机数字段：与命令默认范围 0~10、整数（0 位小数）保持一致。
+  const randomMatch = /^(?:(?:left|right|expression))?([Mm]inValue|[Mm]axValue|[Dd]ecimals)$/.exec(field.key || '')
+  if (randomMatch) {
+    return ({ minValue: 0, maxValue: 10, decimals: 0 })[randomMatch[1].charAt(0).toLowerCase() + randomMatch[1].slice(1)]
+  }
   if (field.key === 'tolerance') return 10 // 颜色相似默认容差
   // 图片相似阈值与「搜索图片位置」的相似度阈值统一默认 85。
   if (field.key === 'threshold' || field.key === 'imageThreshold' || /^(left|right|expression)Threshold$/.test(field.key)) return 85
@@ -1091,6 +1153,11 @@ export function defaultParams(type) {
   if (type === 'wait') {
     params.minMs = 500
     params.maxMs = 3000
+  }
+  if (type === 'randomNumber') {
+    params.minValue = 0
+    params.maxValue = 10
+    params.decimals = 0
   }
   if (type === 'setRandomLongRest') {
     params.triggerMode = 'time'
@@ -1155,6 +1222,11 @@ const imageValue = (value, max = 46) => {
 }
 const literalValue = (value, max = 24) => imageValue(value, Math.max(max, 46)) || v(shortText(value, max))
 const concat = (...groups) => groups.flat()
+// 多字段命令摘要的可选换行点：单行展示时该片段是字段间的空格，换行时改为 <br>。
+// text 带上空格后，commandSummaryText 的完整摘要也自带字段分隔，不会粘连。
+const br = () => ({ text: ' ', kind: 'break' })
+const field = (label, ...valueSegs) => concat([t(`${label}: `)], valueSegs)
+const lines = (...groups) => groups.flatMap((group, index) => (index ? [br()] : []).concat(group))
 const textOf = (segments) => segments.map((s) => s.text).join('')
 
 // 脚本 ID → 当前名称的查表函数（由自定义脚本页注入），仅用于摘要展示与脚本重命名后的刷新型显示。
@@ -1224,7 +1296,7 @@ function regionSummarySegments(params, prefix = '') {
     const y2 = params[k('RegionY2')] ?? 0
     return [v(`(${x1},${y1})-(${x2},${y2})`)]
   }
-  return [t('区域 '), v(shortText(params[k('RegionObject')] || '{}', 46))]
+  return [v(shortText(params[k('RegionObject')] || '{}', 46))]
 }
 
 function imagePositionLabel(position) {
@@ -1257,16 +1329,23 @@ function queryCommandSegments(type, params = {}, prefix = '') {
   if (type === 'getPixelColor' || type === 'getRelativePixelColor') return [t(`${base} `), ...pixelCoordSegments(params, prefix)]
   if (type === 'getRegionImage' || type === 'getRelativeRegionImage'
     || type === 'ocrText' || type === 'ocrRelativeText') {
-    return concat([t(`${base} `)], regionSummarySegments(params, prefix))
+    return lines([t(base)], field(prefix ? '区域' : (type === 'getRelativeRegionImage' || type === 'ocrRelativeText' ? '窗口内区域' : '区域'), ...regionSummarySegments(params, prefix)))
   }
   if (type === 'findImageLocation' || type === 'findRelativeImageLocation') {
     const k = (name) => prefix ? `${prefix}${name}` : name.charAt(0).toLowerCase() + name.slice(1)
-    return concat(
-      [t(`${base} `), ...imageParamSegments(params, prefix)], [t(' 区域 ')], regionSummarySegments(params, prefix),
-      [t('，返回 '), v(imagePositionLabel(params[k('Position')])), t('，阈值 '), v(params[k('Threshold')] ?? 85)]
+    return lines(
+      field(base, ...imageParamSegments(params, prefix)),
+      field('搜索区域', ...regionSummarySegments(params, prefix)),
+      field('返回坐标类型', v(imagePositionLabel(params[k('Position')]))),
+      field('阈值', v(params[k('Threshold')] ?? 85))
     )
   }
   if (type === 'getWindowBase') return [t(`${base} `), v(shortText(params.windowName || '?'))]
+  if (type === 'randomNumber') {
+    const k = (name) => prefix ? `${prefix}${name.charAt(0).toUpperCase()}${name.slice(1)}` : name
+    const decimals = Number(params[k('decimals')]) || 0
+    return [t('随机数 '), v(`${params[k('minValue')] ?? 0}~${params[k('maxValue')] ?? 10}`), t(decimals > 0 ? `（${decimals} 位小数）` : '（整数）')]
+  }
   if (type === 'isScriptExists') {
     // 空 prefix 时字段名是 scriptId/scriptName，带 prefix 时是 leftScriptId 等。
     const k = (name) => prefix ? `${prefix}${name}` : name.charAt(0).toLowerCase() + name.slice(1)
@@ -1370,30 +1449,34 @@ export function commandSummarySegments(command) {
     case 'mouseUp': return [t('释放鼠标'), v(mouseButtonName(p.mbtn))]
     case 'isMouseButtonPressed': return [t('查询鼠标'), v(mouseButtonName(p.mbtn)), t(' 是否按下')]
     case 'releaseAllMouseButtons': return [t('释放所有鼠标键')]
-    case 'moveMouseTo': return concat([t('移动鼠标到 ')], moveCoordSegments(p))
-    case 'moveMouseRelative': return concat([t('相对鼠标移动鼠标 ')], moveCoordSegments(p))
-    case 'moveMouseRelativeToBase': return concat([t('相对基点移动鼠标 窗口内坐标 ')], moveCoordSegments(p))
+    case 'moveMouseTo': return lines([t('移动鼠标到')], field('坐标', ...moveCoordSegments(p)))
+    case 'moveMouseRelative': return lines([t('相对鼠标移动鼠标')], field('坐标', ...moveCoordSegments(p)))
+    case 'moveMouseRelativeToBase': return lines([t('相对基点移动鼠标')], field('窗口内坐标', ...moveCoordSegments(p)))
     case 'getMouseX': return [t('获取鼠标 X 坐标')]
     case 'getMouseY': return [t('获取鼠标 Y 坐标')]
     case 'getWindowBase': return [t('获取窗口基点 '), v(shortText(p.windowName || '?'))]
-    case 'setBaseCoord': return concat([t('设置窗口基点 ')], moveCoordSegments(p))
+    case 'setBaseCoord': return lines([t('设置窗口基点')], field('窗口内坐标', ...moveCoordSegments(p)))
     case 'setMouseJitter': return [t('设置鼠标落点偏移 半径 '), v(p.radius ?? 0), t(' 像素')]
-    case 'getPixelColor': return concat([t('取点颜色 ')], pixelCoordSegments(p, ''))
-    case 'getRelativePixelColor': return concat([t('相对取点颜色 ')], pixelCoordSegments(p, ''))
-    case 'getRegionImage': return concat([t('取区域图片 ')], regionSummarySegments(p))
-    case 'getRelativeRegionImage': return concat([t('相对取区域图片（窗口内区域） ')], regionSummarySegments(p))
-    case 'ocrText': return concat([t('文字识别 ')], regionSummarySegments(p))
-    case 'ocrRelativeText': return concat([t('相对文字识别（窗口内区域） ')], regionSummarySegments(p))
+    case 'getPixelColor': return lines([t('取点颜色')], field('坐标', ...pixelCoordSegments(p, '')))
+    case 'getRelativePixelColor': return lines([t('相对取点颜色')], field('窗口内坐标', ...pixelCoordSegments(p, '')))
+    case 'getRegionImage': return lines([t('取区域图片')], field('区域', ...regionSummarySegments(p)))
+    case 'getRelativeRegionImage': return lines([t('相对取区域图片（窗口内区域）')], field('窗口内区域', ...regionSummarySegments(p)))
+    case 'ocrText': return lines([t('文字识别')], field('区域', ...regionSummarySegments(p)))
+    case 'ocrRelativeText': return lines([t('相对文字识别（窗口内区域）')], field('窗口内区域', ...regionSummarySegments(p)))
     case 'findImageLocation': {
-      return concat(
-        [t('搜索图片 '), ...imageParamSegments(p)], [t(' 区域 ')], regionSummarySegments(p),
-        [t('，返回 '), v(imagePositionLabel(p.position)), t('，阈值 '), v(p.threshold ?? 85)]
+      return lines(
+        field('搜索图片', ...imageParamSegments(p)),
+        field('搜索区域', ...regionSummarySegments(p)),
+        field('返回坐标类型', v(imagePositionLabel(p.position))),
+        field('阈值', v(p.threshold ?? 85))
       )
     }
     case 'findRelativeImageLocation': {
-      return concat(
-        [t('相对搜索图片（窗口内区域） '), ...imageParamSegments(p)], [t(' 区域 ')], regionSummarySegments(p),
-        [t('，返回 '), v(imagePositionLabel(p.position)), t('，阈值 '), v(p.threshold ?? 85)]
+      return lines(
+        field('相对搜索图片', ...imageParamSegments(p)),
+        field('搜索区域（窗口内区域）', ...regionSummarySegments(p)),
+        field('返回坐标类型', v(imagePositionLabel(p.position))),
+        field('阈值', v(p.threshold ?? 85))
       )
     }
     case 'mouseWheel': return [t('滚轮'), v(Number(p.z) < 0 ? '向下' : '向上'), t(' '), v(Math.abs(Number(p.z) || 0)), t(' 格')]
@@ -1402,6 +1485,11 @@ export function commandSummarySegments(command) {
       const max = p.maxMs ?? p.durationMs ?? 0
       if (Number(min) === Number(max)) return [t('等待 '), v(min), t(' 毫秒')]
       return [t('等待随机 '), v(`${min}~${max}`), t(' 毫秒')]
+    }
+    case 'randomNumber': {
+      const decimals = Number(p.decimals) || 0
+      const range = `${p.minValue ?? 0}~${p.maxValue ?? 10}`
+      return [t('随机数 '), v(range), t(decimals > 0 ? `（${decimals} 位小数）` : '（整数）')]
     }
     case 'setRandomLongRest': {
       const mode = p.triggerMode === 'commands'

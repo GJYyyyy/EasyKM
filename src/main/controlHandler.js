@@ -321,7 +321,7 @@ function createControlHandler(deps) {
                     return { ...result, recording: runtime().recording };
                 }
                 case 'recording.stop': {
-                    const result = await deps.stopRecordingFlow();
+                    const result = await deps.stopRecordingFlow({ autoCreate: true });
                     return { ...result, recording: runtime().recording };
                 }
                 case 'recording.status':
