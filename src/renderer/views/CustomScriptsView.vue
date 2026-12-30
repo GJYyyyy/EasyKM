@@ -72,7 +72,10 @@ let unsubRecordingStarted = null
 let unsubRecordingFinished = null
 let unsubScriptsDirChanged = null
 let unsubScriptsChanged = null
+let unsubScriptsExternalChanged = null
 let unsubSelectionChanged = null
+// 已提示过损坏的脚本（id -> 损坏版本签名），避免列表重复加载时反复弹错。
+const brokenNoticeKeys = new Map()
 const editingCommand = ref(null)
 const editingExisting = ref(false)
 const saveStatus = ref('')
@@ -123,6 +126,8 @@ const COMMAND_CASCADER_OPTIONS = buildCommandCascaderOptions()
 
 const selected = computed(() => records.value.find((record) => recordKey(record) === selectedKey.value) || null)
 const selectedIsFunction = computed(() => isFunctionScript(selected.value))
+const selectedBroken = computed(() => !!selected.value?.broken)
+const exportableRecords = computed(() => records.value.filter((record) => !record.broken))
 
 function isFunctionScript(record) {
   return record?.settings?.scriptType === 'function'
@@ -130,10 +135,33 @@ function isFunctionScript(record) {
 
 // 列表与摘要中区分普通脚本 / 函数脚本：函数脚本名称显示为灰色。
 function scriptTooltip(record) {
+  if (record.broken) {
+    return `脚本文件已损坏${record.brokenError ? `（${record.brokenError}）` : ''}，请修复或删除该 JSON 文件`
+  }
   if (isFunctionScript(record)) {
     return `函数脚本 · ${record.commands.length} 条命令 · 可被其它脚本调用或直接启动测试`
   }
   return `${record.commands.length} 条命令 · 循环 ${record.settings.loopCount === 0 ? '无限' : record.settings.loopCount} 次`
+}
+
+function brokenNoticeKey(record) {
+  return `${record.updatedAt || 0}:${record.brokenError || ''}`
+}
+
+function notifyBrokenRecord(record, force = false) {
+  if (!record || !record.broken) return
+  const key = brokenNoticeKey(record)
+  if (!force && brokenNoticeKeys.get(record.id) === key) return
+  brokenNoticeKeys.set(record.id, key)
+  message.error({
+    content: `脚本文件已损坏：${record.name || record.id}`,
+    key: `script-file-broken-${record.id}`,
+    duration: 5,
+  })
+}
+
+function clearBrokenNotice(id) {
+  brokenNoticeKeys.delete(id)
 }
 
 // 统计其它脚本中对该脚本的引用（调用函数脚本、查询脚本是否存在等 ScriptId 参数）。
@@ -167,16 +195,16 @@ function countScriptReferences(targetId) {
 }
 const running = computed(() => !!scriptRunning.value)
 const selectedSaving = computed(() => !!selectedKey.value && savingKeys.has(selectedKey.value))
-const editingDisabled = computed(() => running.value || selectedSaving.value)
+const editingDisabled = computed(() => running.value || selectedSaving.value || selectedBroken.value)
 const commandViewMode = computed(() => settingsInfo.settings?.commandViewMode || 'normal')
-const canStart = computed(() => !!selected.value?.commands.length && !running.value)
-const importDisabled = computed(() => editingDisabled.value || ioBusy.value)
-const exportDisabled = computed(() => !records.value.length || ioBusy.value)
+const canStart = computed(() => !!selected.value?.commands.length && !selectedBroken.value && !running.value)
+const importDisabled = computed(() => running.value || selectedSaving.value || ioBusy.value)
+const exportDisabled = computed(() => !exportableRecords.value.length || ioBusy.value)
 const exportAllChecked = computed(
-  () => records.value.length > 0 && exportDialog.selectedIds.length === records.value.length
+  () => exportableRecords.value.length > 0 && exportDialog.selectedIds.length === exportableRecords.value.length
 )
 const exportIndeterminate = computed(
-  () => exportDialog.selectedIds.length > 0 && exportDialog.selectedIds.length < records.value.length
+  () => exportDialog.selectedIds.length > 0 && exportDialog.selectedIds.length < exportableRecords.value.length
 )
 const canUndo = computed(() => !!selected.value && !editingDisabled.value && undoStack.value.length > 0)
 const canRedo = computed(() => !!selected.value && !editingDisabled.value && redoStack.value.length > 0)
@@ -382,6 +410,10 @@ async function loadRecords() {
     if (selectedKey.value && !records.value.some((record) => recordKey(record) === selectedKey.value)) {
       selectedKey.value = ''
     }
+    for (const record of records.value) {
+      if (record.broken) notifyBrokenRecord(record)
+      else clearBrokenNotice(record.id)
+    }
     resetHistory()
   } catch (err) {
     message.error(err.message || String(err))
@@ -390,8 +422,65 @@ async function loadRecords() {
   }
 }
 
+// 主进程检测到脚本目录 JSON 被外部修改/删除/损坏后推送变更，局部刷新列表与当前脚本。
+function applyExternalChanges(payload) {
+  const changes = Array.isArray(payload?.changes) ? payload.changes : []
+  if (!changes.length) return
+  let selectedTouched = false
+  for (const change of changes) {
+    const id = typeof change?.id === 'string' ? change.id : ''
+    if (!id) continue
+    if (change.type === 'removed') {
+      clearBrokenNotice(id)
+      if (records.value.some((record) => record.id === id)) {
+        records.value = records.value.filter((record) => record.id !== id)
+      }
+      if (selectedKey.value === id) {
+        selectedKey.value = ''
+        clearCommandSelection()
+        resetHistory()
+        saveStatus.value = ''
+        selectScript(null)
+      }
+      continue
+    }
+    const record = change.record
+    if (!record || record.id !== id) continue
+    const index = records.value.findIndex((item) => item.id === id)
+    const existing = index >= 0 ? records.value[index] : null
+    const nextRecord = { ...record }
+    // 文件被改坏后无法再从 JSON 读到原脚本名，保存界面已显示的名称避免列表退化成 ID。
+    if (nextRecord.broken && existing && !existing.broken && existing.name && existing.name !== existing.id) {
+      nextRecord.name = existing.name
+    }
+    if (index < 0) records.value.push(nextRecord)
+    else records.value.splice(index, 1, nextRecord)
+    sortRecords(records.value)
+    if (nextRecord.broken) {
+      notifyBrokenRecord(nextRecord)
+    } else {
+      clearBrokenNotice(id)
+    }
+    if (selectedKey.value === id) selectedTouched = true
+  }
+  if (selectedTouched) {
+    // 磁盘内容已变化：清空命令选中与撤销历史，界面直接显示最新命令。
+    clearCommandSelection()
+    resetHistory()
+    saveStatus.value = ''
+  }
+  if (selectedKey.value && !records.value.some((record) => recordKey(record) === selectedKey.value)) {
+    selectedKey.value = ''
+    selectScript(null)
+  }
+}
+
 async function chooseRecord(record) {
   if (running.value) return
+  if (record?.broken) {
+    notifyBrokenRecord(record, true)
+    return
+  }
   const key = recordKey(record)
   if (selectedKey.value === key) {
     await clearSelection()
@@ -498,9 +587,9 @@ async function importScriptPaths(paths) {
 }
 
 function openExportDialog() {
-  if (!records.value.length || ioBusy.value) return
+  if (!exportableRecords.value.length || ioBusy.value) return
   const current = selected.value
-  exportDialog.selectedIds = current ? [current.id] : []
+  exportDialog.selectedIds = current && !current.broken ? [current.id] : []
   exportDialog.busy = false
   exportDialog.visible = true
 }
@@ -512,6 +601,8 @@ function closeExportDialog() {
 
 function toggleExportItem(id, checked) {
   if (exportDialog.busy) return
+  const target = records.value.find((record) => record.id === id)
+  if (!target || target.broken) return
   const ids = exportDialog.selectedIds
   const exists = ids.includes(id)
   if (checked && !exists) exportDialog.selectedIds = [...ids, id]
@@ -520,12 +611,12 @@ function toggleExportItem(id, checked) {
 
 function toggleExportAll(checked) {
   if (exportDialog.busy) return
-  exportDialog.selectedIds = checked ? records.value.map((record) => record.id) : []
+  exportDialog.selectedIds = checked ? exportableRecords.value.map((record) => record.id) : []
 }
 
 async function confirmExportSelection() {
   if (exportDialog.busy || ioBusy.value) return
-  const ids = records.value
+  const ids = exportableRecords.value
     .filter((record) => exportDialog.selectedIds.includes(record.id))
     .map((record) => record.id)
   if (!ids.length) {
@@ -820,7 +911,8 @@ let deleteConfirmModal = null
 
 async function removeSelected() {
   const record = selected.value
-  if (!record || editingDisabled.value) return
+  // 损坏的脚本也允许删除（不能编辑但可移除坏文件）。
+  if (!record || running.value || selectedSaving.value) return
   if (deleteConfirmModal) {
     const previous = deleteConfirmModal
     deleteConfirmModal = null
@@ -1011,7 +1103,7 @@ watch(selectedKey, () => {
 watch(
   () => records.value.map((record) => record.id),
   (ids) => {
-    const valid = new Set(ids)
+    const valid = new Set(exportableRecords.value.map((record) => record.id))
     exportDialog.selectedIds = exportDialog.selectedIds.filter((id) => valid.has(id))
   }
 )
@@ -1084,6 +1176,10 @@ onMounted(async () => {
   unsubScriptsChanged = window.easykm.onScriptsChanged(() => {
     loadRecords()
   })
+  // 脚本目录 JSON 被外部手动修改/删除/改坏后实时刷新当前界面。
+  unsubScriptsExternalChanged = window.easykm.onScriptsExternalChanged((payload) => {
+    applyExternalChanges(payload)
+  })
   unsubSelectionChanged = window.easykm.onSelectionChanged((payload) => {
     const next = payload && payload.selected
     const nextKey = next && typeof next === 'object' && next.type === 'custom' ? next.id : ''
@@ -1104,6 +1200,7 @@ onUnmounted(() => {
   if (unsubRecordingFinished) unsubRecordingFinished()
   if (unsubScriptsDirChanged) unsubScriptsDirChanged()
   if (unsubScriptsChanged) unsubScriptsChanged()
+  if (unsubScriptsExternalChanged) unsubScriptsExternalChanged()
   if (unsubSelectionChanged) unsubSelectionChanged()
   window.easykm.setRecordingModalActive(false).catch(() => {})
   window.removeEventListener('resize', onWindowResize)
@@ -1153,7 +1250,7 @@ onUnmounted(() => {
             <template #renderItem="{ item }">
               <a-list-item
                 class="script-list-item"
-                :class="{ active: recordKey(item) === selectedKey }"
+                :class="{ active: recordKey(item) === selectedKey, broken: item.broken }"
                 :disabled="running"
                 @click="chooseRecord(item)"
               >
@@ -1162,7 +1259,8 @@ onUnmounted(() => {
                   placement="right"
                 >
                   <div class="script-name">
-                    <span class="name-text" :class="{ 'is-function': isFunctionScript(item) }">{{ item.name }}</span>
+                    <span class="name-text" :class="{ 'is-function': isFunctionScript(item), 'is-broken': item.broken }">{{ item.name }}</span>
+                    <span v-if="item.broken" class="broken-badge">已损坏</span>
                   </div>
                 </a-tooltip>
               </a-list-item>
@@ -1184,11 +1282,15 @@ onUnmounted(() => {
             <div>
               <div class="editor-title">
                 <span>{{ selected.name }}</span>
+                <span v-if="selectedBroken" class="broken-badge">已损坏</span>
               </div>
               <div class="editor-subtitle">
-                <template v-if="selectedIsFunction">函数脚本 · </template>
-                延迟 {{ selected.settings.delayMs }}ms ·
-                间隔 {{ selected.settings.intervalMs }}ms · {{ saveStatus }}
+                <template v-if="selectedBroken">脚本文件已损坏 · {{ selected.brokenError || 'JSON 格式错误' }}</template>
+                <template v-else>
+                  <template v-if="selectedIsFunction">函数脚本 · </template>
+                  延迟 {{ selected.settings.delayMs }}ms ·
+                  间隔 {{ selected.settings.intervalMs }}ms · {{ saveStatus }}
+                </template>
               </div>
             </div>
             <a-space>
@@ -1206,7 +1308,15 @@ onUnmounted(() => {
             </a-space>
           </div>
 
-          <div v-if="!selected.commands.length" ref="emptyAlertRef" class="empty-alert-wrap">
+          <div v-if="selectedBroken" ref="emptyAlertRef" class="empty-alert-wrap">
+            <a-alert
+              type="error"
+              message="脚本文件已损坏"
+              :description="`脚本「${selected.name}」（${selected.id}.json）当前 JSON 格式不正确，无法编辑或启动。修复该文件后会自动恢复，或直接删除此脚本。（${selected.brokenError || 'JSON 格式错误'}）`"
+              show-icon
+            />
+          </div>
+          <div v-else-if="!selected.commands.length" ref="emptyAlertRef" class="empty-alert-wrap">
             <a-alert
               type="info"
               message="脚本为空，请从下方选择命令插入。空脚本不能启动。"
@@ -1214,7 +1324,7 @@ onUnmounted(() => {
             />
           </div>
 
-          <div ref="toolbarRef" class="command-toolbar">
+          <div v-if="!selectedBroken" ref="toolbarRef" class="command-toolbar">
             <span class="cursor-tip">{{
               commandViewMode === 'compact'
                 ? '点击序号选中/取消选中命令（Ctrl 多选 / Shift 连选）；点击块间竖线插入，右键块可编辑、复制或删除；分支块标题可折叠'
@@ -1249,7 +1359,7 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <div class="command-scroll" @scroll="closeInsertCascader">
+          <div v-if="!selectedBroken" class="command-scroll" @scroll="closeInsertCascader">
             <CommandList
               :commands="selected.commands"
               :script-id="selected.id"
@@ -1289,7 +1399,7 @@ onUnmounted(() => {
         </div>
         <div class="action-spacer"></div>
         <div class="action-delete">
-          <a-button danger block :disabled="editingDisabled || !selected" @click="removeSelected"><AppIcon name="delete" />删除脚本</a-button>
+          <a-button danger block :disabled="running || selectedSaving || !selected" @click="removeSelected"><AppIcon name="delete" />删除脚本</a-button>
         </div>
         <div class="action-buttons">
           <a-button type="primary" block class="hotkey-action-btn" :disabled="!canStart" @click="startScript"><AppIcon name="play" />启动(<HotkeyHint :hotkey="hotkeys.start" />)</a-button>
@@ -1341,24 +1451,24 @@ onUnmounted(() => {
           :disabled="exportDialog.busy"
           @change="toggleExportAll($event.target.checked)"
         >全选</a-checkbox>
-        <span class="export-count">已选 {{ exportDialog.selectedIds.length }} / {{ records.length }} 个</span>
+        <span class="export-count">已选 {{ exportDialog.selectedIds.length }} / {{ exportableRecords.length }} 个</span>
       </div>
       <div class="export-list">
         <div
           v-for="item in records"
           :key="item.id"
           class="export-row"
-          :class="{ checked: exportDialog.selectedIds.includes(item.id), disabled: exportDialog.busy }"
+          :class="{ checked: exportDialog.selectedIds.includes(item.id), disabled: exportDialog.busy || item.broken }"
           @click="toggleExportItem(item.id, !exportDialog.selectedIds.includes(item.id))"
         >
           <a-checkbox
             :checked="exportDialog.selectedIds.includes(item.id)"
-            :disabled="exportDialog.busy"
+            :disabled="exportDialog.busy || item.broken"
             @click.stop
             @change="toggleExportItem(item.id, $event.target.checked)"
           />
           <span class="export-name" :title="item.name">{{ item.name }}</span>
-          <span class="export-meta">{{ item.commands.length }} 条命令</span>
+          <span class="export-meta">{{ item.broken ? '已损坏' : item.commands.length + ' 条命令' }}</span>
         </div>
       </div>
       <div class="export-note">选择 1 个脚本导出为 .json 文件；选择多个脚本导出为 .zip 备份。</div>
@@ -1728,6 +1838,23 @@ onUnmounted(() => {
 /* 函数脚本名称用灰色与普通脚本区分 */
 .name-text.is-function {
   color: #8c8c8c;
+}
+
+/* 脚本文件损坏（JSON 解析失败/结构非法）：红色提示并禁用编辑、启动。 */
+.name-text.is-broken {
+  color: #cf1322;
+}
+
+.broken-badge {
+  flex-shrink: 0;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: #fff1f0;
+  border: 1px solid #ffa39e;
+  color: #cf1322;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 16px;
 }
 
 .script-meta,

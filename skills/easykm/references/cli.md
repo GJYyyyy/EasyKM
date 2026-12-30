@@ -81,10 +81,10 @@
 所有写操作在脚本运行中返回 `ok:false, error:"脚本运行中不能…"`。
 
 ### `script list`
-`{ok:true, selected:<选中项或null>, scripts:[完整脚本记录...]}`。脚本记录字段：`id`、`name`、`createdAt`、`updatedAt`、`settings:{scriptType,loopCount,delayMs,intervalMs,...}`、`commands:[...]`、`filePath`（当前存储路径）。
+`{ok:true, selected:<选中项或null>, scripts:[完整脚本记录...]}`。脚本记录字段：`id`、`name`、`createdAt`、`updatedAt`、`settings:{scriptType,loopCount,delayMs,intervalMs,...}`、`commands:[...]`、`filePath`（当前存储路径）。脚本目录中 JSON 被外部改坏的脚本以占位记录出现（`commands:[]`，额外带 `broken:true`、`brokenError`），`script get/update/export` 与启动会报「脚本文件已损坏」，修复文件后自动恢复。
 
 ### `script get <ID|名称>`
-`{ok:true, script:{...}}`；不存在时 `{ok:false, error:"脚本不存在：..."}`。
+`{ok:true, script:{...}}`；不存在时 `{ok:false, error:"脚本不存在：..."}`；文件已损坏时 `{ok:false, error:"脚本文件已损坏：..."}`。
 
 ### `script selected`
 `{ok:true, selected:<null | "spamMouseClick" | "spamKeyPress" | {type:"custom", id}>}`。

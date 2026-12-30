@@ -590,6 +590,15 @@ async function openReleasesPage() {
   }
 }
 
+async function openFeedbackDialog() {
+  try {
+    const r = await window.easykm.openFeedbackDialog()
+    if (!r || !r.ok) message.error((r && r.error) || '打开反馈窗口失败')
+  } catch (err) {
+    message.error(err?.message || String(err))
+  }
+}
+
 onMounted(() => {
   unsubUpdateState = window.easykm.onUpdateState(applyUpdateState)
   loadUpdateState()
@@ -836,6 +845,13 @@ onUnmounted(() => {
           插上 gbil 硬件且当前无脚本运行时显示：偏好为「专用硬件」会自动切回 gbil；
           手动选过 Win32 模拟则保持 Win32。拔出硬件会自动降级 Win32 并隐藏此项。
           脚本运行期间不实时切换，结束后若检测到硬件会询问是否切换到 gbil。
+        </div>
+      </a-form-item>
+
+      <a-form-item label="反馈与建议">
+        <a-button @click="openFeedbackDialog">打开反馈窗口</a-button>
+        <div class="setting-hint narrow-hint">
+          描述使用体验、遇到的问题或功能建议，提交时通过系统默认浏览器打开 GitHub 新建 Issue 页面（公开页面，需 GitHub 账号）。
         </div>
       </a-form-item>
     </a-form>

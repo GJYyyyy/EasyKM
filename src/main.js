@@ -1,6 +1,7 @@
-const { app, BrowserWindow, ipcMain, Menu, Tray, nativeImage, globalShortcut, screen, dialog, autoUpdater, shell } = require('electron/main')
+const { app, BrowserWindow, ipcMain, Menu, Tray, nativeImage, globalShortcut, screen, dialog, autoUpdater, shell, clipboard } = require('electron/main')
 const path = require('node:path')
 const fs = require('node:fs')
+const os = require('node:os')
 const { createEasyKM } = require('./main/initEasyKM')
 const { createBaseScripts } = require('./main/baseScript')
 const { createSettings } = require('./main/settings')
@@ -19,6 +20,7 @@ const { startInstallerWatcher } = require('./main/installerWatcher')
 const { createUpdater } = require('./main/updater')
 const installLocation = require('./main/installLocation')
 const { createBackendManager } = require('./main/backendPolicy')
+const feedback = require('./main/feedback')
 
 // 测试/调试隔离：在 Electron 读取 userData 之前改写到指定目录，避免测试实例触碰
 // 正式脚本与设置；正常启动不设置该环境变量，行为保持不变。
@@ -118,6 +120,7 @@ if (require('electron-squirrel-startup')) {
         shutdownPrepared = true;
         isQuitting = true; // 让窗口 close 事件放行，窗口正常销毁
         updater.stop();
+        customScripts.stopWatch();
         if (stopInstallerWatcher) {
             stopInstallerWatcher();
             stopInstallerWatcher = null;
@@ -213,6 +216,45 @@ if (require('electron-squirrel-startup')) {
         return currentSettingsPayload();
     }
 
+    // 反馈表单只附带非敏感诊断信息；脚本内容、文件路径、日志一律不采集。
+    function currentFeedbackDiagnostics() {
+        const s = settings.get();
+        const info = easykm.getBackendInfo() || {};
+        const install = currentInstallInfo();
+        const installType = !app.isPackaged
+            ? 'dev'
+            : (install && install.isSquirrel ? 'install' : 'portable');
+        return feedback.buildDiagnostics({
+            appVersion: app.getVersion(),
+            os: `Windows ${os.release()} (${process.arch})`,
+            installType,
+            backend: info.backend,
+            hardware: !!info.hardware,
+            backendPreference: s.backend,
+            ocrEngine: s.ocrEngine,
+            imageMatchEngine: s.imageMatchEngine,
+        });
+    }
+
+    function openFeedbackDialog() {
+        if (isQuitting) return;
+        showMainWindow();
+        const win = mainWindow;
+        if (!win || win.isDestroyed()) return;
+        const send = () => {
+            if (!win.isDestroyed()) win.webContents.send('feedback:open');
+        };
+        if (win.webContents.isLoading()) win.webContents.once('did-finish-load', send);
+        else send();
+    }
+
+    function buildFeedbackFromForm(form) {
+        return feedback.buildFeedbackIssue(form || {}, {
+            appVersion: app.getVersion(),
+            diagnosticsText: currentFeedbackDiagnostics(),
+        });
+    }
+
     // 本地控制接口的运行时快照（CLI app status / doctor 使用）。
     function getRuntimeState() {
         return {
@@ -238,6 +280,14 @@ if (require('electron-squirrel-startup')) {
     // 控制接口改动脚本/选择后通知渲染层刷新（与页面内操作保持同一份界面状态）。
     function broadcastScriptsChanged() {
         broadcast('scripts:changed', {});
+    }
+
+    // 监听脚本目录内 JSON 文件的外部修改（非应用自身保存）：实时刷新界面，损坏时上报。
+    function startScriptsFileWatcher() {
+        customScripts.startWatch((changes) => {
+            if (!changes || !changes.length) return;
+            broadcast('scripts:external-changed', { changes });
+        });
     }
 
     function broadcastSelectionChanged(selected) {
@@ -793,6 +843,70 @@ if (require('electron-squirrel-startup')) {
     ipcMain.handle('update:check', () => updater.check());
     ipcMain.handle('update:install', () => installUpdate());
     ipcMain.handle('update:openReleases', async () => await updater.openReleasesPage());
+
+    // ── 反馈与建议（应用内填表 → 系统默认浏览器打开预填 GitHub Issue）──
+    ipcMain.handle('feedback:open', () => {
+        openFeedbackDialog();
+        return { ok: true };
+    });
+
+    ipcMain.handle('feedback:getContext', async () => {
+        try { await easykm.waitForReady(1000); } catch (_) { /* 使用当前已知信息 */ }
+        return {
+            ok: true,
+            diagnosticsText: currentFeedbackDiagnostics(),
+            repoUrl: feedback.REPO_URL,
+        };
+    });
+
+    ipcMain.handle('feedback:compose', (_event, form) => {
+        return buildFeedbackFromForm(form);
+    });
+
+    ipcMain.handle('feedback:copy', (_event, form) => {
+        const built = buildFeedbackFromForm(form);
+        if (!built.ok) return built;
+        try {
+            clipboard.writeText(built.copyText);
+            return { ok: true, copied: true, title: built.title, body: built.body };
+        } catch (err) {
+            return { ok: false, error: (err && err.message) || '复制失败' };
+        }
+    });
+
+    ipcMain.handle('feedback:submit', async (_event, form) => {
+        const built = buildFeedbackFromForm(form);
+        if (!built.ok) return built;
+        try {
+            if (built.tooLong) {
+                // 内容过长时 URL 可能被截断：改为复制正文并打开只预填标题的新建页面。
+                clipboard.writeText(built.copyText);
+                await shell.openExternal(built.titleOnlyUrl);
+                return {
+                    ok: true,
+                    tooLong: true,
+                    copied: true,
+                    title: built.title,
+                    url: built.titleOnlyUrl,
+                };
+            }
+            await shell.openExternal(built.fullUrl);
+            return { ok: true, tooLong: false, copied: false, title: built.title, url: built.fullUrl };
+        } catch (err) {
+            let copied = false;
+            try {
+                clipboard.writeText(built.copyText);
+                copied = true;
+            } catch (_) { /* 复制失败仍返回原始错误 */ }
+            return {
+                ok: false,
+                copied,
+                error: (err && err.message) || '无法打开系统浏览器',
+                title: built.title,
+                repoUrl: feedback.REPO_URL,
+            };
+        }
+    });
 
     // ── 录制流程 ──────────────────────────────────────────
     function broadcastRecordingCountdown(pending) {
@@ -2145,6 +2259,7 @@ if (require('electron-squirrel-startup')) {
             { label: '打开窗口', click: showMainWindow },
             { label: '取点取色', click: showColorPickerWindow },
             { label: '设置', click: showSettingsWindow },
+            { label: '反馈与建议', click: openFeedbackDialog },
             { type: 'separator' },
             {
                 label: scriptLabel,
@@ -2314,6 +2429,7 @@ if (require('electron-squirrel-startup')) {
         if (!hotkeyResult.ok) restoreDefaultHotkeys();
         createWindow()
         createTray()
+        startScriptsFileWatcher()
         // 清理上次安装目录迁移遗留的临时辅助程序；迁移后新启动的实例里辅助程序
         // 可能仍在收尾，延迟再清一次。
         installLocation.cleanupTempHelpers();

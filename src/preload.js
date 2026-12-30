@@ -65,6 +65,17 @@ contextBridge.exposeInMainWorld('easykm', {
         ipcRenderer.on('update:state', listener);
         return () => ipcRenderer.removeListener('update:state', listener);
     },
+    // 反馈与建议：应用内填表 → 系统默认浏览器打开预填 GitHub Issue
+    openFeedbackDialog: () => ipcRenderer.invoke('feedback:open'),
+    getFeedbackContext: () => ipcRenderer.invoke('feedback:getContext'),
+    composeFeedback: (form) => ipcRenderer.invoke('feedback:compose', form),
+    copyFeedback: (form) => ipcRenderer.invoke('feedback:copy', form),
+    submitFeedback: (form) => ipcRenderer.invoke('feedback:submit', form),
+    onOpenFeedback: (callback) => {
+        const listener = () => callback();
+        ipcRenderer.on('feedback:open', listener);
+        return () => ipcRenderer.removeListener('feedback:open', listener);
+    },
     setHotkeys: (recordStartHotkey, recordStopHotkey, startHotkey, stopHotkey, pickerToggleHotkey) =>
         ipcRenderer.invoke('settings:setHotkeys', recordStartHotkey, recordStopHotkey, startHotkey, stopHotkey, pickerToggleHotkey),
     setBackend: (backend) => ipcRenderer.invoke('settings:setBackend', backend),
@@ -108,6 +119,12 @@ contextBridge.exposeInMainWorld('easykm', {
         const listener = (_event, payload) => callback(payload);
         ipcRenderer.on('scripts:changed', listener);
         return () => ipcRenderer.removeListener('scripts:changed', listener);
+    },
+    // 脚本目录 JSON 被外部修改/删除/损坏时由主进程推送变更列表，界面实时刷新。
+    onScriptsExternalChanged: (callback) => {
+        const listener = (_event, payload) => callback(payload);
+        ipcRenderer.on('scripts:external-changed', listener);
+        return () => ipcRenderer.removeListener('scripts:external-changed', listener);
     },
     onSelectionChanged: (callback) => {
         const listener = (_event, payload) => callback(payload);

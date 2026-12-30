@@ -1,5 +1,7 @@
 # EasyKM 脚本编写指南
 
+> 如果是根据用户对话生成新脚本（尤其是 AI Agent），先读 `script-json-generation.md`（AI 生成 JSON 脚本的强制规范与完整示例），再配合本文件与 `commands.md`/`schema` 使用。
+
 本文件说明脚本 JSON 的格式、字段约定、流程控制与函数脚本写法。全部命令的逐字段表见 `commands.md`；机器可读 schema 用 `EasyKM.exe schema [命令类型]` 查询。
 
 ## 1. 文件形态

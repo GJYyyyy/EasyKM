@@ -229,8 +229,12 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
             if (kind.type !== 'custom' || !kind.id) {
                 throw new Error('invalid custom script selection');
             }
-            if (!customScripts || !customScripts.get(kind.id)) {
+            const custom = customScripts ? customScripts.get(kind.id) : null;
+            if (!custom) {
                 throw new Error('custom script not found');
+            }
+            if (custom.broken) {
+                throw new Error('脚本文件已损坏');
             }
             selectedKind = { type: 'custom', id: kind.id };
             return { selected: selectedKind };
@@ -793,6 +797,10 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
         let record = shared.recordCache.get(scriptId) || null;
         if (!record) {
             record = customScripts.get(scriptId);
+            if (record && record.broken) {
+                const label = String(p.scriptName ?? '').trim();
+                return fail(`被调用的脚本文件已损坏${label ? `：${label}` : ''}`);
+            }
             if (record) shared.recordCache.set(scriptId, record);
         }
         if (!record) {
@@ -1571,10 +1579,13 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
                     if (!customScripts) return fail('自定义脚本不可用');
                     const scriptId = String(p.scriptId ?? '').trim();
                     const scriptName = String(p.scriptName ?? '').trim();
-                    if (scriptId) return ok(!!customScripts.get(scriptId));
+                    if (scriptId) {
+                        const found = customScripts.get(scriptId);
+                        return ok(!!found && !found.broken);
+                    }
                     if (!scriptName) return fail('请选择或填写要查询的脚本');
                     const wanted = scriptName.toLowerCase();
-                    return ok(customScripts.list().some((record) => record.name.trim().toLowerCase() === wanted));
+                    return ok(customScripts.list().some((record) => !record.broken && record.name.trim().toLowerCase() === wanted));
                 }
                 case 'wait': {
                     const range = resolveWaitRange(p);
@@ -2024,6 +2035,7 @@ function createBaseScripts(easykm, onRunningChanged = () => {}, customScripts = 
         if (!customScripts) throw new Error('custom scripts unavailable');
         const record = customScripts.get(selection.id);
         if (!record) throw new Error('custom script not found');
+        if (record.broken) throw new Error('脚本文件已损坏，无法启动');
         if (!record.commands.length) throw new Error('空脚本不能启动');
 
         stopCurrent('silent');

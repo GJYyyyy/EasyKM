@@ -68,6 +68,15 @@ const VALID_COMMAND_TYPES = new Set([
 const NESTED_COMMAND_FIELDS = ['thenCommands', 'elseCommands', 'bodyCommands', 'defaultCommands', 'commands'];
 
 const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+// 外部手动修改脚本 JSON 后解析失败或结构非法时的统一提示文案。
+const SCRIPT_FILE_CORRUPTED_MESSAGE = '脚本文件已损坏';
+// 外部改动检测：轮询目录内 .json 的 mtime+size，发现变化后等文件写完再解析。
+const WATCH_DEFAULTS = {
+    intervalMs: 450,
+    settleMs: 120,
+    parseRetryDelayMs: 150,
+    parseRetryCount: 2,
+};
 
 function normalizeScriptName(name) {
     if (typeof name !== 'string') throw new Error('脚本名必须是字符串');
@@ -103,6 +112,301 @@ function createCustomScripts(options = {}) {
     // 临时图片目录：取点取色窗口复制图片对象、运行期「取区域图片」命令生成的 PNG 先落在这里，
     // 脚本保存时被命令实际引用到的图片移入 `<scriptsDir>/<脚本ID>/` 永久保存；退出时清空剩余临时图。
     const tempImagesDir = path.join(app.getPath('userData'), 'temp-images');
+
+    // ── 外部文件改动监听 ──────────────────────────────────
+    // 轮询脚本目录（Windows 上 fs.watch 在编辑器替换保存时容易漏事件），发现变化后
+    // 等短暂时间让写入稳定再解析，避免读到编辑器保存到一半的临时内容而误报损坏。
+    // 应用自身写入（create/update/import/delete/目录迁移）会同步更新 watchKnown，
+    // 因此不会触发外部变更通知。
+    let watchTimer = null;
+    let watchCheckTimer = null;
+    let watchHandler = null;
+    let watchOptions = { ...WATCH_DEFAULTS };
+    let watchKnown = null;
+    let watchChecking = false;
+    let watchGeneration = 0;
+
+    function watchFileSignature(filePath) {
+        try {
+            const st = fs.statSync(filePath);
+            if (!st.isFile()) return '';
+            return `${st.mtimeMs}:${st.size}`;
+        } catch (_) {
+            return '';
+        }
+    }
+
+    function statMtimeMs(filePath) {
+        try {
+            return fs.statSync(filePath).mtimeMs;
+        } catch (_) {
+            return 0;
+        }
+    }
+
+    function snapshotScriptsDir() {
+        const snap = new Map();
+        if (!fs.existsSync(scriptsDir)) return snap;
+        let files = [];
+        try {
+            files = fs.readdirSync(scriptsDir).filter((name) => name.endsWith('.json'));
+        } catch (_) {
+            return snap;
+        }
+        for (const name of files) {
+            if (!SCRIPT_ID_RE.test(path.basename(name, '.json'))) continue;
+            const sig = watchFileSignature(path.join(scriptsDir, name));
+            if (sig) snap.set(name, sig);
+        }
+        return snap;
+    }
+
+    function noteSelfWrite(filePath) {
+        if (!watchKnown) return;
+        const name = path.basename(filePath);
+        const sig = watchFileSignature(filePath);
+        if (sig) watchKnown.set(name, sig);
+        else watchKnown.delete(name);
+    }
+
+    function noteSelfDelete(filePath) {
+        if (!watchKnown) return;
+        watchKnown.delete(path.basename(filePath));
+    }
+
+    function resetWatchSnapshot() {
+        if (!watchHandler) return;
+        // 作废进行中的检查并重建基线（例如目录迁移、导入回滚后）。
+        watchGeneration += 1;
+        watchChecking = false;
+        watchKnown = snapshotScriptsDir();
+    }
+
+    function snapshotEqual(a, b) {
+        if (a.size !== b.size) return false;
+        for (const [key, value] of a) {
+            if (b.get(key) !== value) return false;
+        }
+        return true;
+    }
+
+    function sleep(ms) {
+        return new Promise((resolve) => {
+            const timer = setTimeout(resolve, ms);
+            if (typeof timer.unref === 'function') timer.unref();
+        });
+    }
+
+    async function performWatchCheck() {
+        if (!watchHandler || watchChecking || !watchKnown) return;
+        watchChecking = true;
+        const generation = watchGeneration;
+        try {
+            let current = snapshotScriptsDir();
+            if (snapshotEqual(watchKnown, current)) return;
+            // 等待写入稳定：连续两次快照一致再处理，最多等待 3 轮。
+            for (let i = 0; i < 3; i++) {
+                await sleep(watchOptions.settleMs);
+                if (generation !== watchGeneration || !watchHandler) return;
+                const next = snapshotScriptsDir();
+                const stable = snapshotEqual(current, next);
+                current = next;
+                if (stable) break;
+            }
+            const known = watchKnown;
+            if (!known) return;
+            const pending = [];
+            for (const [name, sig] of current) {
+                if (!known.has(name)) pending.push({ type: 'added', name, baseSig: undefined });
+                else if (known.get(name) !== sig) pending.push({ type: 'updated', name, baseSig: known.get(name) });
+            }
+            for (const name of [...known.keys()]) {
+                if (!current.has(name)) pending.push({ type: 'removed', name, baseSig: known.get(name) });
+            }
+            if (!pending.length) return;
+
+            const changes = [];
+            for (const item of pending) {
+                if (generation !== watchGeneration || watchKnown !== known) return;
+                const id = path.basename(item.name, '.json');
+                const filePath = path.join(scriptsDir, item.name);
+                const unchangedBySelf = () => known.get(item.name) === item.baseSig;
+                if (item.type === 'removed') {
+                    if (!unchangedBySelf()) continue;
+                    known.delete(item.name);
+                    changes.push({ id, type: 'removed' });
+                    continue;
+                }
+                let sigAtRead = watchFileSignature(filePath);
+                let result = readScriptFileResult(filePath);
+                let attempts = 0;
+                // 可能刚好撞上编辑器仍在写入：短暂重试，仍是损坏才按损坏处理。
+                while (result.record && result.record.broken && attempts < watchOptions.parseRetryCount) {
+                    await sleep(watchOptions.parseRetryDelayMs);
+                    if (generation !== watchGeneration || watchKnown !== known) return;
+                    if (!unchangedBySelf()) break;
+                    sigAtRead = watchFileSignature(filePath);
+                    if (!sigAtRead) {
+                        result = { ok: false, missing: true, record: null };
+                        break;
+                    }
+                    result = readScriptFileResult(filePath);
+                    attempts += 1;
+                }
+                // 解析期间应用自身又写入了该文件（或监听被重置）：放弃本次结果，避免把旧内容推回界面。
+                if (!unchangedBySelf()) continue;
+                const sigAfter = watchFileSignature(filePath);
+                if (!sigAfter) {
+                    known.delete(item.name);
+                    changes.push({ id, type: 'removed' });
+                    continue;
+                }
+                if (result.missing) {
+                    known.delete(item.name);
+                    changes.push({ id, type: 'removed' });
+                    continue;
+                }
+                // 读取期间文件又被外部改动：先记下旧签名，下个周期重新处理最新内容，本次不推旧数据。
+                known.set(item.name, sigAtRead || sigAfter);
+                if (sigAfter !== sigAtRead) continue;
+                if (!result.record) continue;
+                if (result.record.broken) {
+                    changes.push({ id: result.record.id, type: 'broken', record: result.record });
+                } else {
+                    changes.push({ id: result.record.id, type: item.type, record: result.record });
+                }
+            }
+            if (changes.length && generation === watchGeneration && watchHandler) {
+                try {
+                    watchHandler(changes);
+                } catch (err) {
+                    console.error('[custom-scripts] watch handler failed:', err);
+                }
+            }
+        } catch (err) {
+            console.error('[custom-scripts] watch check failed:', err);
+        } finally {
+            if (generation === watchGeneration) watchChecking = false;
+        }
+    }
+
+    function scheduleWatchCheck() {
+        if (!watchHandler || watchCheckTimer || watchChecking) return;
+        watchCheckTimer = setTimeout(() => {
+            watchCheckTimer = null;
+            performWatchCheck();
+        }, watchOptions.settleMs);
+        if (typeof watchCheckTimer.unref === 'function') watchCheckTimer.unref();
+    }
+
+    function startWatch(onChanges, options = {}) {
+        stopWatch();
+        if (typeof onChanges !== 'function') return () => {};
+        watchHandler = onChanges;
+        watchOptions = { ...WATCH_DEFAULTS, ...options };
+        watchKnown = snapshotScriptsDir();
+        watchTimer = setInterval(scheduleWatchCheck, watchOptions.intervalMs);
+        if (typeof watchTimer.unref === 'function') watchTimer.unref();
+        return () => stopWatch();
+    }
+
+    function stopWatch() {
+        watchGeneration += 1;
+        if (watchTimer) clearInterval(watchTimer);
+        if (watchCheckTimer) clearTimeout(watchCheckTimer);
+        watchTimer = null;
+        watchCheckTimer = null;
+        watchHandler = null;
+        watchKnown = null;
+        watchChecking = false;
+    }
+
+    async function watchCheckNow() {
+        if (!watchHandler) return;
+        if (watchCheckTimer) {
+            clearTimeout(watchCheckTimer);
+            watchCheckTimer = null;
+        }
+        await performWatchCheck();
+    }
+
+    // 外部手动修改脚本 JSON 后解析失败或结构非法时生成占位记录（保留在列表中提示损坏）。
+    function makeBrokenRecord(filePath, detail, raw) {
+        const base = path.basename(filePath, '.json');
+        if (!SCRIPT_ID_RE.test(base)) return null;
+        let mtime = Date.now();
+        try { mtime = fs.statSync(filePath).mtimeMs; } catch (_) { /* 用当前时间 */ }
+        const rawName = raw && typeof raw === 'object' && typeof raw.name === 'string' ? raw.name.trim() : '';
+        return {
+            id: base,
+            name: rawName || base,
+            createdAt: mtime,
+            updatedAt: mtime,
+            settings: { ...DEFAULT_SETTINGS },
+            commands: [],
+            filePath,
+            broken: true,
+            brokenError: detail || SCRIPT_FILE_CORRUPTED_MESSAGE,
+        };
+    }
+
+    function guessNameFromRawText(text) {
+        const m = /"name"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(String(text || ''));
+        if (!m) return '';
+        try {
+            return JSON.parse(`"${m[1]}"`).trim();
+        } catch (_) {
+            return '';
+        }
+    }
+
+    // 解析脚本文件，同时区分有效记录与损坏占位记录（不抛异常）。
+    function readScriptFileResult(filePath) {
+        let text;
+        try {
+            text = fs.readFileSync(filePath, 'utf8');
+        } catch (err) {
+            if (err && err.code === 'ENOENT') return { ok: false, missing: true, record: null };
+            return { ok: false, record: makeBrokenRecord(filePath, '文件无法读取') };
+        }
+        let raw;
+        try {
+            raw = JSON.parse(text);
+        } catch (err) {
+            const guessed = guessNameFromRawText(text);
+            return { ok: false, record: makeBrokenRecord(filePath, 'JSON 格式错误', guessed ? { name: guessed } : null) };
+        }
+        const base = path.basename(filePath, '.json');
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+            return { ok: false, record: makeBrokenRecord(filePath, '脚本内容不是 JSON 对象', raw) };
+        }
+        let detail = '';
+        if (typeof raw.id !== 'string' || !SCRIPT_ID_RE.test(raw.id)) detail = '脚本 ID 无效';
+        else if (typeof raw.name !== 'string') detail = '脚本名称无效';
+        else if (raw.id !== base) detail = '脚本 ID 与文件名不一致';
+        else if (raw.commands !== undefined && !Array.isArray(raw.commands)) detail = 'commands 字段格式错误';
+        if (!detail && Array.isArray(raw.commands)) {
+            try {
+                normalizeCommands(raw.commands);
+            } catch (err) {
+                detail = `命令格式错误：${err && err.message ? err.message : err}`;
+            }
+        }
+        if (detail) return { ok: false, record: makeBrokenRecord(filePath, detail, raw) };
+        const now = Date.now();
+        return {
+            ok: true,
+            record: {
+                id: raw.id,
+                name: raw.name,
+                createdAt: Number.isFinite(raw.createdAt) ? raw.createdAt : now,
+                updatedAt: Number.isFinite(raw.updatedAt) ? raw.updatedAt : now,
+                settings: normalizeSettings(raw.settings),
+                commands: Array.isArray(raw.commands) ? raw.commands : [],
+                filePath,
+            },
+        };
+    }
 
     function isValidImageName(name) {
         return typeof name === 'string' && IMAGE_NAME_RE.test(name);
@@ -380,17 +684,23 @@ function createCustomScripts(options = {}) {
         }
         const plan = [];
         for (const file of files) {
+            const baseId = path.basename(file, '.json');
+            if (!SCRIPT_ID_RE.test(baseId)) continue; // 非脚本命名的文件留在原目录，不迁移
             const srcPath = path.join(source, file);
             const dstPath = path.join(target, file);
             const incoming = readRawJson(srcPath);
-            if (!incoming) continue; // 非脚本或非法文件留在原目录，不迁移
+            // 损坏脚本（手动改坏 JSON）也随目录迁移，避免切换目录后丢失损坏文件。
+            const incomingTime = incoming && Number.isFinite(incoming.updatedAt)
+                ? incoming.updatedAt
+                : statMtimeMs(srcPath);
             let action = 'create';
             let backup = null;
             if (fs.existsSync(dstPath)) {
                 const existing = readRawJson(dstPath);
-                const incomingTime = Number.isFinite(incoming.updatedAt) ? incoming.updatedAt : 0;
-                const existingTime = existing && Number.isFinite(existing.updatedAt) ? existing.updatedAt : 0;
-                if (existing && existingTime >= incomingTime) {
+                const existingTime = existing && Number.isFinite(existing.updatedAt)
+                    ? existing.updatedAt
+                    : statMtimeMs(dstPath);
+                if (existingTime >= incomingTime) {
                     action = 'keep';
                 } else {
                     action = 'overwrite';
@@ -450,6 +760,7 @@ function createCustomScripts(options = {}) {
             }
         }
         scriptsDir = target;
+        resetWatchSnapshot();
         return {
             ok: true,
             changed: true,
@@ -529,30 +840,6 @@ function createCustomScripts(options = {}) {
         fs.mkdirSync(dir, { recursive: true });
     }
 
-    function readScriptFile(filePath) {
-        try {
-            const raw = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-            if (!raw || typeof raw !== 'object') return null;
-            if (typeof raw.id !== 'string' || !/^[A-Za-z0-9_-]+$/.test(raw.id)) return null;
-            if (typeof raw.name !== 'string') return null;
-            const now = Date.now();
-            const settings = normalizeSettings(raw.settings);
-            const commands = Array.isArray(raw.commands) ? raw.commands : [];
-            return {
-                id: raw.id,
-                name: raw.name,
-                createdAt: Number.isFinite(raw.createdAt) ? raw.createdAt : now,
-                updatedAt: Number.isFinite(raw.updatedAt) ? raw.updatedAt : now,
-                settings,
-                commands,
-                filePath,
-            };
-        } catch (err) {
-            console.error(`[custom-scripts] skip invalid file ${filePath}:`, err);
-            return null;
-        }
-    }
-
     function list() {
         const records = [];
         if (!fs.existsSync(scriptsDir)) return records;
@@ -564,8 +851,9 @@ function createCustomScripts(options = {}) {
             return records;
         }
         for (const file of files) {
-            const record = readScriptFile(path.join(scriptsDir, file));
-            if (record) records.push(record);
+            if (!SCRIPT_ID_RE.test(path.basename(file, '.json'))) continue;
+            const result = readScriptFileResult(path.join(scriptsDir, file));
+            if (result.record) records.push(result.record);
         }
 
         records.sort((a, b) => {
@@ -576,15 +864,16 @@ function createCustomScripts(options = {}) {
     }
 
     function find(id) {
-        if (typeof id !== 'string' || !/^[A-Za-z0-9_-]+$/.test(id)) return null;
+        if (typeof id !== 'string' || !SCRIPT_ID_RE.test(id)) return null;
         const filePath = path.join(scriptsDir, `${id}.json`);
         if (!fs.existsSync(filePath)) return null;
-        return readScriptFile(filePath);
+        return readScriptFileResult(filePath).record;
     }
 
     function validateName(name, excludeId = null) {
         const trimmed = normalizeScriptName(name);
         const duplicate = list().some((record) =>
+            !record.broken &&
             record.id !== excludeId &&
             record.name.trim().toLowerCase() === trimmed.toLowerCase()
         );
@@ -685,6 +974,8 @@ function createCustomScripts(options = {}) {
             try { fs.unlinkSync(tmp); } catch (_) { /* ignore */ }
             fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf8');
         }
+        // 应用自身写入同步进监听基线，避免把手动编辑之外的保存当成外部改动再次刷新。
+        noteSelfWrite(filePath);
     }
 
     function validateNewName(name) {
@@ -711,6 +1002,7 @@ function createCustomScripts(options = {}) {
     function update(id, patch) {
         const record = find(id);
         if (!record) throw new Error('脚本不存在');
+        if (record.broken) throw new Error(`${SCRIPT_FILE_CORRUPTED_MESSAGE}，无法保存`);
         const safeName = validateName(patch.name === undefined ? record.name : patch.name, id);
         const next = {
             id: record.id,
@@ -731,6 +1023,7 @@ function createCustomScripts(options = {}) {
         const record = find(id);
         if (!record) throw new Error('脚本不存在');
         fs.unlinkSync(record.filePath);
+        noteSelfDelete(record.filePath);
         // 删除脚本时一并删除该脚本 ID 对应的整个图片文件夹。
         deleteScriptImageFolder(record.id);
         return { removed: true, id };
@@ -776,6 +1069,7 @@ function createCustomScripts(options = {}) {
             seen.add(id);
             const record = find(id);
             if (!record) throw new Error('所选脚本不存在');
+            if (record.broken) throw new Error(`${SCRIPT_FILE_CORRUPTED_MESSAGE}，无法导出`);
             records.push(record);
         }
         if (!records.length) throw new Error('未选择要导出的脚本');
@@ -1165,7 +1459,10 @@ function createCustomScripts(options = {}) {
             }
             for (const record of deletes) {
                 const filePath = path.join(scriptsDir, `${record.id}.json`);
-                if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+                if (fs.existsSync(filePath)) {
+                    fs.unlinkSync(filePath);
+                    noteSelfDelete(filePath);
+                }
                 deleteScriptImageFolder(record.id);
             }
         } catch (err) {
@@ -1181,6 +1478,7 @@ function createCustomScripts(options = {}) {
                     console.error(`[custom-scripts] import rollback failed ${snapshot.filePath}:`, rollbackErr);
                 }
             }
+            resetWatchSnapshot();
             throw new Error(`写入脚本失败：${err.message}`);
         }
         return { imported: incoming.length, overwritten, renamed };
@@ -1307,6 +1605,10 @@ function createCustomScripts(options = {}) {
         normalizeCommands,
         getDirInfo,
         migrateToDir,
+        startWatch,
+        stopWatch,
+        watchCheckNow,
+        resetWatchSnapshot,
         exportScriptToFile,
         exportScriptsToZip,
         prepareImport,
@@ -1324,4 +1626,4 @@ function createCustomScripts(options = {}) {
     };
 }
 
-module.exports = { createCustomScripts };
+module.exports = { createCustomScripts, SCRIPT_FILE_CORRUPTED_MESSAGE };

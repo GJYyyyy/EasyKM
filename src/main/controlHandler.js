@@ -195,6 +195,7 @@ function createControlHandler(deps) {
                     const id = requireString(payload.id, '脚本 ID');
                     const record = customScripts.get(id);
                     if (!record) return fail(`脚本不存在：${id}`);
+                    if (record.broken) return fail(`脚本文件已损坏：${id}`);
                     return { ok: true, script: record };
                 }
                 case 'scripts.selected':
@@ -218,7 +219,9 @@ function createControlHandler(deps) {
                 case 'scripts.update': {
                     guardScriptEditable();
                     const id = requireString(payload.id, '脚本 ID');
-                    if (!customScripts.get(id)) return fail(`脚本不存在：${id}`);
+                    const existing = customScripts.get(id);
+                    if (!existing) return fail(`脚本不存在：${id}`);
+                    if (existing.broken) return fail(`脚本文件已损坏：${id}`);
                     if (!payload.patch || typeof payload.patch !== 'object' || Array.isArray(payload.patch)) {
                         return fail('patch 必须是对象');
                     }
@@ -292,7 +295,9 @@ function createControlHandler(deps) {
                         const id = requireString(rawId, '脚本 ID');
                         if (seen.has(id)) continue;
                         seen.add(id);
-                        if (!customScripts.get(id)) return fail(`脚本不存在：${id}`);
+                        const exportRecord = customScripts.get(id);
+                        if (!exportRecord) return fail(`脚本不存在：${id}`);
+                        if (exportRecord.broken) return fail(`脚本文件已损坏：${id}`);
                         ids.push(id);
                     }
                     const outPath = requireString(payload.outPath, '导出路径');

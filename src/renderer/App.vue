@@ -1,9 +1,10 @@
 <script setup>
-import { nextTick, onMounted, onUnmounted } from 'vue'
+import { nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { message, Modal } from 'ant-design-vue'
 import CommandDialogHost from './components/CommandDialogHost.vue'
 import CountdownAlert from './components/CountdownAlert.vue'
+import FeedbackModal from './components/FeedbackModal.vue'
 import {
   lastError,
   initConfigs,
@@ -25,6 +26,9 @@ let unsubBackendPrompt = null
 let unsubGbilLostPrompt = null
 let unsubGbilLostCancelled = null
 let unsubNavigateRecord = null
+let unsubOpenFeedback = null
+const feedbackOpen = ref(false)
+let feedbackPrevSize = null
 
 // 脚本结束提示同一时间只保留最新一条：连续执行短脚本时先关掉上一条，避免弹框叠加。
 let scriptFinishedModal = null
@@ -170,6 +174,32 @@ const router = useRouter()
 const isSettingsWindow = location.hash.startsWith('#/settings')
 const isPickerWindow = location.hash.startsWith('#/picker')
 
+async function openFeedbackDialog() {
+  if (isSettingsWindow || isPickerWindow || feedbackOpen.value) return
+  feedbackPrevSize = { width: window.innerWidth, height: window.innerHeight }
+  setWindowAutoFitSuspended(true)
+  try {
+    await window.easykm.resizeWindow(640, 640)
+  } catch (_) { /* 尺寸调整失败时仍打开弹窗 */ }
+  feedbackOpen.value = true
+}
+
+function closeFeedbackDialog() {
+  if (!feedbackOpen.value) return
+  feedbackOpen.value = false
+  const prev = feedbackPrevSize
+  feedbackPrevSize = null
+  setWindowAutoFitSuspended(false)
+  if (prev && prev.width > 0 && prev.height > 0) {
+    try {
+      const ret = window.easykm.resizeWindow(prev.width, prev.height)
+      if (ret && typeof ret.catch === 'function') ret.catch(() => {})
+    } catch (_) { /* ignore */ }
+  } else {
+    fitWindowToContent()
+  }
+}
+
 // 首页内容很小，主窗口默认会被自适应到约 250px 宽，放不下固定宽度的 Modal。
 // 提示期间先把主窗口撑到够放弹窗的尺寸（居中），关闭后恢复按内容自适应。
 const STARTUP_NOTICE_WINDOW = { width: 448, height: 340 }
@@ -247,6 +277,10 @@ onMounted(() => {
   })
   // 设置页独立窗口修改设置后，其它窗口同步刷新
   unsubSettingsChanged = window.easykm.onSettingsChanged(applySettingsChanged)
+  // 托盘「反馈与建议」/ 设置页按钮：主进程显示主窗口后通知打开反馈弹窗
+  unsubOpenFeedback = window.easykm.onOpenFeedback(() => {
+    openFeedbackDialog()
+  })
   // 托盘“录制脚本”：先跳转自定义脚本页，再通知页面打开录制弹窗。
   unsubNavigateRecord = window.easykm.onNavigateRecord(async () => {
     await router.push('/custom')
@@ -297,6 +331,7 @@ onUnmounted(() => {
   if (unsubGbilLostPrompt) unsubGbilLostPrompt()
   if (unsubGbilLostCancelled) unsubGbilLostCancelled()
   if (unsubNavigateRecord) unsubNavigateRecord()
+  if (unsubOpenFeedback) unsubOpenFeedback()
 })
 </script>
 
@@ -310,6 +345,11 @@ onUnmounted(() => {
       action="启动脚本"
       :stop-hotkey="hotkeys.stop"
       floating
+    />
+    <FeedbackModal
+      v-if="!isSettingsWindow && !isPickerWindow"
+      :open="feedbackOpen"
+      @close="closeFeedbackDialog"
     />
     <a-alert
       v-if="lastError"

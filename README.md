@@ -25,6 +25,7 @@ src/
 │   ├── controlHandler.js 控制接口操作分发（op → 主进程现有能力）
 │   ├── installLocation.js 安装位置检测、目标目录校验与迁移辅助程序启动
 │   ├── backendPolicy.js  运行后端与 gbil 硬件插拔动态协调（空闲切换、脚本结束提示）
+│   ├── feedback.js      应用内反馈文本与 GitHub Issue 预填链接生成
 │   ├── scriptValidate.js 脚本离线静态校验器（供 validate / create / update 使用）
 │   ├── commandCatalog.generated.json  由命令目录生成的机器可读 schema
 │   ├── commandDialog.js  脚本弹窗命令通道（渲染层/CLI 响应）
@@ -142,6 +143,7 @@ native exe 的定位（见 `src/main/initEasyKM.js`）：
 - **存储位置**：默认统一使用 `%APPDATA%\EasyKM\scripts\`（即 Electron `userData\scripts\`），安装版、免安装版（zip）与开发模式共享同一份脚本。设置页「脚本存放目录」显示当前生效目录与默认目录，可通过系统目录选择器改为其它目录，也可「恢复默认」；更改后立即把当前目录的脚本文件迁移到新目录（目标目录已有同 ID 脚本时保留 `updatedAt` 较新的一份，其它文件合并；复制失败会回滚并保持原目录不变，脚本运行或录制期间不能更改）。自定义路径保存在 `settings.json` 的 `scriptsDir`，为空表示默认目录。首次使用默认目录启动时还会自动把旧目录 `%LOCALAPPDATA%\EasyKM\scripts\` 以及 zip 版 exe 同级 `scripts\` 中的脚本迁入统一目录（同 ID 以 `updatedAt` 较新者为准），覆盖升级或切换分发方式都不会丢脚本。
 - **唯一标识**：脚本只按 ID 唯一标识，存储与选中状态不再区分来源；重名在新增、改名和录制时统一校验。
 - **编辑方式**：点击命令行之间的虚线定位插入位置；命令可插入、再次编辑、删除和拖拽排序。所有修改自动保存，不提供手动保存按钮。命令区高度随窗口最大化动态扩展，超出后在命令区内部滚动。
+- **外部修改脚本文件**：应用运行期间直接编辑脚本目录下的 `<脚本ID>.json` 会被实时检测（轮询文件变化并等待写入稳定，通常 1 秒内），无需重启或重新进入页面，界面自动刷新列表与当前打开脚本的命令（清除该脚本的撤销历史）；应用自身保存不会触发外部刷新。若 JSON 语法错误或结构非法（脚本 ID 与文件名不一致、`commands` 非数组、未知命令类型等），会弹出「脚本文件已损坏」错误提示，列表与编辑区标记「已损坏」并禁用编辑、启动与导出（损坏脚本仍可删除）；修复文件内容后会自动恢复。`script list` 中此类脚本以 `broken:true` 的占位记录出现，`script get/update/export` 与启动会报「脚本文件已损坏」。
 - **视图模式**：命令区顶部右侧可切换「简洁 / 常规」，为同一份命令 AST 的两种渲染方式，切换不会改动命令顺序、参数或执行结果，偏好保存在 `settings.json` 的 `commandViewMode`（默认 `normal`，脚本运行中也可切换）。
   - **常规界面**：沿用一行一条命令的展示方式，小图标沿用简洁界面同一批图形与分类配色，具体参数仍写在命令行文字里。
   - **简洁界面**：无长参数的键鼠动作、三种移动命令与等待命令显示为横向紧凑命令块并自动换行；带子命令块的分支、变量、输入字符串、查询、设置、弹窗及 `break` / `continue` 仍独占整行，分支内部的子命令块同样按简洁样式渲染。命令块内为「图标 + 纯文字参数」组合（如键名、滚动格数、坐标、`500ms`），参数不套色块；键盘图标为红色、鼠标为青色、其它为琥珀色，同一图标在两种视图中只差尺寸。
@@ -271,6 +273,7 @@ EasyKM.exe dialog list | dialog respond <id> [--ok|--cancel] [--value 文本] [-
 - `references/cli.md`：全部 CLI 子命令、选项、输出字段、退出码、控制接口 op 对照表。
 - `references/commands.md`：58 种脚本命令的字段、类型、必填、可见条件与默认参数（**自动生成**，勿手改）。
 - `references/script-authoring.md`：脚本 JSON 格式、坐标/颜色约定、条件与分支/循环、函数脚本与 `callScript`/`return`、弹窗模板、常见写法与校验清单。
+- `references/script-json-generation.md`：从用户对话生成 JSON 脚本的 AI 必读规范（文件外壳、分支块位置、字段类型与 JSON 文本转义、需求抽取步骤、完整示例与校验清单）。
 - `scripts/check-install.mjs`：跨平台 Node 自检脚本，自动定位 `EasyKM.exe` 并调用 `doctor` 输出 JSON（`node skills/easykm/scripts/check-install.mjs [--exe <路径>] [--user-data-dir <目录>]`）。
 
 使用方式：把整个 `skills/easykm` 目录交给 Agent（放入其 skills 目录，或直接让 Agent 阅读 `SKILL.md`），Agent 按手册调用 `EasyKM.exe` 即可；若 Agent 无法执行命令，只能读取文件，也可用其中的规范指导用户操作或生成草稿。Skill 与 README 均不写入具体程序/游戏名，只描述通用的固定点取色与坐标操作方式。
@@ -321,6 +324,15 @@ Setup 安装包由 Squirrel 制作，安装器本身不提供选择目录的界�
   2. 新建对应 tag（如 `v3.10.0`）的 GitHub Release（不能是草稿或预发布），同一个 Release 上传 4 个资产：Setup、zip 免安装包、`*-full.nupkg`、`RELEASES`。`RELEASES` 与 `*.nupkg` 文件名不要改动；Setup/zip 除手动下载外也用于更新服务识别该 Release 的 Windows 资产。缺 `RELEASES` 或 nupkg 会导致更新检查失败。
   3. 带应用内更新代码的第一个版本（v3.9.0）本身仍需手动下载 Setup 安装一次；从下一版（如 v3.9.1 / v3.10.0）起，只要其 Release 带齐上述资产，已安装的 v3.9.0 即可应用内一键更新。当前已发布的 v3.8.0 没有更新代码，补传 nupkg / RELEASES 也不会让它自动更新。
 - **调试/测试**：可设置环境变量 `EASYKM_UPDATE_FEED_URL` 指向本地静态 feed（提供 `RELEASES` 与 nupkg）验证更新流程，正常使用不设置。当前仅支持全量 `full.nupkg` 更新（每次下载完整包），增量 delta 更新暂未启用（见待办）。
+
+## 反馈与建议
+
+托盘菜单与设置页「系统」分组提供「反馈与建议」入口，点击后打开主窗口的应用内反馈弹窗：
+
+- 选择反馈类型（使用体验 / 问题反馈 / 功能建议），填写内容与可选联系方式；可附带诊断信息（应用版本、Windows 版本、版本类型、当前/偏好运行后端与硬件在位状态、文字识别与图片识别引擎），默认不包含脚本内容、文件路径、日志或账号信息。
+- 「在 GitHub 提交」会使用系统默认浏览器打开预填好标题和正文的 GitHub 新建 Issue 页面（`https://github.com/GJYyyyy/EasyKM/issues/new?...`），由用户确认并手动提交；应用内不保存任何 GitHub Token，也不直接调用 GitHub API。
+- 「复制反馈内容」把标题与 Markdown 正文写入剪贴板，供无法打开浏览器或不想用 GitHub 的用户粘贴到其它渠道。内容较长导致 URL 超限时，会自动复制正文并打开只预填标题的页面。
+- 仓库提供 `.github/ISSUE_TEMPLATE/feedback.yml` 供网页端手动提交使用。Issue 是公开页面，界面会提示用户勿填写密码、账号等敏感信息。
 
 ## 运行机制
 

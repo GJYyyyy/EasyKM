@@ -1,0 +1,38 @@
+name: 反馈与建议
+description: 提交 EasyKM 的使用体验、问题反馈或功能建议
+title: "[反馈] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！请尽量描述清楚操作步骤、预期效果和实际结果。
+        Issue 是公开页面，请勿填写密码、账号等敏感信息；无需附带脚本文件或完整日志。
+  - type: dropdown
+    id: feedback-type
+    attributes:
+      label: 反馈类型
+      options:
+        - 使用体验
+        - 问题反馈
+        - 功能建议
+    validations:
+      required: true
+  - type: textarea
+    id: content
+    attributes:
+      label: 反馈内容
+      description: 描述你的使用体验、遇到的问题或希望增加/改进的功能。
+      placeholder: 例如：我在……时遇到了……，预期……，实际……。
+    validations:
+      required: true
+  - type: input
+    id: contact
+    attributes:
+      label: 联系方式（可选）
+      description: GitHub 用户名、邮箱或 QQ（会显示在公开 Issue 中）。
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: 诊断信息（可选）
+      description: 可粘贴应用内「反馈与建议」自动生成的诊断信息（应用版本、系统、运行后端、识别引擎）。
+      render: text
